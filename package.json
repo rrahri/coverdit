@@ -3,11 +3,11 @@
   "private": true,
   "packageManager": "pnpm@9.15.0",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12"
   },
   "scripts": {
     "api:dev": "pnpm --filter @coverdit/api dev",
-    "api:deploy": "pnpm --filter @coverdit/api deploy",
+    "api:deploy": "pnpm --filter @coverdit/api run deploy",
     "mobile:start": "pnpm --filter @coverdit/mobile start",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",

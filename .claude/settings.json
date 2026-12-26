@@ -5,7 +5,6 @@
       "Bash(pnpm typecheck)",
       "Bash(pnpm lint)",
       "Bash(pnpm lint:fix)",
-      "Bash(pnpm *)",
       "Bash(git status)",
       "Bash(git diff *)",
       "Bash(git log *)"

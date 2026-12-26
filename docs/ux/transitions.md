@@ -1,10 +1,12 @@
 # UX direction: high-craft transitions
 
-Draft. Timings marked *proposed* are starting points to tune on a real device. Each entry follows the same template as the loading-state library. Components live in `packages/ui/motion/` unless noted.
+Draft. Timings marked *proposed* are starting points to tune on a real device. Each entry follows the same template as the loading-state library. Components will live in `packages/ui/motion/` unless noted.
+
+Status: specification only. Nothing here is built. `packages/ui` does not exist yet, and the mobile app has no animation or gesture library installed. These entries need `react-native-reanimated` and `react-native-gesture-handler` first.
 
 Global rules for every entry:
 - Respect reduced motion: when the OS asks for it, swap movement for a fade or an instant change.
-- Animate `transform` and `opacity` only, so it runs on the native thread.
+- Prefer `transform` and `opacity`, which run on the native thread. Entries that change size (tap pill glide, button to progress, search expand, expand the same element) must animate on the UI thread through scale transforms or Reanimated layout animations, never through React state. Entries that blur (stage the focus, crossfade icons with blur) are *proposed* until measured on a low-end device; fall back to opacity alone if they drop frames.
 - Never block input during a transition. The user can always interrupt.
 
 ---
@@ -163,9 +165,9 @@ Global rules for every entry:
 
 ## Principles (not components)
 
-These come from interaction research, so they guide design choices rather than becoming one component each. They belong in a separate `docs/ux/principles.md`, and each one should point to the entries that apply it.
+These come from interaction research, so they guide design choices rather than becoming one component each. They belong in a separate `docs/ux/principles.md` (not written yet), and each one should point to the entries that apply it.
 
-- **Fitts's Law:** the time to reach a target depends on its distance and size. Make primary actions large and near where the thumb or pointer rests. Apply in: magnetic button, the thumb-zone layout rules, and hit target sizes.
+- **Fitts's Law:** the time to reach a target depends on its distance and size. Make primary actions large and near where the thumb or pointer rests. Apply in: magnetic button, thumb-zone layout rules (not written yet), and hit target sizes.
 - **Hick's Law:** decision time grows with the number of choices. Limit options on screen and group the rest. Apply in: origin-aware menu, tab bar length, and search expand.
 - **Doherty Threshold:** productivity rises when the system responds within about 400ms, so feedback must arrive inside that window. Apply in: button to progress, pulse to confirm, optimistic UI, and the skeleton handoff. If a request will take longer, show progress.
 
@@ -174,4 +176,5 @@ These come from interaction research, so they guide design choices rather than b
 ## Open questions
 - "Botton to progress" is read here as "Button to progress." Confirm.
 - Timings are proposals. Tune them after a device test.
+- Magnetic button targets web and large tablets. The app has no web build today. Confirm whether to keep it or defer it.
 - The three laws are principles, not components. Confirm you want them in a separate principles file.

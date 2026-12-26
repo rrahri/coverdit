@@ -7,9 +7,10 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
 - `apps/mobile`: Expo app using Expo Router (file-based routes in `app/`).
 - `apps/api`: Cloudflare Worker using Hono. Entry point `src/index.ts`.
   - `src/routes/`: HTTP handlers. Stripe webhook lives in `routes/stripe.ts`.
-  - `src/db/`: Drizzle schema and the Neon client. Migrations live in `apps/api/drizzle/`.
-  - `src/lib/`: shared server utilities (logging, Sentry).
+  - `src/db/`: Drizzle schema and the Neon client. Migrations live in `apps/api/drizzle/`, written by `db:generate`.
+  - `src/lib/`: shared server utilities. Only `logger.ts` so far; Sentry is set up in `src/index.ts`.
 - `packages/shared`: Zod schemas and types used by both the app and the API. Change API contracts here first.
+- `docs/ux/`: draft UX specs for transitions and loading states. They name components in `packages/ui`, which does not exist yet.
 
 ## Commands
 - Install: `pnpm install`
@@ -17,12 +18,13 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
 - Mobile: `pnpm mobile:start`
 - Typecheck everything: `pnpm typecheck`
 - Lint and format: `pnpm lint` (fix with `pnpm lint:fix`)
-- Database migrations: `pnpm --filter @coverdit/api db:generate` then `db:migrate`
-- Deploy API: `pnpm api:deploy`
+- Database migrations: `pnpm --filter @coverdit/api db:generate` then `db:migrate` (reads `DATABASE_URL` from the environment, else `apps/api/.dev.vars`)
+- Deploy API: `pnpm api:deploy` from the root. Inside `apps/api` use `pnpm run deploy`, since `pnpm deploy` is a different built-in command.
 
 ## Rules
 - Never commit secrets. Local values go in `apps/api/.dev.vars`; production values go in `wrangler secret put`.
-- Verify every Stripe webhook signature with `constructEventAsync` before acting on the event. Make handlers idempotent, since Stripe retries.
+- Verify every Stripe webhook signature with `constructEventAsync` before acting on the event. Stripe retries, so the webhook records each event id in the `stripe_events` table and handles it once; keep new handlers behind that check.
+- CORS allows only the origins in `ALLOWED_ORIGINS`. Do not go back to a wildcard.
 - Schema changes go through Drizzle migrations, never hand-edited SQL in Neon.
 - Shared request and response types belong in `packages/shared`, not duplicated in the app or the API.
 - Keep Workers code free of Node-only APIs unless `nodejs_compat` covers them.

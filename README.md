@@ -2,8 +2,10 @@
 
 Mobile app (Expo) with an API on Cloudflare Workers, Neon Postgres, Stripe, and Sentry.
 
+New to the project? Start with [CONTRIBUTING.md](CONTRIBUTING.md) for the access, tools and secrets you need.
+
 ## Prerequisites
-- Node 20+
+- Node 20.12+
 - pnpm 9 (`corepack enable`)
 - Accounts: Cloudflare, Neon, Stripe (test mode), Sentry
 - For the mobile app: Expo Go on a device, or Xcode / Android Studio simulators
@@ -38,7 +40,16 @@ pnpm wrangler secret put DATABASE_URL
 pnpm wrangler secret put STRIPE_SECRET_KEY
 pnpm wrangler secret put STRIPE_WEBHOOK_SECRET
 pnpm wrangler secret put SENTRY_DSN
-pnpm api:deploy
+pnpm wrangler secret put ALLOWED_ORIGINS   # optional, only if a browser client calls the API
+pnpm run deploy
+```
+
+Use `pnpm run deploy` here, not `pnpm deploy`, which is a different built-in pnpm command. From the repo root, `pnpm api:deploy` does the same thing.
+
+## Database migrations
+```bash
+pnpm --filter @coverdit/api db:generate   # write SQL for schema changes into apps/api/drizzle/
+pnpm --filter @coverdit/api db:migrate    # apply them; reads DATABASE_URL from apps/api/.dev.vars
 ```
 
 ## Working with Claude Code

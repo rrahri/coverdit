@@ -1,6 +1,8 @@
 # UX direction: loading states
 
-Draft. Timings marked *proposed* are starting points to tune on a real device. Components live in `packages/ui/loading/` unless noted. Every entry follows the template used in `transitions.md`.
+Draft. Timings marked *proposed* are starting points to tune on a real device. Components will live in `packages/ui/loading/` unless noted. Every entry follows the template used in `transitions.md`.
+
+Status: specification only. Nothing here is built. `packages/ui` does not exist yet. Blur-up images, no white flash, and leave and get notified also need libraries the app does not have yet: `expo-image`, `expo-splash-screen`, and `expo-notifications`.
 
 Global rules:
 - Nothing should flash. If a result arrives in under about 150ms, show nothing extra.
@@ -25,7 +27,7 @@ Global rules:
 - **When to use:** low-risk, reversible actions such as like, save, and reorder. Not for payments or anything irreversible.
 - **Behavior:** apply the change locally at once. If the request succeeds, keep it. If it fails, roll back and show a brief inline message.
 - **States:** applied (pending), confirmed, rolled back.
-- **Component:** `useOptimistic` wrapper in `packages/ui/loading/useOptimisticAction.ts`
+- **Component:** `useOptimisticAction` hook in `packages/ui/loading/useOptimisticAction.ts`. Write it without React's `useOptimistic`, which needs React 19; the app is on React 18.
 - **Anti-patterns:** optimistic changes with no rollback path; rolling back silently.
 - **Accessibility:** announce a rollback. Do not announce the optimistic state separately.
 - **Acceptance:** a failed request always returns the UI to the server's truth.
@@ -55,7 +57,7 @@ Global rules:
 - **When to use:** app start, screen transitions, and dark mode.
 - **Behavior:** set the root background to the theme color before the first render. Keep the splash screen until the theme and first screen are ready.
 - **States:** launch (theme color), first paint, settled.
-- **Component:** root layout setup in `apps/mobile/app/_layout.tsx`
+- **Component:** root layout setup in `apps/mobile/app/_layout.tsx` (not implemented yet; the layout sets no background and does not hold the splash screen)
 - **Anti-patterns:** a hard-coded white background in dark mode; a splash that hides too long.
 - **Accessibility:** none beyond contrast of the theme colors.
 - **Acceptance:** no frame of the wrong theme color appears in dark mode on cold launch.
@@ -115,3 +117,4 @@ Global rules:
 ## Open questions
 - Confirm the blur-up placeholder format: base64 or dominant color.
 - Confirm which network errors count as retryable.
+- Prefetch on hover targets web and large screens. The app has no web build today. Confirm whether to keep the hover form or only the press-in form.

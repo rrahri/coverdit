@@ -3,5 +3,7 @@
   "organizeImports": { "enabled": true },
   "linter": { "enabled": true, "rules": { "recommended": true } },
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2 },
-  "files": { "ignore": ["node_modules", ".expo", ".wrangler", "dist"] }
+  "files": {
+    "ignore": ["node_modules", ".expo", ".wrangler", "dist", "apps/api/drizzle"]
+  }
 }

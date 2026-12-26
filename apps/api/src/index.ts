@@ -8,7 +8,17 @@ import { stripeWebhook } from "./routes/stripe";
 
 const app = new Hono<{ Bindings: Env }>();
 
-app.use("*", cors());
+// Native mobile clients do not send an Origin header and are unaffected by CORS.
+// Browser clients are allowed only from the origins listed in ALLOWED_ORIGINS.
+app.use("*", (c, next) => {
+  const allowed = (c.env.ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+  return cors({
+    origin: (origin) => (allowed.includes(origin) ? origin : null),
+  })(c, next);
+});
 app.get("/health", health);
 app.post("/webhooks/stripe", stripeWebhook);
 

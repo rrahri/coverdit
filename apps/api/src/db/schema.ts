@@ -8,3 +8,12 @@ export const users = pgTable("users", {
     .notNull()
     .defaultNow(),
 });
+
+// One row per Stripe event already handled, so webhook retries are ignored.
+export const stripeEvents = pgTable("stripe_events", {
+  id: text("id").primaryKey(),
+  type: text("type").notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
