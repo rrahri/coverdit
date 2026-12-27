@@ -87,6 +87,8 @@ jobs:
             || github.event_name == 'workflow_dispatch' && 'production'
             || 'preview' }}
           UPDATE_MESSAGE: ${{ github.event.pull_request.title || github.event.head_commit.message || 'Manual production update' }}
+          # Baked into the update's JavaScript. Keep in step with the build profiles in eas.json.
+          EXPO_PUBLIC_API_URL: https://api.coverdit.org
         run: eas update --branch "$UPDATE_BRANCH" --message "$UPDATE_MESSAGE" --non-interactive
 
   build:

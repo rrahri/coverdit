@@ -4,5 +4,18 @@
   "main": "src/index.ts",
   "compatibility_date": "2025-01-01",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // coverdit.org is on the same Cloudflare account, so deploying creates the DNS records.
+  // The apex domain points here only to serve the /.well-known link files; a website can
+  // take it over later by replacing that route with ones for the /.well-known paths.
+  "routes": [
+    { "pattern": "api.coverdit.org", "custom_domain": true },
+    { "pattern": "coverdit.org", "custom_domain": true }
+  ],
+  // Public identifiers, not secrets. Fill these in once the store accounts exist; until
+  // then the link files return 404 and links to coverdit.org open in the browser.
+  "vars": {
+    "APPLE_TEAM_ID": "",
+    "ANDROID_SHA256_CERT_FINGERPRINTS": ""
+  }
 }

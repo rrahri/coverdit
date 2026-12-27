@@ -6,7 +6,8 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
 ## Layout
 - `apps/mobile`: Expo SDK 58 app using Expo Router (file-based routes in `app/`). Static config is in `app.json`; `app.config.ts` adds the plugins that need build-time values. Native modules already in the binary: updates, dev client, location, maps, Apple and Google sign-in. Adding or removing a native module needs a new build and a bump of `version` in `app.json`, which is the update runtime version.
 - `apps/api`: Cloudflare Worker using Hono. Entry point `src/index.ts`.
-  - `src/routes/`: HTTP handlers. Stripe webhook lives in `routes/stripe.ts`.
+  - `src/routes/`: HTTP handlers. Stripe webhook lives in `routes/stripe.ts`. `routes/wellKnown.ts` serves the files that let `https://coverdit.org` links open the app.
+  - Production hostnames are `api.coverdit.org` (API) and `coverdit.org` (link files only), set in `wrangler.jsonc`.
   - `src/db/`: Drizzle schema and the Neon client. Migrations live in `apps/api/drizzle/`, written by `db:generate`.
   - `src/lib/`: shared server utilities. Only `logger.ts` so far; Sentry is set up in `src/index.ts`.
 - `packages/shared`: Zod schemas and types used by both the app and the API. Change API contracts here first.
