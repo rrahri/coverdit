@@ -6,14 +6,28 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "ios": {
       "bundleIdentifier": "com.coverdit.app",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "usesAppleSignIn": true
     },
     "android": {
       "package": "com.coverdit.app"
     },
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router",
+      "@sentry/react-native",
+      "expo-apple-authentication",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Coverdit uses your location to show what is near you."
+        }
+      ]
+    ],
     "experiments": {
       "typedRoutes": true
     }

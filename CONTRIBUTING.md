@@ -14,7 +14,7 @@ A checklist for a developer joining the project.
 - Node 20.12 or newer
 - pnpm 9 (run `corepack enable`)
 - Stripe CLI (to forward test webhooks to your local API)
-- For the mobile app: Expo Go on a phone, or Xcode / Android Studio for simulators
+- For the mobile app: a development build of Coverdit on your phone or simulator (ask for the latest one, or see the README). Expo Go does not work with this app.
 
 ## 3. Secret values
 These are shared through a password manager, never by email or chat. They go in `apps/api/.dev.vars`, which is ignored by git. Never commit them.
