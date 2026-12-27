@@ -10,6 +10,7 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
   - `src/db/`: Drizzle schema and the Neon client. Migrations live in `apps/api/drizzle/`, written by `db:generate`.
   - `src/lib/`: shared server utilities. Only `logger.ts` so far; Sentry is set up in `src/index.ts`.
 - `packages/shared`: Zod schemas and types used by both the app and the API. Change API contracts here first.
+- `.github/workflows/`: CI, mobile OTA updates and builds, API deploys. `docs/deploy.md` explains what runs when and which secrets they need.
 - `docs/ux/`: draft UX specs for transitions and loading states. They name components in `packages/ui`, which does not exist yet.
 
 ## Commands

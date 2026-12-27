@@ -1,0 +1,123 @@
+name: Mobile
+
+# Over-the-air updates and store builds through Expo (EAS).
+#
+#   Pull request      -> OTA update on its own branch (pr-<number>) for testing
+#   Push to main      -> OTA update on the "preview" channel
+#   Run manually      -> OTA update to "production", or a cloud build of the binaries
+#
+# Every job is skipped until the EXPO_TOKEN secret exists. See docs/deploy.md.
+
+on:
+  pull_request:
+    paths:
+      - "apps/mobile/**"
+      - "packages/shared/**"
+      - "pnpm-lock.yaml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/mobile/**"
+      - "packages/shared/**"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to run
+        type: choice
+        required: true
+        default: update-production
+        options:
+          - update-production
+          - build
+      platform:
+        description: Platform (build only)
+        type: choice
+        default: all
+        options: [all, ios, android]
+      profile:
+        description: Build profile from eas.json (build only)
+        type: choice
+        default: preview
+        options: [development, preview, production]
+
+concurrency:
+  group: mobile-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+
+jobs:
+  update:
+    name: OTA update
+    if: github.event_name != 'workflow_dispatch' || inputs.action == 'update-production'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - name: Skip when Expo is not configured
+        if: env.EXPO_TOKEN == ''
+        working-directory: .
+        run: echo "EXPO_TOKEN is not set; skipping." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v7
+        if: env.EXPO_TOKEN != ''
+      - uses: pnpm/action-setup@v6
+        if: env.EXPO_TOKEN != ''
+      - uses: actions/setup-node@v7
+        if: env.EXPO_TOKEN != ''
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: expo/expo-github-action@v9
+        if: env.EXPO_TOKEN != ''
+        with:
+          eas-version: latest
+          packager: pnpm
+          token: ${{ secrets.EXPO_TOKEN }}
+      - if: env.EXPO_TOKEN != ''
+        run: pnpm install --frozen-lockfile
+      - name: Publish update
+        if: env.EXPO_TOKEN != ''
+        env:
+          # Passed through the environment so commit text is never run as shell.
+          UPDATE_BRANCH: >-
+            ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number)
+            || github.event_name == 'workflow_dispatch' && 'production'
+            || 'preview' }}
+          UPDATE_MESSAGE: ${{ github.event.pull_request.title || github.event.head_commit.message || 'Manual production update' }}
+        run: eas update --branch "$UPDATE_BRANCH" --message "$UPDATE_MESSAGE" --non-interactive
+
+  build:
+    name: Cloud build
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'build'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - name: Stop when Expo is not configured
+        if: env.EXPO_TOKEN == ''
+        working-directory: .
+        run: |
+          echo "EXPO_TOKEN is not set. See docs/deploy.md." >&2
+          exit 1
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: expo/expo-github-action@v9
+        with:
+          eas-version: latest
+          packager: pnpm
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      # The build runs on Expo's servers; --no-wait returns once it is queued.
+      - name: Start build
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          PROFILE: ${{ inputs.profile }}
+        run: eas build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --no-wait

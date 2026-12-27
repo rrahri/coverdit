@@ -1,0 +1,58 @@
+name: API
+
+# Applies database migrations, then deploys the Worker to Cloudflare.
+# Runs on pushes to main that touch the API, or manually.
+# Skipped until the Cloudflare and database secrets exist. See docs/deploy.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - "packages/shared/**"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+
+# Never run two deploys at once, and never cancel one halfway through a migration.
+concurrency:
+  group: api-deploy
+  cancel-in-progress: false
+
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check configuration
+        id: config
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] && [ -n "$DATABASE_URL" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Cloudflare or database secrets are not set; skipping deploy." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.config.outputs.ready == 'true'
+      - uses: pnpm/action-setup@v6
+        if: steps.config.outputs.ready == 'true'
+      - uses: actions/setup-node@v7
+        if: steps.config.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.config.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        if: steps.config.outputs.ready == 'true'
+        run: pnpm typecheck
+      - name: Apply database migrations
+        if: steps.config.outputs.ready == 'true'
+        run: pnpm --filter @coverdit/api db:migrate
+      - name: Deploy Worker
+        if: steps.config.outputs.ready == 'true'
+        run: pnpm --filter @coverdit/api run deploy

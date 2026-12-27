@@ -3,7 +3,7 @@
 A checklist for a developer joining the project.
 
 ## 1. Access to request
-- **GitHub:** write access to `rrahri/coverdit` (send your GitHub username to the repo owner). The working branch is `scaffold/initial`; there is no `main` yet.
+- **GitHub:** write access to `rrahri/coverdit` (send your GitHub username to the repo owner). Branch from `main` and open pull requests against it.
 - **Neon (Postgres):** an invite to the project, or your own development branch and its connection string.
 - **Stripe:** an invite to the Stripe account in test mode. You only need test keys.
 - **Cloudflare:** an invite to the account, only if you will deploy the API.

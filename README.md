@@ -34,6 +34,9 @@ pnpm lint
 ```
 
 ## Deploy
+Merges to `main` deploy through GitHub Actions once the repository secrets are set. See [docs/deploy.md](docs/deploy.md).
+
+To deploy the API by hand:
 ```bash
 cd apps/api
 pnpm wrangler secret put DATABASE_URL
