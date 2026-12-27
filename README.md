@@ -8,7 +8,7 @@ New to the project? Start with [CONTRIBUTING.md](CONTRIBUTING.md) for the access
 - Node 20.12+
 - pnpm 9 (`corepack enable`)
 - Accounts: Cloudflare, Neon, Stripe (test mode), Sentry
-- For the mobile app: Expo Go on a device, or Xcode / Android Studio simulators
+- For the mobile app: a development build installed on a device or simulator. Expo Go does not work, because the app includes native modules it lacks. Create one with a manual `build` run of the Mobile workflow (profile `development`), or locally with `pnpm --filter @coverdit/mobile ios` / `android`.
 
 ## Setup
 ```bash

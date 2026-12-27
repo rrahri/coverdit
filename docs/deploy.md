@@ -33,8 +33,15 @@ The Worker's own runtime secrets (`DATABASE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_W
 Before `EXPO_TOKEN` is added, the mobile app also needs:
 
 1. `eas init` run once in `apps/mobile`, which links the app to an Expo project and writes the project ID into `app.json`.
-2. `expo-updates` installed and a `runtimeVersion` set in `app.json`. Use the `fingerprint` policy, so an update is only delivered to binaries that contain the native code it needs.
-3. Store credentials created once with `eas credentials`. Expo keeps them for later cloud builds.
+2. Store credentials created once with `eas credentials`. Expo keeps them for later cloud builds.
+3. These build-time values set as EAS environment variables, read by `apps/mobile/app.config.ts`:
+   - `GOOGLE_IOS_URL_SCHEME`: the reversed iOS OAuth client ID from Google Cloud. Google sign-in on iOS does not work without it.
+   - `GOOGLE_MAPS_ANDROID_API_KEY`: required for maps on Android.
+   - `GOOGLE_MAPS_IOS_API_KEY`: optional. Without it, iOS uses Apple Maps only.
+
+## Runtime version
+
+`app.json` uses the `appVersion` policy: an update is delivered only to binaries whose app version matches. Whenever a change touches native code, bump `version` in `app.json` and ship a new build before publishing updates. Skipping the bump can send JavaScript to a binary that lacks the native code it calls.
 
 ## Updates versus builds
 

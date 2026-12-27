@@ -27,7 +27,7 @@ Global rules:
 - **When to use:** low-risk, reversible actions such as like, save, and reorder. Not for payments or anything irreversible.
 - **Behavior:** apply the change locally at once. If the request succeeds, keep it. If it fails, roll back and show a brief inline message.
 - **States:** applied (pending), confirmed, rolled back.
-- **Component:** `useOptimisticAction` hook in `packages/ui/loading/useOptimisticAction.ts`. Write it without React's `useOptimistic`, which needs React 19; the app is on React 18.
+- **Component:** `useOptimisticAction` hook in `packages/ui/loading/useOptimisticAction.ts`. It can build on React's `useOptimistic`, available now that the app is on React 19.
 - **Anti-patterns:** optimistic changes with no rollback path; rolling back silently.
 - **Accessibility:** announce a rollback. Do not announce the optimistic state separately.
 - **Acceptance:** a failed request always returns the UI to the server's truth.
