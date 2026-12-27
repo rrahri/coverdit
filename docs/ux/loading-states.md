@@ -9,6 +9,7 @@ Global rules:
 - Reserve space before content arrives, so nothing shifts when it lands.
 - Show progress only when it is real. A fake progress bar is worse than none.
 - Respect reduced motion: swap movement for a fade or an instant change.
+- Configurable by admins. Every timing, threshold and on/off choice in this library is a default. An admin or superadmin can change a value or switch an entry off without an app release, so components read these from settings and never from constants. The admin roles and the settings store are not built yet.
 
 ---
 

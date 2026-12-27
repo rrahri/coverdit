@@ -11,6 +11,7 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
   - `src/lib/`: shared server utilities. Only `logger.ts` so far; Sentry is set up in `src/index.ts`.
 - `packages/shared`: Zod schemas and types used by both the app and the API. Change API contracts here first.
 - `.github/workflows/`: CI, mobile OTA updates and builds, API deploys. `docs/deploy.md` explains what runs when and which secrets they need.
+- `.claude/skills/native-capability-audit/`: skill that compares the app's features with the native capabilities in its binary. Run it before a store build and when a feature spec changes.
 - `docs/ux/`: draft UX specs for transitions and loading states. They name components in `packages/ui`, which does not exist yet.
 
 ## Commands
@@ -30,6 +31,7 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
 - Shared request and response types belong in `packages/shared`, not duplicated in the app or the API.
 - Keep Workers code free of Node-only APIs unless `nodejs_compat` covers them.
 - Log through `src/lib/logger.ts`. Do not log request bodies, card data, or tokens.
+- The user experience is configurable by an admin or superadmin without an app release. Treat the timings, thresholds and on/off choices in `docs/ux/` as defaults read from settings, never as hard-coded constants, and put new user-facing behaviour behind a setting where a reasonable admin might want to change it. Admin and superadmin roles and the settings store are not built yet; design new code so they can be added.
 - Before finishing a change: run `pnpm typecheck` and `pnpm lint`.
 
 ## Status
