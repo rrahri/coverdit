@@ -54,3 +54,27 @@ Build profiles live in `apps/mobile/eas.json`:
 | `development` | Day-to-day work with a development client | `development` |
 | `preview` | Internal testers | `preview` |
 | `production` | Store submission | `production` |
+
+## Domain
+
+`coverdit.org` is on the same Cloudflare account as the Worker. `apps/api/wrangler.jsonc` routes two hostnames to it, and the first deploy creates their DNS records:
+
+| Hostname | Serves |
+|---|---|
+| `api.coverdit.org` | The API. Preview and production builds and OTA updates use this address. |
+| `coverdit.org` | Only the two link files below, until a website exists. |
+
+### Links that open the app
+
+The app claims `https://coverdit.org/...` links (the `associatedDomains` entitlement on iOS, an auto-verified intent filter on Android). Each platform checks a file on the domain before honoring that:
+
+| File | Needs | Where the value comes from |
+|---|---|---|
+| `/.well-known/apple-app-site-association` | `APPLE_TEAM_ID` | Apple Developer account, Membership details |
+| `/.well-known/assetlinks.json` | `ANDROID_SHA256_CERT_FINGERPRINTS` | `eas credentials`, Android keystore SHA-256; add Google Play's app signing key fingerprint too, separated by a comma |
+
+Both are public identifiers. Set them under `vars` in `apps/api/wrangler.jsonc` and deploy. While a value is empty its file returns 404, and links to the domain open in the browser as usual.
+
+When a website takes over `coverdit.org`, replace the apex route with routes for the two `/.well-known/` paths, or serve the same files from the site.
+
+If a browser client will call the API, add its origin (for example `https://coverdit.org`) to the Worker's `ALLOWED_ORIGINS`.

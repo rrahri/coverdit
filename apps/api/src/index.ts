@@ -5,6 +5,7 @@ import type { Env } from "./env";
 import { logger } from "./lib/logger";
 import { health } from "./routes/health";
 import { stripeWebhook } from "./routes/stripe";
+import { appleAppSiteAssociation, assetLinks } from "./routes/wellKnown";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -21,6 +22,8 @@ app.use("*", (c, next) => {
 });
 app.get("/health", health);
 app.post("/webhooks/stripe", stripeWebhook);
+app.get("/.well-known/apple-app-site-association", appleAppSiteAssociation);
+app.get("/.well-known/assetlinks.json", assetLinks);
 
 app.onError((err, c) => {
   logger.error("unhandled_error", { message: err.message, path: c.req.path });
