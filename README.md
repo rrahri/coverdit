@@ -31,6 +31,7 @@ stripe listen --forward-to localhost:8787/webhooks/stripe
 ```bash
 pnpm typecheck
 pnpm lint
+pnpm mobile:bundle    # builds the iOS and Android JavaScript bundles
 ```
 
 ## Deploy

@@ -19,3 +19,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
+      # Catches imports Metro cannot resolve, which typecheck and lint miss.
+      - run: pnpm mobile:bundle
