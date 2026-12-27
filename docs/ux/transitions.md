@@ -8,6 +8,7 @@ Global rules for every entry:
 - Respect reduced motion: when the OS asks for it, swap movement for a fade or an instant change.
 - Prefer `transform` and `opacity`, which run on the native thread. Entries that change size (tap pill glide, button to progress, search expand, expand the same element) must animate on the UI thread through scale transforms or Reanimated layout animations, never through React state. Entries that blur (stage the focus, crossfade icons with blur) are *proposed* until measured on a low-end device; fall back to opacity alone if they drop frames.
 - Never block input during a transition. The user can always interrupt.
+- Configurable by admins. Every timing, distance and on/off choice in this library is a default. An admin or superadmin can change a value or switch an entry off without an app release, so components read these from settings and never from constants. The admin roles and the settings store are not built yet.
 
 ---
 
