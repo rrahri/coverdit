@@ -9,6 +9,7 @@
     "api:dev": "pnpm --filter @coverdit/api dev",
     "api:deploy": "pnpm --filter @coverdit/api run deploy",
     "mobile:start": "pnpm --filter @coverdit/mobile start",
+    "mobile:bundle": "pnpm --filter @coverdit/mobile bundle",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "lint:fix": "biome check --write ."

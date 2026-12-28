@@ -23,6 +23,7 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
 - Mobile: `pnpm mobile:start`
 - Typecheck everything: `pnpm typecheck`
 - Lint and format: `pnpm lint` (fix with `pnpm lint:fix`)
+- Check that the mobile app bundles: `pnpm mobile:bundle`
 - Database migrations: `pnpm --filter @coverdit/api db:generate` then `db:migrate` (reads `DATABASE_URL` from the environment, else `apps/api/.dev.vars`)
 - Deploy API: `pnpm api:deploy` from the root. Inside `apps/api` use `pnpm run deploy`, since `pnpm deploy` is a different built-in command.
 

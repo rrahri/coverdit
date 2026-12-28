@@ -6,7 +6,7 @@ Everything deploys from GitHub Actions. Nothing has to be built on a developer's
 
 | Event | Workflow | Result |
 |---|---|---|
-| Any pull request, any push to `main` | `ci.yml` | Typecheck and lint |
+| Any pull request, any push to `main` | `ci.yml` | Typecheck, lint, and a check that the iOS and Android JavaScript bundles build |
 | Pull request touching the mobile app | `mobile.yml` | Over-the-air (OTA) update on branch `pr-<number>` |
 | Push to `main` touching the mobile app | `mobile.yml` | OTA update on the `preview` channel |
 | Manual run, action `update-production` | `mobile.yml` | OTA update on the `production` channel |

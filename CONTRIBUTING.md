@@ -45,9 +45,20 @@ In a third, start the mobile app:
 pnpm mobile:start
 ```
 
+### On a real phone or the Android emulator
+There, `localhost` means the phone or emulator, not your computer, so the app shows "API unreachable".
+
+- **Real phone:** connect it to the same Wi-Fi as your computer. Start the API with `pnpm api:dev --ip 0.0.0.0` so other devices can reach it, and create `apps/mobile/.env.local` (ignored by git) with your computer's network address:
+  ```
+  EXPO_PUBLIC_API_URL=http://192.168.1.20:8787
+  ```
+- **Android emulator:** use `http://10.0.2.2:8787` as the address instead.
+
+Restart `pnpm mobile:start` after changing the file.
+
 You are set up when the app's home screen shows "API ok (coverdit-api)".
 
 ## 5. Before you open a pull request
-- Run `pnpm typecheck` and `pnpm lint`. CI runs both on every pull request.
+- Run `pnpm typecheck` and `pnpm lint`, plus `pnpm mobile:bundle` if you changed the mobile app, `packages/shared` or dependencies. CI runs all three on every pull request.
 - Read `README.md` and `CLAUDE.md` for the project rules: no secrets in git, schema changes through Drizzle migrations, shared types in `packages/shared`.
 - The UX specs in `docs/ux/` are drafts. None of those components are built yet.
