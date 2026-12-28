@@ -62,6 +62,10 @@ People who ask their phone for less motion see still pictures in both places.
 
 A gift is recorded as money only. Which wall or item it pays for is not built yet.
 
+## Stripe on iPhone
+
+The Stripe plugin in `app.json` has `"disableSPM": true`. Stripe's newer way of installing itself needs every native module built as a dynamic framework, which the rest of the app is not set up for, and the build stops at "Install pods" without it. Stripe says a future version will drop this option. When upgrading Stripe, try removing it and setting `useFrameworks` to `dynamic` with the `expo-build-properties` plugin, then make a build to check.
+
 ## Before the App Store
 
 - **Gifts in the app need Apple's approval.** Apple's guidelines (3.2.1 and 3.2.2) allow collecting charitable donations inside an app only for nonprofits it has approved. Apply as a nonprofit, and if Coverdit passes money to other nonprofits, read what they ask of those too. Giving is off until an admin switches it on. Check the current wording: <https://developer.apple.com/app-store/review/guidelines/>.
