@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import type { Env } from "./env";
 import { logger } from "./lib/logger";
 import { health } from "./routes/health";
+import { createSignup } from "./routes/signups";
 import { stripeWebhook } from "./routes/stripe";
 import { appleAppSiteAssociation, assetLinks } from "./routes/wellKnown";
 
@@ -21,6 +22,7 @@ app.use("*", (c, next) => {
   })(c, next);
 });
 app.get("/health", health);
+app.post("/signups", createSignup);
 app.post("/webhooks/stripe", stripeWebhook);
 app.get("/.well-known/apple-app-site-association", appleAppSiteAssociation);
 app.get("/.well-known/assetlinks.json", assetLinks);

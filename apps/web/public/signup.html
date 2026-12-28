@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign up for Coverdit</title>
+    <meta name="description" content="Sign up your organization, sign up to give, or hear when Coverdit opens near you." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700;800&display=swap"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+  </head>
+  <body>
+    <div class="roof"></div>
+    <div class="awning" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="/">Coverdit</a>
+        
+        <a class="btn btn-navy" href="/signup?for=organization">Open your wall</a>
+      </div>
+    </header>
+    <main class="signup">
+      <div class="wrap">
+        <h1 id="signup-title">Sign up</h1>
+        <div class="panel">
+          <div class="awning" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <form id="signup-form" class="panel-body" novalidate>
+            <fieldset class="seg">
+              <legend>Who are you signing up as?</legend>
+              <label>
+                <input type="radio" name="kind" value="organization" checked />
+                <svg class="icon" aria-hidden="true"><use href="/icons.svg#shop" /></svg>
+                A business or group
+              </label>
+              <label>
+                <input type="radio" name="kind" value="donor" />
+                <svg class="icon" aria-hidden="true"><use href="/icons.svg#give" /></svg>
+                Someone who wants to give
+              </label>
+              <label>
+                <input type="radio" name="kind" value="user" />
+                <svg class="icon" aria-hidden="true"><use href="/icons.svg#food" /></svg>
+                Someone who needs something
+              </label>
+            </fieldset>
+
+            <p id="signup-lede" class="note" aria-live="polite"></p>
+
+            <div class="fields" id="signup-fields">
+              <div class="field" data-only="organization">
+                <label for="organizationName">Business or group name</label>
+                <input id="organizationName" name="organizationName" type="text" autocomplete="organization" maxlength="120" required />
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div class="field" data-only="organization">
+                <label for="organizationType">What do you run?</label>
+                <select id="organizationType" name="organizationType" required>
+                  <option value="one_location">One location</option>
+                  <option value="many_locations">Many locations</option>
+                  <option value="gives_for_free">We give things for free</option>
+                </select>
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div class="field" data-only="organization">
+                <label for="contactName">Your name</label>
+                <input id="contactName" name="contactName" type="text" autocomplete="name" maxlength="120" required />
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div class="field" data-only="donor user">
+                <label for="name">What should we call you? <span class="hint">Optional. Any name is fine.</span></label>
+                <input id="name" name="name" type="text" autocomplete="given-name" maxlength="120" />
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div class="field">
+                <label for="email">Email</label>
+                <input id="email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" required />
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div class="field" data-only="organization">
+                <label for="phone">Phone <span class="hint">Optional.</span></label>
+                <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="32" />
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div class="field">
+                <label for="postalCode">ZIP code <span class="hint">Optional. So we know where to open next.</span></label>
+                <input id="postalCode" name="postalCode" type="text" autocomplete="postal-code" maxlength="12" />
+                <span class="error" role="alert" hidden></span>
+              </div>
+            </div>
+
+            <div class="trap" aria-hidden="true">
+              <label for="website">Leave this empty</label>
+              <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+
+            <div id="form-error" class="form-error" role="alert" hidden></div>
+            <button class="btn btn-navy btn-wide" type="submit">Sign up</button>
+            <p class="note">We use this only to contact you about Coverdit.</p>
+          </form>
+
+          <div id="signup-done" class="panel-body done" hidden tabindex="-1">
+            <svg class="tick" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <h2>You are on the list</h2>
+            <p id="done-text"></p>
+            <a class="btn btn-outline" href="/">Back to the start</a>
+          </div>
+        </div>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        Run by a nonprofit. Places and people shown are samples.
+      </div>
+    </footer>
+    <script src="/app.js" defer></script>
+  </body>
+</html>

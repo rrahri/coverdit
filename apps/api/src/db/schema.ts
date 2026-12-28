@@ -1,4 +1,10 @@
-import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -17,3 +23,23 @@ export const stripeEvents = pgTable("stripe_events", {
     .notNull()
     .defaultNow(),
 });
+
+// People and organizations who signed up on coverdit.org before accounts exist.
+// One row per audience and email; signing up again changes nothing.
+export const signups = pgTable(
+  "signups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").notNull(), // "organization" | "donor" | "user"
+    email: text("email").notNull(),
+    name: text("name"),
+    organizationName: text("organization_name"),
+    organizationType: text("organization_type"),
+    phone: text("phone"),
+    postalCode: text("postal_code"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex("signups_kind_email_idx").on(t.kind, t.email)],
+);
