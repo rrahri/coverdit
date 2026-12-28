@@ -68,7 +68,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Coverdit uses the camera to scan a ticket code.",
+          "cameraPermission": "Coverdit uses the camera to scan a ticket code or take a picture of what you received.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -76,8 +76,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Coverdit uses your photos so you can add a picture of an item.",
-          "cameraPermission": "Coverdit uses the camera to scan a ticket code or take a picture of an item.",
+          "photosPermission": "Coverdit uses your photos so you can add a picture of an item or of what you received.",
+          "cameraPermission": "Coverdit uses the camera to scan a ticket code or take a picture of an item or of what you received.",
           "microphonePermission": false
         }
       ],
@@ -121,6 +121,12 @@
     "updates": {
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "51dccfff-afa3-474c-b6eb-b6d5123e67bb"
+      }
+    },
+    "owner": "rrahri"
   }
 }

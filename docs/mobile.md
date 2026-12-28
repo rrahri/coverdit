@@ -18,7 +18,8 @@ How to get the first version onto phones, and how to change it after that.
 5. **Stripe.**
    - `STRIPE_PUBLISHABLE_KEY` in `apps/api/wrangler.jsonc`, the same kind (test or live) as the Worker's `STRIPE_SECRET_KEY`. If they differ, the API keeps giving switched off.
    - The webhook at `https://api.coverdit.org/webhooks/stripe` must send `payment_intent.succeeded` and `charge.refunded`.
-6. **Build.** Actions, Mobile, Run workflow, action `build`. The very first build of each platform needs someone to run `eas build` once on a computer, to create the signing credentials.
+6. **Build.** The very first iPhone build is run once on a computer, because Apple asks for a sign-in and a code: in `apps/mobile`, `npx eas-cli@latest build --platform ios --profile production`. Sign in with the Apple ID, choose the team, and let it create the certificate and profile. Expo keeps them, so later builds run from GitHub: Actions, Mobile, Run workflow, action `build`.
+7. **TestFlight.** Also once on a computer: `npx eas-cli@latest submit --platform ios --latest`. Let it create the App Store Connect API key and the app's record. Then put the app's Apple ID (the number it prints, also under App Information in App Store Connect) in `eas.json` as `submit.production.ios.ascAppId`. After that, tick `testflight` when running the `build` action with platform `ios` and profile `production`, and the finished build is uploaded on its own.
 
 Anything not set up yet is simply hidden: no Google button, a list in place of the Android map, "Giving opens soon".
 
