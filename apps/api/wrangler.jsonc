@@ -5,9 +5,16 @@
   "compatibility_date": "2025-01-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  // The website in apps/web/public. A request that matches a file there is answered
+  // with that file; everything else reaches the Worker code.
+  "assets": {
+    "directory": "../web/public",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
   // coverdit.org is on the same Cloudflare account, so deploying creates the DNS records.
-  // The apex domain points here only to serve the /.well-known link files; a website can
-  // take it over later by replacing that route with ones for the /.well-known paths.
+  // The apex domain serves the website and the /.well-known link files; api.coverdit.org
+  // is the address the mobile app calls.
   "routes": [
     { "pattern": "api.coverdit.org", "custom_domain": true },
     { "pattern": "coverdit.org", "custom_domain": true }

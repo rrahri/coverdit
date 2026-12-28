@@ -7,9 +7,11 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
 - `apps/mobile`: Expo SDK 58 app using Expo Router (file-based routes in `app/`). Static config is in `app.json`; `app.config.ts` adds the plugins that need build-time values. Native modules already in the binary: updates, dev client, location, maps, Apple and Google sign-in, Stripe payments (Apple Pay and Google Pay), camera, image picker, notifications, secure store, speech, SVG, image, fonts, splash screen, Reanimated, gesture handler, haptics, localization, web browser, device, crypto. Stripe identity checks and bank onboarding open Stripe's hosted pages in the web browser module; the native Stripe Identity SDK is left out because it needs a newer Stripe payments SDK than Expo SDK 58 pins. Adding or removing a native module needs a new build and a bump of `version` in `app.json`, which is the update runtime version.
 - `apps/api`: Cloudflare Worker using Hono. Entry point `src/index.ts`.
   - `src/routes/`: HTTP handlers. Stripe webhook lives in `routes/stripe.ts`. `routes/wellKnown.ts` serves the files that let `https://coverdit.org` links open the app.
-  - Production hostnames are `api.coverdit.org` (API) and `coverdit.org` (link files only), set in `wrangler.jsonc`.
+  - Production hostnames are `api.coverdit.org` (API) and `coverdit.org` (website and link files), set in `wrangler.jsonc`.
+  - `routes/signups.ts` stores website sign-ups in the `signups` table. Accounts and sign-in do not exist yet.
   - `src/db/`: Drizzle schema and the Neon client. Migrations live in `apps/api/drizzle/`, written by `db:generate`.
   - `src/lib/`: shared server utilities. Only `logger.ts` so far; Sentry is set up in `src/index.ts`.
+- `apps/web`: the coverdit.org website. Plain HTML, CSS and JavaScript in `public/`, with no build step. The API Worker serves it as static assets (`assets` in `apps/api/wrangler.jsonc`), so `pnpm api:dev` runs the site and the API together. Keep its colours in step with the Main Street tokens at the top of `styles.css`, and keep animations inside the `prefers-reduced-motion` rule.
 - `packages/shared`: Zod schemas and types used by both the app and the API. Change API contracts here first.
 - `.github/workflows/`: CI, mobile OTA updates and builds, API deploys. `docs/deploy.md` explains what runs when and which secrets they need.
 - `.claude/skills/native-capability-audit/`: skill that compares the app's features with the native capabilities in its binary. Run it before a store build and when a feature spec changes.

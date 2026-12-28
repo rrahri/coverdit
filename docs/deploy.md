@@ -64,6 +64,18 @@ Build profiles live in `apps/mobile/eas.json`:
 | `api.coverdit.org` | The API. Preview and production builds and OTA updates use this address. |
 | `coverdit.org` | Only the two link files below, until a website exists. |
 
+### Website
+
+`coverdit.org` serves the pages in `apps/web/public`: the landing page at `/` and the
+sign-up form at `/signup`. They ship with the API Worker, so the API workflow deploys
+them, and a change under `apps/web` triggers it.
+
+The sign-up form posts to `/signups`, which writes to the `signups` table. To read the
+list, query that table in Neon. The first deploy applies the migration that creates it.
+
+The form has no CAPTCHA. It has a hidden field that catches simple scripts; add
+Cloudflare Turnstile or a rate-limiting rule on `/signups` before advertising the page.
+
 ### Links that open the app
 
 The app claims `https://coverdit.org/...` links (the `associatedDomains` entitlement on iOS, an auto-verified intent filter on Android). Each platform checks a file on the domain before honoring that:
