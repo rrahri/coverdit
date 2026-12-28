@@ -11,4 +11,10 @@ export interface Env {
   APPLE_TEAM_ID?: string;
   // Comma-separated SHA-256 fingerprints of the Android signing certificates.
   ANDROID_SHA256_CERT_FINGERPRINTS?: string;
+  // Comma-separated emails allowed to set up and use an admin account. Unset means
+  // nobody can. Kept as a secret so the list is not in the repository.
+  ADMIN_EMAILS?: string;
+  // Shared out of band with the people on ADMIN_EMAILS. Needed once, to set a
+  // password. Unset means no admin account can be set up.
+  ADMIN_SETUP_CODE?: string;
 }

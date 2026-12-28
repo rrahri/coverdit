@@ -1,0 +1,39 @@
+import {
+  DEFAULT_SITE_SETTINGS,
+  type SiteSettings,
+  SiteSettingsSchema,
+} from "@coverdit/shared";
+import { eq } from "drizzle-orm";
+import type { Context } from "hono";
+import { getDb } from "../db/client";
+import { settings } from "../db/schema";
+import type { Env } from "../env";
+
+export const SITE_SETTINGS_KEY = "site";
+
+// The saved settings, or the defaults if nothing valid has been saved yet.
+export async function readSiteSettings(
+  databaseUrl: string,
+): Promise<SiteSettings> {
+  const [row] = await getDb(databaseUrl)
+    .select({ value: settings.value })
+    .from(settings)
+    .where(eq(settings.key, SITE_SETTINGS_KEY))
+    .limit(1);
+  const parsed = SiteSettingsSchema.safeParse(row?.value);
+  return parsed.success ? parsed.data : DEFAULT_SITE_SETTINGS;
+}
+
+// What the public website may see. A trust signal that is switched off is sent
+// empty, so a draft an admin is still writing never leaves the admin portal.
+export async function getSiteSettings(c: Context<{ Bindings: Env }>) {
+  const saved = await readSiteSettings(c.env.DATABASE_URL);
+  const body: SiteSettings = {
+    contactEmail: saved.contactEmail,
+    trust: saved.trust.map((signal) =>
+      signal.enabled ? signal : { enabled: false, title: "", text: "" },
+    ),
+  };
+  c.header("Cache-Control", "public, max-age=60");
+  return c.json(body);
+}

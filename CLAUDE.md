@@ -10,6 +10,7 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
   - Production hostnames are `api.coverdit.org` (API) and `coverdit.org` (website and link files), set in `wrangler.jsonc`. `www.coverdit.org` redirects to `coverdit.org`. The Worker code runs before the website files and falls back to them through the `ASSETS` binding.
   - `routes/signups.ts` stores website sign-ups in the `signups` table. Accounts and sign-in do not exist yet. An organization may send a logo; `routes/partners.ts` serves only the logos of sign-ups whose `approved_at` is set, which is done by hand in SQL until the admin console exists.
   - `src/db/`: Drizzle schema and the Neon client. Migrations live in `apps/api/drizzle/`, written by `db:generate`.
+  - `routes/admin.ts` is the admin portal's API under `/admin/api`; its pages are `apps/web/public/admin/`. Admins are the emails in the `ADMIN_EMAILS` secret, who set a password once with `ADMIN_SETUP_CODE`. Every admin route except setup and login goes through `requireAdmin`, and every change an admin makes is written to `audit_log` with `recordAudit`. Settings an admin can change live in the `settings` table; the website reads them from `/site-settings`.
   - `src/lib/`: shared server utilities. Only `logger.ts` so far; Sentry is set up in `src/index.ts`.
 - `apps/web`: the coverdit.org website. Plain HTML, CSS and JavaScript in `public/`, with no build step. The API Worker serves it as static assets (`assets` in `apps/api/wrangler.jsonc`), so `pnpm api:dev` runs the site and the API together. Keep its colours in step with the Main Street tokens at the top of `styles.css`, and keep animations inside the `prefers-reduced-motion` rule.
 - `packages/shared`: Zod schemas and types used by both the app and the API. Change API contracts here first.
@@ -22,6 +23,7 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
 - API locally: `pnpm api:dev` (reads `apps/api/.dev.vars`)
 - Mobile: `pnpm mobile:start`
 - Typecheck everything: `pnpm typecheck`
+- Tests: `pnpm test` (Vitest; API tests run against an in-memory Postgres with the real migrations applied)
 - Lint and format: `pnpm lint` (fix with `pnpm lint:fix`)
 - Database migrations: `pnpm --filter @coverdit/api db:generate` then `db:migrate` (reads `DATABASE_URL` from the environment, else `apps/api/.dev.vars`)
 - Deploy API: `pnpm api:deploy` from the root. Inside `apps/api` use `pnpm run deploy`, since `pnpm deploy` is a different built-in command.
@@ -35,7 +37,8 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
 - Keep Workers code free of Node-only APIs unless `nodejs_compat` covers them.
 - Log through `src/lib/logger.ts`. Do not log request bodies, card data, or tokens.
 - The user experience is configurable by an admin or superadmin without an app release. Treat the timings, thresholds and on/off choices in `docs/ux/` as defaults read from settings, never as hard-coded constants, and put new user-facing behaviour behind a setting where a reasonable admin might want to change it. Admin and superadmin roles and the settings store are not built yet; design new code so they can be added.
-- Before finishing a change: run `pnpm typecheck` and `pnpm lint`.
+- Before finishing a change: run `pnpm typecheck`, `pnpm lint` and `pnpm test`.
+- Never log or return a password, setup code or session cookie value. Store only hashes of them.
 
 ## Status
-Early scaffold. No test runner yet; add Vitest when the first business logic lands.
+Early scaffold. Vitest covers the admin portal's API (`apps/api/src/admin.test.ts`); add tests beside new business logic.

@@ -1,0 +1,262 @@
+import {
+  AdminLoginSchema,
+  AdminSetupSchema,
+  type AdminSignup,
+  type AuditEntry,
+  SiteSettingsSchema,
+} from "@coverdit/shared";
+import { desc, eq, sql } from "drizzle-orm";
+import { Hono } from "hono";
+import { getDb } from "../db/client";
+import { admins, auditLog, settings, signups } from "../db/schema";
+import {
+  type AdminEnv,
+  allowedAdminEmails,
+  endSession,
+  recordAudit,
+  requireAdmin,
+  sameOriginOnly,
+  startSession,
+} from "../lib/adminAuth";
+import { logger } from "../lib/logger";
+import { hashPassword, sameText, verifyPassword } from "../lib/passwords";
+import { SITE_SETTINGS_KEY, readSiteSettings } from "./siteSettings";
+
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCK_MINUTES = 15;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export const admin = new Hono<AdminEnv>();
+
+admin.use("*", sameOriginOnly);
+admin.use("*", async (c, next) => {
+  await next();
+  c.header("Cache-Control", "no-store");
+});
+
+// Sets a password for an email on the ADMIN_EMAILS list. Needs the setup code, and
+// works once per email. Every refusal looks the same from outside.
+admin.post("/setup", async (c) => {
+  const parsed = AdminSetupSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: "invalid_request",
+        fields: [...new Set(parsed.error.issues.map((i) => String(i.path[0])))],
+      },
+      400,
+    );
+  }
+  const { email, password, setupCode } = parsed.data;
+  const code = c.env.ADMIN_SETUP_CODE ?? "";
+  const allowed =
+    code.length > 0 &&
+    sameText(setupCode, code) &&
+    allowedAdminEmails(c.env).includes(email);
+  if (!allowed) {
+    logger.warn("admin_setup_refused");
+    return c.json({ error: "not_allowed" }, 403);
+  }
+
+  const { hash, salt } = await hashPassword(password);
+  const [created] = await getDb(c.env.DATABASE_URL)
+    .insert(admins)
+    .values({ email, passwordHash: hash, passwordSalt: salt })
+    .onConflictDoNothing()
+    .returning({ id: admins.id });
+  if (!created) return c.json({ error: "already_set_up" }, 409);
+
+  await startSession(c, created.id);
+  await recordAudit(c, email, "admin_account_created");
+  return c.json({ email });
+});
+
+admin.post("/login", async (c) => {
+  const parsed = AdminLoginSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_credentials" }, 401);
+  const { email, password } = parsed.data;
+  const db = getDb(c.env.DATABASE_URL);
+
+  const [row] = await db
+    .select()
+    .from(admins)
+    .where(eq(admins.email, email))
+    .limit(1);
+  const usable =
+    row &&
+    allowedAdminEmails(c.env).includes(email) &&
+    !(row.lockedUntil && row.lockedUntil > new Date());
+
+  if (!row || !usable) {
+    // Spend the same time as a real check, so timing does not show which emails exist.
+    await hashPassword(password);
+    return c.json({ error: "invalid_credentials" }, 401);
+  }
+
+  if (!(await verifyPassword(password, row.passwordHash, row.passwordSalt))) {
+    const failed = row.failedAttempts + 1;
+    const lock = failed >= MAX_FAILED_ATTEMPTS;
+    await db
+      .update(admins)
+      .set({
+        failedAttempts: lock ? 0 : failed,
+        lockedUntil: lock ? new Date(Date.now() + LOCK_MINUTES * 60_000) : null,
+      })
+      .where(eq(admins.id, row.id));
+    if (lock) await recordAudit(c, email, "admin_locked_out");
+    return c.json({ error: "invalid_credentials" }, 401);
+  }
+
+  await db
+    .update(admins)
+    .set({ failedAttempts: 0, lockedUntil: null })
+    .where(eq(admins.id, row.id));
+  await startSession(c, row.id);
+  await recordAudit(c, email, "admin_signed_in");
+  return c.json({ email });
+});
+
+admin.post("/logout", async (c) => {
+  await endSession(c);
+  return c.json({ ok: true });
+});
+
+admin.get("/me", requireAdmin, (c) => c.json({ email: c.var.admin.email }));
+
+admin.get("/signups", requireAdmin, async (c) => {
+  const rows = await getDb(c.env.DATABASE_URL)
+    .select({
+      id: signups.id,
+      kind: signups.kind,
+      email: signups.email,
+      name: signups.name,
+      organizationName: signups.organizationName,
+      organizationType: signups.organizationType,
+      phone: signups.phone,
+      postalCode: signups.postalCode,
+      source: signups.source,
+      hasLogo: sql<boolean>`${signups.logoData} is not null`,
+      approvedAt: signups.approvedAt,
+      createdAt: signups.createdAt,
+    })
+    .from(signups)
+    .orderBy(desc(signups.createdAt))
+    .limit(500);
+
+  const body: { signups: AdminSignup[] } = {
+    signups: rows.map((row) => ({
+      ...row,
+      kind: row.kind as AdminSignup["kind"],
+      approvedAt: row.approvedAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
+  return c.json(body);
+});
+
+// Any logo, approved or not, so an admin can look before approving.
+admin.get("/signups/:id/logo", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const [row] = await getDb(c.env.DATABASE_URL)
+    .select({ data: signups.logoData, type: signups.logoType })
+    .from(signups)
+    .where(eq(signups.id, id))
+    .limit(1);
+  if (!row?.data || !row.type) return c.json({ error: "not_found" }, 404);
+  const bytes = Uint8Array.from(atob(row.data), (ch) => ch.charCodeAt(0));
+  return c.body(bytes, 200, {
+    "Content-Type": row.type,
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'",
+  });
+});
+
+async function setApproval(id: string, approved: boolean, url: string) {
+  const [row] = await getDb(url)
+    .update(signups)
+    .set({ approvedAt: approved ? new Date() : null })
+    .where(sql`${signups.id} = ${id} and ${signups.kind} = 'organization'`)
+    .returning({ name: signups.organizationName });
+  return row;
+}
+
+admin.post("/signups/:id/approve", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const row = await setApproval(id, true, c.env.DATABASE_URL);
+  if (!row) return c.json({ error: "not_found" }, 404);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "signup_approved",
+    id,
+    row.name ?? "",
+  );
+  return c.json({ ok: true });
+});
+
+admin.post("/signups/:id/unapprove", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const row = await setApproval(id, false, c.env.DATABASE_URL);
+  if (!row) return c.json({ error: "not_found" }, 404);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "signup_approval_removed",
+    id,
+    row.name ?? "",
+  );
+  return c.json({ ok: true });
+});
+
+admin.get("/settings", requireAdmin, async (c) =>
+  c.json(await readSiteSettings(c.env.DATABASE_URL)),
+);
+
+admin.put("/settings", requireAdmin, async (c) => {
+  const parsed = SiteSettingsSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: "invalid_request",
+        fields: parsed.error.issues.map((i) => i.path.join(".")),
+      },
+      400,
+    );
+  }
+  const email = c.var.admin.email;
+  await getDb(c.env.DATABASE_URL)
+    .insert(settings)
+    .values({ key: SITE_SETTINGS_KEY, value: parsed.data, updatedBy: email })
+    .onConflictDoUpdate({
+      target: settings.key,
+      set: { value: parsed.data, updatedBy: email, updatedAt: new Date() },
+    });
+  await recordAudit(c, email, "site_settings_changed");
+  return c.json(parsed.data);
+});
+
+admin.get("/audit", requireAdmin, async (c) => {
+  const rows = await getDb(c.env.DATABASE_URL)
+    .select()
+    .from(auditLog)
+    .orderBy(desc(auditLog.createdAt))
+    .limit(100);
+  const body: { entries: AuditEntry[] } = {
+    entries: rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
+  return c.json(body);
+});
+
+admin.all("*", (c) => c.json({ error: "not_found" }, 404));

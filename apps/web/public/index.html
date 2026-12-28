@@ -187,38 +187,38 @@
         </div>
       </section>
 
-      <!-- Trust signals. The section and every item stay hidden until the fact is
-           confirmed: fill in the text, then remove "hidden" from that item and from
-           the section. Nothing in here is shown to visitors while it is hidden. -->
+      <!-- Trust signals. An admin writes these and switches them on in the admin
+           portal; app.js fills them in from /site-settings. The section stays hidden
+           while none is switched on. -->
       <section id="trust" class="band" aria-labelledby="trust-title" hidden>
         <div class="wrap">
-          <h2 id="trust-title" class="reveal">Why you can trust Coverdit</h2>
+          <h2 id="trust-title">Why you can trust Coverdit</h2>
           <div class="facts-row">
-            <div class="fact reveal" hidden>
+            <div class="fact" data-trust hidden>
               <svg class="icon" aria-hidden="true"><use href="/icons.svg#id" /></svg>
               <div>
-                <h3>A registered nonprofit</h3>
-                <p>[Legal name], [registration type and number].</p>
+                <h3></h3>
+                <p></p>
               </div>
             </div>
-            <div class="fact reveal" hidden>
+            <div class="fact" data-trust hidden>
               <svg class="icon" aria-hidden="true"><use href="/icons.svg#card" /></svg>
               <div>
-                <h3>Payments handled by Stripe</h3>
-                <p>[Confirm how payments and bank details are handled.]</p>
+                <h3></h3>
+                <p></p>
               </div>
             </div>
-            <div class="fact reveal" hidden>
+            <div class="fact" data-trust hidden>
               <svg class="icon" aria-hidden="true"><use href="/icons.svg#money" /></svg>
               <div>
-                <h3>Every dollar accounted for</h3>
-                <p>[Confirm what the business receives and what Coverdit keeps.]</p>
+                <h3></h3>
+                <p></p>
               </div>
             </div>
           </div>
-          <p class="note">
+          <p class="note" data-contact-wrap>
             Questions? Write to
-            <a href="mailto:hello@coverdit.org">hello@coverdit.org</a>.
+            <a data-contact href="mailto:hello@coverdit.org">hello@coverdit.org</a>.
           </p>
         </div>
       </section>
@@ -276,7 +276,7 @@
     <footer class="site-footer">
       <div class="wrap">
         <span>Run by a nonprofit. Places and people shown are samples.</span>
-        <a href="mailto:hello@coverdit.org">hello@coverdit.org</a>
+        <a data-contact href="mailto:hello@coverdit.org">hello@coverdit.org</a>
       </div>
     </footer>
     <script src="/app.js" defer></script>

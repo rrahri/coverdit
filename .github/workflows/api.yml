@@ -52,6 +52,9 @@ jobs:
       - name: Typecheck
         if: steps.config.outputs.ready == 'true'
         run: pnpm typecheck
+      - name: Test
+        if: steps.config.outputs.ready == 'true'
+        run: pnpm test
       - name: Apply database migrations
         if: steps.config.outputs.ready == 'true'
         run: pnpm --filter @coverdit/api db:migrate

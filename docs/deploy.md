@@ -75,14 +75,41 @@ them, and a change under `apps/web` triggers it.
 The sign-up form posts to `/signups`, which writes to the `signups` table. To read the
 list, query that table in Neon. The first deploy applies the migration that creates it.
 
+### Admin portal
+
+`https://coverdit.org/admin/` is the admin portal. Nothing on the website links to it
+and it asks search engines not to list it. Admins can review sign-ups, approve an
+organization (which puts its logo on the home page), write and switch on the trust
+signals, change the contact email, and see a log of what admins did.
+
+Two Worker secrets control who gets in. Set both in the Cloudflare dashboard under
+Workers & Pages → `coverdit-api` → Settings → Variables and Secrets, as type Secret:
+
+| Secret | Value |
+| --- | --- |
+| `ADMIN_EMAILS` | The admins' email addresses, separated by commas. |
+| `ADMIN_SETUP_CODE` | A long random phrase. Give it to the admins privately. |
+
+Each admin then opens `/admin/`, chooses "Set up your admin account", and enters their
+email, a password of at least 12 characters, and the setup code. That works once per
+email. There is no email verification: the setup code is what proves the person is who
+you think. After both admins are set up, delete `ADMIN_SETUP_CODE` so no further account
+can be created, or change it before adding someone new.
+
+- Removing an email from `ADMIN_EMAILS` locks that admin out at once.
+- Five wrong passwords lock an account for 15 minutes.
+- A sign-in lasts 12 hours.
+- There is no "forgot password" yet. To reset one, delete that row from the `admins`
+  table in Neon and have the person set up again with the setup code.
+
 #### Logos and the logo strip
 
 An organization can send a logo when it signs up. The logo is stored with the sign-up
 and is not public. The home page shows a strip of logos only for organizations that
 have been approved, and hides the strip while there are none. Six or more scroll.
 
-To approve one, run this in the Neon SQL editor after looking at the logo and the
-sign-up:
+Approve one in the admin portal, under Sign-ups. The same thing in SQL, if the portal
+is not available:
 
 ```sql
 update signups set approved_at = now()
@@ -97,9 +124,9 @@ Sign-ups from the Atlanta section carry `source = 'atlanta'`.
 
 #### Trust signals and contact email
 
-The home page has a hidden "Why you can trust Coverdit" section in `index.html`. Each
-item has placeholder text in square brackets. When a fact is confirmed, write it in and
-remove `hidden` from that item and from the section.
+The home page has a "Why you can trust Coverdit" section that stays hidden until an
+admin writes a trust signal and switches it on in the admin portal, under Website. The
+contact email is changed in the same place.
 
 The pages show `hello@coverdit.org`. Set up Cloudflare Email Routing for that address,
 or mail to it bounces.

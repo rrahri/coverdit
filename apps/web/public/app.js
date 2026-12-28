@@ -264,3 +264,33 @@ if (partnersSection) {
     })
     .catch(() => {});
 }
+
+// Things an admin can change without a release: the contact address and the trust
+// signals. The pages work with what is written in the HTML if this fails.
+fetch("/site-settings")
+  .then((response) => (response.ok ? response.json() : null))
+  .then((site) => {
+    if (!site) return;
+    for (const link of document.querySelectorAll("[data-contact]")) {
+      link.hidden = !site.contactEmail;
+      link.href = `mailto:${site.contactEmail}`;
+      link.textContent = site.contactEmail;
+    }
+    for (const wrap of document.querySelectorAll("[data-contact-wrap]")) {
+      wrap.hidden = !site.contactEmail;
+    }
+
+    const slots = document.querySelectorAll("[data-trust]");
+    let shown = 0;
+    site.trust.forEach((signal, i) => {
+      const slot = slots[i];
+      if (!slot || !signal.enabled) return;
+      slot.querySelector("h3").textContent = signal.title;
+      slot.querySelector("p").textContent = signal.text;
+      slot.hidden = false;
+      shown += 1;
+    });
+    const section = document.getElementById("trust");
+    if (section) section.hidden = shown === 0;
+  })
+  .catch(() => {});
