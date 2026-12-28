@@ -527,6 +527,122 @@ section {
   color: var(--text);
 }
 
+.site-footer .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+
+.site-footer a,
+.note a {
+  color: var(--navy);
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
+/* Logo strip */
+.partners {
+  padding: 28px 0 32px;
+  background: var(--white);
+  border-bottom: 1px solid var(--line);
+}
+
+.partners h2 {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+  text-align: center;
+  margin-bottom: 18px;
+}
+
+.ticker {
+  overflow: hidden;
+}
+
+.ticker-track {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 20px 48px;
+  list-style: none;
+  margin: 0;
+  padding: 0 20px;
+}
+
+.ticker-track img {
+  display: block;
+  height: 52px;
+  width: auto;
+  max-width: 160px;
+  object-fit: contain;
+}
+
+/* Enough logos to scroll: one long row, two copies, moving left by one copy. */
+.partners.is-scrolling .ticker {
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 8%,
+    #000 92%,
+    transparent
+  );
+}
+
+.partners.is-scrolling .ticker-track {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  width: max-content;
+  padding: 0;
+  gap: 0;
+  animation: ticker var(--ticker-seconds, 40s) linear infinite;
+}
+
+.partners.is-scrolling .ticker-track li {
+  padding: 0 28px;
+}
+
+.partners.is-scrolling .ticker:hover .ticker-track {
+  animation-play-state: paused;
+}
+
+@keyframes ticker {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* Atlanta */
+.atlanta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px 28px;
+}
+
+.atlanta .icon {
+  width: 64px;
+  height: 64px;
+  flex: none;
+}
+
+.atlanta div {
+  flex: 1 1 320px;
+}
+
+.atlanta h2 {
+  margin-bottom: 8px;
+}
+
+.atlanta p {
+  font-size: 18px;
+  color: var(--text);
+  max-width: 56ch;
+}
+
 /* Reveal on scroll. Content is visible by default; script opts in. */
 .js .reveal {
   opacity: 0;
@@ -603,7 +719,30 @@ section {
   text-align: center;
   line-height: 1.2;
   cursor: pointer;
-  transition: background-color 0.2s, color 0.2s, transform 0.15s var(--ease);
+  overflow: hidden;
+  /* Keeps the liquid behind the icon and words but above the button's own face. */
+  isolation: isolate;
+  transition: color 0.3s 0.1s, border-color 0.3s, transform 0.15s var(--ease);
+}
+
+/* Liquid fill: a big soft-cornered square waits below the button. When the button
+   is chosen it rises and turns, so its edge moves like the surface of a liquid. */
+.seg label::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  width: 340%;
+  aspect-ratio: 1;
+  border-radius: 40%;
+  background: var(--navy);
+  transform: translate(-50%, 45%) rotate(0deg);
+  transition: transform 0.9s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.seg label:has(input:checked)::before {
+  transform: translate(-50%, -50%) rotate(150deg);
 }
 
 .seg label:active {
@@ -627,7 +766,6 @@ section {
 }
 
 .seg label:has(input:checked) {
-  background: var(--navy);
   border-color: var(--navy);
   color: var(--white);
 }
@@ -688,6 +826,36 @@ section {
   outline: none;
   border-color: var(--teal);
   box-shadow: 0 0 0 3px rgba(61, 122, 120, 0.25);
+}
+
+.logo-pick {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.logo-pick img {
+  width: 64px;
+  height: 64px;
+  flex: none;
+  object-fit: contain;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--white);
+  animation: pop 0.3s var(--ease);
+}
+
+.field input[type="file"] {
+  padding: 13px 14px;
+  font-size: 15px;
+  min-width: 0;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
 }
 
 .field.has-error input,
@@ -841,6 +1009,21 @@ section {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  .partners.is-scrolling .ticker {
+    mask-image: none;
+  }
+
+  .partners.is-scrolling .ticker-track {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: auto;
+    gap: 20px 0;
+  }
+
+  .partners.is-scrolling .ticker-track li[aria-hidden="true"] {
+    display: none;
   }
 
   .js .reveal {

@@ -60,6 +60,14 @@
                 <input id="organizationName" name="organizationName" type="text" autocomplete="organization" maxlength="120" required />
                 <span class="error" role="alert" hidden></span>
               </div>
+              <div class="field field-logo" data-only="organization">
+                <label for="logo">Logo <span class="hint">Optional. A PNG or JPG. We may show it on our home page once we have confirmed your sign-up.</span></label>
+                <div class="logo-pick">
+                  <img id="logo-preview" alt="" hidden />
+                  <input id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp" />
+                </div>
+                <span class="error" role="alert" hidden></span>
+              </div>
               <div class="field" data-only="organization">
                 <label for="organizationType">What do you run?</label>
                 <select id="organizationType" name="organizationType" required>
@@ -119,7 +127,8 @@
     </main>
     <footer class="site-footer">
       <div class="wrap">
-        Run by a nonprofit. Places and people shown are samples.
+        <span>Run by a nonprofit. Places and people shown are samples.</span>
+        <a href="mailto:hello@coverdit.org">hello@coverdit.org</a>
       </div>
     </footer>
     <script src="/app.js" defer></script>
