@@ -11,7 +11,8 @@
     "mobile:start": "pnpm --filter @coverdit/mobile start",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
-    "lint:fix": "biome check --write ."
+    "lint:fix": "biome check --write .",
+    "test": "pnpm -r --if-present test"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",

@@ -8,7 +8,8 @@
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "test": "vitest run"
   },
   "dependencies": {
     "@coverdit/shared": "workspace:*",
@@ -20,8 +21,10 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",
+    "@electric-sql/pglite": "^0.6.4",
     "drizzle-kit": "^0.28.0",
     "typescript": "^5.6.0",
+    "vitest": "^5.1.2",
     "wrangler": "^3.90.0"
   }
 }

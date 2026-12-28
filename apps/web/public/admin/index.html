@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Coverdit admin</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700;800&display=swap"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/admin/admin.css" />
+  </head>
+  <body class="admin">
+    <div class="roof"></div>
+    <header class="site-header">
+      <div class="wrap">
+        <span class="brand">Coverdit <small>admin</small></span>
+        <div id="who" class="who" hidden>
+          <span id="who-email"></span>
+          <button id="sign-out" class="btn btn-outline" type="button">Sign out</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <p id="loading" class="wrap note" role="status">Loading…</p>
+
+      <!-- Signed out -->
+      <section id="gate" class="signup" hidden>
+        <div class="wrap">
+          <h1 id="gate-title">Sign in</h1>
+          <div class="panel">
+            <form id="login-form" class="panel-body" novalidate>
+              <div class="fields">
+                <div class="field">
+                  <label for="login-email">Email</label>
+                  <input id="login-email" name="email" type="email" autocomplete="username" required />
+                </div>
+                <div class="field">
+                  <label for="login-password">Password</label>
+                  <input id="login-password" name="password" type="password" autocomplete="current-password" required />
+                </div>
+              </div>
+              <div class="form-error" role="alert" hidden></div>
+              <button class="btn btn-navy btn-wide" type="submit">Sign in</button>
+              <p class="note">
+                First time here?
+                <button class="link" type="button" data-show="setup">Set up your admin account</button>
+              </p>
+            </form>
+
+            <form id="setup-form" class="panel-body" novalidate hidden>
+              <p class="note">
+                Only emails on the admin list can do this, once each. You need
+                the setup code you were given.
+              </p>
+              <div class="fields">
+                <div class="field">
+                  <label for="setup-email">Email</label>
+                  <input id="setup-email" name="email" type="email" autocomplete="username" required />
+                </div>
+                <div class="field">
+                  <label for="setup-password">Choose a password <span class="hint">At least 12 characters.</span></label>
+                  <input id="setup-password" name="password" type="password" autocomplete="new-password" minlength="12" required />
+                </div>
+                <div class="field">
+                  <label for="setup-code">Setup code</label>
+                  <input id="setup-code" name="setupCode" type="password" autocomplete="off" required />
+                </div>
+              </div>
+              <div class="form-error" role="alert" hidden></div>
+              <button class="btn btn-navy btn-wide" type="submit">Create my admin account</button>
+              <p class="note">
+                <button class="link" type="button" data-show="login">Back to sign in</button>
+              </p>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Signed in -->
+      <section id="portal" hidden>
+        <div class="wrap">
+          <div class="tabs" role="tablist" aria-label="Admin sections">
+            <button role="tab" id="tab-signups" aria-controls="view-signups" aria-selected="true">Sign-ups</button>
+            <button role="tab" id="tab-site" aria-controls="view-site" aria-selected="false">Website</button>
+            <button role="tab" id="tab-activity" aria-controls="view-activity" aria-selected="false">Activity</button>
+          </div>
+          <div id="notice" class="notice" role="status" hidden></div>
+
+          <div id="view-signups" role="tabpanel" aria-labelledby="tab-signups">
+            <div class="chips" id="filters" role="group" aria-label="Show">
+              <button type="button" data-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-filter="organization" aria-pressed="false">Businesses and groups</button>
+              <button type="button" data-filter="pending" aria-pressed="false">Waiting for approval</button>
+              <button type="button" data-filter="atlanta" aria-pressed="false">Atlanta</button>
+              <button type="button" data-filter="donor" aria-pressed="false">Givers</button>
+              <button type="button" data-filter="user" aria-pressed="false">People who need something</button>
+            </div>
+            <p id="signups-count" class="note"></p>
+            <ul id="signups" class="rows"></ul>
+          </div>
+
+          <div id="view-site" role="tabpanel" aria-labelledby="tab-site" hidden>
+            <form id="site-form" novalidate>
+              <h2>Trust signals</h2>
+              <p class="note">
+                Shown on the home page under “Why you can trust Coverdit”. Only
+                switch one on when it is true and you can back it up. The
+                section is hidden while all three are off.
+              </p>
+              <div id="trust-fields" class="trust-fields"></div>
+
+              <h2>Contact email</h2>
+              <p class="note">Shown in the footer. Leave it empty to hide it.</p>
+              <div class="field">
+                <label for="contact-email">Email address</label>
+                <input id="contact-email" type="email" maxlength="254" autocomplete="off" />
+              </div>
+
+              <div class="form-error" role="alert" hidden></div>
+              <button class="btn btn-navy" type="submit">Save changes</button>
+            </form>
+          </div>
+
+          <div id="view-activity" role="tabpanel" aria-labelledby="tab-activity" hidden>
+            <p class="note">The last 100 things admins did.</p>
+            <ul id="activity" class="rows"></ul>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script src="/admin/admin.js" defer></script>
+  </body>
+</html>

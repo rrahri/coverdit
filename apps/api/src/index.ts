@@ -3,13 +3,15 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Env } from "./env";
 import { logger } from "./lib/logger";
+import { admin } from "./routes/admin";
 import { health } from "./routes/health";
 import { getPartnerLogo, listPartners } from "./routes/partners";
 import { createSignup } from "./routes/signups";
+import { getSiteSettings } from "./routes/siteSettings";
 import { stripeWebhook } from "./routes/stripe";
 import { appleAppSiteAssociation, assetLinks } from "./routes/wellKnown";
 
-const app = new Hono<{ Bindings: Env }>();
+export const app = new Hono<{ Bindings: Env }>();
 
 // www.coverdit.org is an alias. Send it to the same path on coverdit.org so there is
 // one address for the site and for links that open the app.
@@ -37,12 +39,24 @@ app.get("/health", health);
 app.post("/signups", createSignup);
 app.get("/partners", listPartners);
 app.get("/partners/:id/logo", getPartnerLogo);
+app.get("/site-settings", getSiteSettings);
+// The admin portal's API. Its pages are files under apps/web/public/admin.
+app.route("/admin/api", admin);
 app.post("/webhooks/stripe", stripeWebhook);
 app.get("/.well-known/apple-app-site-association", appleAppSiteAssociation);
 app.get("/.well-known/assetlinks.json", assetLinks);
 
 // Anything without a route above is a website file, or a 404 from the file store.
-app.notFound((c) => c.env.ASSETS.fetch(c.req.raw));
+app.notFound(async (c) => {
+  const file = await c.env.ASSETS.fetch(c.req.raw);
+  if (!c.req.path.startsWith("/admin")) return file;
+  // Keep the admin pages out of search engines and out of shared caches.
+  const response = new Response(file.body, file);
+  response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  response.headers.set("Cache-Control", "no-store");
+  response.headers.set("X-Frame-Options", "DENY");
+  return response;
+});
 
 app.onError((err, c) => {
   logger.error("unhandled_error", { message: err.message, path: c.req.path });

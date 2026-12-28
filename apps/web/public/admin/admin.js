@@ -1,0 +1,367 @@
+// The Coverdit admin portal: sign in, review sign-ups, change website settings.
+// Everything shown comes from /admin/api, which checks the session on every call.
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+
+async function api(path, options = {}) {
+  const response = await fetch(`/admin/api${path}`, {
+    method: options.method ?? (options.body ? "POST" : "GET"),
+    headers: options.body ? { "content-type": "application/json" } : {},
+    body: options.body ? JSON.stringify(options.body) : undefined,
+    credentials: "same-origin",
+  });
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401 && path !== "/login" && path !== "/me") {
+    showGate();
+  }
+  return { ok: response.ok, status: response.status, data };
+}
+
+const dateText = (iso) =>
+  new Date(iso).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+function notify(message, isError = false) {
+  const notice = $("notice");
+  notice.textContent = message;
+  notice.classList.toggle("is-error", isError);
+  notice.hidden = false;
+  clearTimeout(notify.timer);
+  notify.timer = setTimeout(() => {
+    notice.hidden = true;
+  }, 5000);
+}
+
+// ---- Signed out
+
+function showGate(form = "login") {
+  $("loading").hidden = true;
+  $("portal").hidden = true;
+  $("who").hidden = true;
+  $("gate").hidden = false;
+  $("login-form").hidden = form !== "login";
+  $("setup-form").hidden = form !== "setup";
+  $("gate-title").textContent =
+    form === "login" ? "Sign in" : "Set up your admin account";
+}
+
+for (const button of document.querySelectorAll("[data-show]")) {
+  button.addEventListener("click", () => showGate(button.dataset.show));
+}
+
+function wireForm(form, path, messages) {
+  const error = form.querySelector(".form-error");
+  const submit = form.querySelector("button[type=submit]");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    error.hidden = true;
+    const body = Object.fromEntries(new FormData(form));
+    submit.disabled = true;
+    const result = await api(path, { body }).catch(() => ({ status: 0 }));
+    submit.disabled = false;
+    if (result.ok) {
+      form.reset();
+      showPortal(result.data.email);
+      return;
+    }
+    error.textContent = messages[result.status] ?? messages.other;
+    error.hidden = false;
+  });
+}
+
+wireForm($("login-form"), "/login", {
+  401: "That email and password did not work. After five wrong tries an account is locked for 15 minutes.",
+  other: "We could not sign you in just now. Try again in a moment.",
+});
+
+wireForm($("setup-form"), "/setup", {
+  400: "Use a valid email and a password of at least 12 characters.",
+  403: "That did not work. Check the setup code, and that your email is on the admin list.",
+  409: "That email already has an admin account. Go back and sign in.",
+  other: "We could not set up the account just now. Try again in a moment.",
+});
+
+$("sign-out").addEventListener("click", async () => {
+  await api("/logout", { method: "POST" });
+  showGate();
+});
+
+// ---- Signed in
+
+const TABS = ["signups", "site", "activity"];
+const loaders = {
+  signups: loadSignups,
+  site: loadSite,
+  activity: loadActivity,
+};
+
+function showTab(name) {
+  for (const tab of TABS) {
+    $(`tab-${tab}`).setAttribute("aria-selected", String(tab === name));
+    $(`view-${tab}`).hidden = tab !== name;
+  }
+  loaders[name]();
+}
+
+for (const tab of TABS) {
+  $(`tab-${tab}`).addEventListener("click", () => showTab(tab));
+}
+
+function showPortal(email) {
+  $("loading").hidden = true;
+  $("gate").hidden = true;
+  $("portal").hidden = false;
+  $("who").hidden = false;
+  $("who-email").textContent = email;
+  showTab("signups");
+}
+
+// ---- Sign-ups
+
+const KIND = {
+  organization: "Business or group",
+  donor: "Giver",
+  user: "Needs something",
+};
+const ORG_TYPE = {
+  one_location: "One location",
+  many_locations: "Many locations",
+  gives_for_free: "Gives things for free",
+};
+const FILTERS = {
+  all: () => true,
+  organization: (s) => s.kind === "organization",
+  pending: (s) => s.kind === "organization" && !s.approvedAt,
+  atlanta: (s) => s.source === "atlanta",
+  donor: (s) => s.kind === "donor",
+  user: (s) => s.kind === "user",
+};
+let signups = [];
+let filter = "all";
+
+for (const button of $("filters").querySelectorAll("button")) {
+  button.addEventListener("click", () => {
+    filter = button.dataset.filter;
+    for (const other of $("filters").querySelectorAll("button")) {
+      other.setAttribute("aria-pressed", String(other === button));
+    }
+    renderSignups();
+  });
+}
+
+async function loadSignups() {
+  const result = await api("/signups");
+  if (!result.ok) return;
+  signups = result.data.signups;
+  renderSignups();
+}
+
+function signupRow(signup) {
+  const isOrg = signup.kind === "organization";
+  const logo = signup.hasLogo
+    ? el("img", {
+        className: "row-logo",
+        src: `/admin/api/signups/${signup.id}/logo`,
+        alt: `Logo sent by ${signup.organizationName ?? "this organization"}`,
+        loading: "lazy",
+      })
+    : isOrg
+      ? el("div", { className: "row-logo is-empty" }, "No logo")
+      : "";
+
+  const tags = el("div", { className: "tags" });
+  tags.append(el("span", { className: "tag" }, KIND[signup.kind]));
+  if (isOrg && signup.organizationType) {
+    tags.append(
+      el("span", { className: "tag" }, ORG_TYPE[signup.organizationType] ?? ""),
+    );
+  }
+  if (signup.source) {
+    tags.append(el("span", { className: "tag" }, `From: ${signup.source}`));
+  }
+  if (isOrg) {
+    tags.append(
+      signup.approvedAt
+        ? el("span", { className: "tag is-approved" }, "Approved")
+        : el("span", { className: "tag is-pending" }, "Waiting for approval"),
+    );
+  }
+
+  const contact = [signup.email, signup.phone, signup.postalCode]
+    .filter(Boolean)
+    .join(" · ");
+  const main = el(
+    "div",
+    { className: "row-main" },
+    el("strong", {}, signup.organizationName ?? signup.name ?? signup.email),
+    el(
+      "span",
+      {},
+      isOrg && signup.name ? `${signup.name} · ${contact}` : contact,
+    ),
+    el("span", {}, `Signed up ${dateText(signup.createdAt)}`),
+    tags,
+  );
+
+  const row = el("li", { className: "row" }, logo, main);
+  if (isOrg) {
+    const approved = Boolean(signup.approvedAt);
+    const button = el(
+      "button",
+      {
+        type: "button",
+        className: approved ? "btn btn-outline" : "btn btn-navy",
+      },
+      approved ? "Remove approval" : "Approve",
+    );
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      const action = approved ? "unapprove" : "approve";
+      const result = await api(`/signups/${signup.id}/${action}`, {
+        method: "POST",
+      });
+      if (result.ok) {
+        const name = signup.organizationName ?? "The organization";
+        notify(
+          approved
+            ? `${name} is no longer approved. Its logo is off the home page.`
+            : signup.hasLogo
+              ? `${name} is approved. Its logo will show on the home page within a few minutes.`
+              : `${name} is approved. It sent no logo, so nothing shows on the home page.`,
+        );
+        await loadSignups();
+      } else {
+        button.disabled = false;
+        notify("That did not save. Try again.", true);
+      }
+    });
+    row.append(button);
+  }
+  return row;
+}
+
+function renderSignups() {
+  const shown = signups.filter(FILTERS[filter]);
+  $("signups-count").textContent =
+    shown.length === 0
+      ? "Nothing here yet."
+      : `Showing ${shown.length} of ${signups.length}.`;
+  $("signups").replaceChildren(...shown.map(signupRow));
+}
+
+// ---- Website settings
+
+async function loadSite() {
+  const result = await api("/settings");
+  if (!result.ok) return;
+  const { trust, contactEmail } = result.data;
+  $("contact-email").value = contactEmail;
+  $("trust-fields").replaceChildren(
+    ...trust.map((signal, i) => {
+      const toggle = el("input", { type: "checkbox", checked: signal.enabled });
+      toggle.dataset.trust = "enabled";
+      const title = el("input", {
+        type: "text",
+        maxLength: 60,
+        value: signal.title,
+        id: `trust-title-${i}`,
+      });
+      title.dataset.trust = "title";
+      const text = el("input", {
+        type: "text",
+        maxLength: 200,
+        value: signal.text,
+        id: `trust-text-${i}`,
+      });
+      text.dataset.trust = "text";
+      return el(
+        "div",
+        { className: "trust-item" },
+        el("label", { className: "switch" }, toggle, "Show on the home page"),
+        el(
+          "div",
+          { className: "field" },
+          el("label", { htmlFor: title.id }, "Heading"),
+          title,
+        ),
+        el(
+          "div",
+          { className: "field" },
+          el("label", { htmlFor: text.id }, "One sentence"),
+          text,
+        ),
+      );
+    }),
+  );
+}
+
+$("site-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const error = $("site-form").querySelector(".form-error");
+  error.hidden = true;
+  const body = {
+    contactEmail: $("contact-email").value.trim(),
+    trust: [...$("trust-fields").children].map((item) => ({
+      enabled: item.querySelector("[data-trust=enabled]").checked,
+      title: item.querySelector("[data-trust=title]").value,
+      text: item.querySelector("[data-trust=text]").value,
+    })),
+  };
+  const result = await api("/settings", { method: "PUT", body });
+  if (result.ok) {
+    notify("Saved. The website picks it up within a minute.");
+    return;
+  }
+  error.textContent =
+    result.status === 400
+      ? "Check the fields. A trust signal needs a heading and a sentence before it can be shown, and the email must be a real address or empty."
+      : "That did not save. Try again.";
+  error.hidden = false;
+});
+
+// ---- Activity
+
+const ACTIONS = {
+  admin_account_created: "set up their admin account",
+  admin_signed_in: "signed in",
+  admin_locked_out: "was locked out after five wrong passwords",
+  signup_approved: "approved",
+  signup_approval_removed: "removed approval from",
+  site_settings_changed: "changed the website settings",
+};
+
+async function loadActivity() {
+  const result = await api("/audit");
+  if (!result.ok) return;
+  $("activity").replaceChildren(
+    ...result.data.entries.map((entry) =>
+      el(
+        "li",
+        { className: "row" },
+        el(
+          "div",
+          { className: "row-main" },
+          el(
+            "strong",
+            {},
+            `${entry.adminEmail} ${ACTIONS[entry.action] ?? entry.action}${entry.detail ? ` ${entry.detail}` : ""}`,
+          ),
+          el("span", {}, dateText(entry.createdAt)),
+        ),
+      ),
+    ),
+  );
+}
+
+// ---- Start
+
+api("/me")
+  .then((result) => (result.ok ? showPortal(result.data.email) : showGate()))
+  .catch(() => showGate());
