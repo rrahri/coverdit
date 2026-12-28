@@ -134,6 +134,39 @@ or mail to it bounces.
 The form has no CAPTCHA. It has a hidden field that catches simple scripts; add
 Cloudflare Turnstile or a rate-limiting rule on `/signups` before advertising the page.
 
+#### Business sign-up and the partner map
+
+A business signing up gives its street address, city, state, ZIP code and what kind of
+place it is. The API looks the address up once, with the US Census Bureau's free
+geocoder, and stores where it is. If the address is not found the sign-up is still
+saved, and the admin portal marks it "No pin yet".
+
+`https://coverdit.org/map` shows every business that is approved, has a pin and has
+not been hidden. It opens on the whole country and groups pins as you zoom out.
+"Near me" uses the browser's location, which stays in the browser. A pin means the
+place is a partner; it does not say what is on its wall.
+
+In the admin portal, under Sign-ups, each business has:
+
+- **Approve / Remove approval**: on or off the map (and the logo strip).
+- **Hide from map / Show on map**: keeps the approval but takes the pin off.
+- **Move pin / Place pin by hand**: drag the pin on a small map and save.
+- **Look up address again**: shown when the first lookup found nothing.
+
+None of this needs an account or a key. The services it relies on:
+
+| What | Service | Used by |
+| --- | --- | --- |
+| Address to map position | `geocoding.geo.census.gov` | The API, once per business sign-up |
+| Map drawing | MapLibre GL JS 5.24.2 from `unpkg.com`, pinned by integrity hash | `/map`, admin pin editor |
+| Map imagery | `tiles.openfreemap.org` | `/map`, admin pin editor |
+| ZIP code to map position | `api.zippopotam.us` | `/map`, only when someone types a ZIP code |
+
+Businesses that signed up before this had no address field, so they have no pin. One
+that is not yet approved can sign up again with the same email and its address is
+added. For one that is already approved, add the address in Neon and use "Look up
+address again".
+
 ### Links that open the app
 
 The app claims `https://coverdit.org/...` links (the `associatedDomains` entitlement on iOS, an auto-verified intent filter on Android). Each platform checks a file on the domain before honoring that:

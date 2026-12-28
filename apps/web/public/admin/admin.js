@@ -135,10 +135,168 @@ const ORG_TYPE = {
   many_locations: "Many locations",
   gives_for_free: "Gives things for free",
 };
+const CATEGORY = {
+  grocery: "Grocery store",
+  restaurant: "Restaurant",
+  cafe: "Cafe or bakery",
+  barber_salon: "Barber or salon",
+  clothing: "Clothing",
+  pharmacy: "Pharmacy",
+  laundry: "Laundry",
+  transit: "Transit or rides",
+  pantry: "Food pantry",
+  shelter: "Shelter or services",
+  other: "Something else",
+};
+
+// The map library is only fetched when an admin opens a pin editor.
+const MAP_LIB = "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl";
+let mapLib = null;
+function loadMapLib() {
+  mapLib ??= new Promise((resolve, reject) => {
+    document.head.append(
+      el("link", {
+        rel: "stylesheet",
+        href: `${MAP_LIB}.css`,
+        integrity:
+          "sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK",
+        crossOrigin: "anonymous",
+      }),
+      el("script", {
+        src: `${MAP_LIB}.js`,
+        integrity:
+          "sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF",
+        crossOrigin: "anonymous",
+        onload: () => resolve(window.maplibregl),
+        onerror: () => reject(new Error("map library did not load")),
+      }),
+    );
+  });
+  return mapLib;
+}
+
+// Buttons and, on request, a small map for putting a business's pin in the right
+// place. Returns the nodes to add to the row.
+function mapControls(signup) {
+  const hasPin = signup.latitude !== null && signup.longitude !== null;
+  const post = async (path, body, okMessage) => {
+    const result = await api(`/signups/${signup.id}/${path}`, {
+      method: "POST",
+      body,
+    });
+    if (result.ok) {
+      notify(okMessage);
+      await loadSignups();
+    } else {
+      notify(
+        result.status === 422
+          ? "That address was not found. Place the pin by hand instead."
+          : "That did not save. Try again.",
+        true,
+      );
+    }
+  };
+
+  const actions = el("div", { className: "row-actions" });
+  const editor = el("div", { className: "pin-editor", hidden: true });
+
+  const toggle = el(
+    "button",
+    { type: "button", className: "btn btn-outline" },
+    signup.showOnMap ? "Hide from map" : "Show on map",
+  );
+  toggle.addEventListener("click", () =>
+    post(
+      "map",
+      { showOnMap: !signup.showOnMap },
+      signup.showOnMap ? "Hidden from the map." : "Back on the map.",
+    ),
+  );
+
+  const move = el(
+    "button",
+    { type: "button", className: "btn btn-outline" },
+    hasPin ? "Move pin" : "Place pin by hand",
+  );
+  move.addEventListener("click", async () => {
+    if (!editor.hidden) {
+      editor.hidden = true;
+      editor.replaceChildren();
+      return;
+    }
+    move.disabled = true;
+    try {
+      const maplibregl = await loadMapLib();
+      const holder = el("div", { className: "pin-map" });
+      const save = el(
+        "button",
+        { type: "button", className: "btn btn-navy" },
+        "Save pin",
+      );
+      editor.replaceChildren(
+        el(
+          "p",
+          { className: "note" },
+          "Drag the pin, or click the map, to where the front door is.",
+        ),
+        holder,
+        save,
+      );
+      editor.hidden = false;
+      const start = hasPin ? [signup.longitude, signup.latitude] : [-96, 38.5];
+      const pinMap = new maplibregl.Map({
+        container: holder,
+        style: "https://tiles.openfreemap.org/styles/positron",
+        center: start,
+        zoom: hasPin ? 15 : 3,
+      });
+      pinMap.addControl(
+        new maplibregl.NavigationControl({ showCompass: false }),
+      );
+      const marker = new maplibregl.Marker({
+        draggable: true,
+        color: "#1f3359",
+      })
+        .setLngLat(start)
+        .addTo(pinMap);
+      pinMap.on("click", (event) => marker.setLngLat(event.lngLat));
+      save.addEventListener("click", () => {
+        const at = marker.getLngLat();
+        post(
+          "map",
+          { latitude: at.lat, longitude: at.lng },
+          "Pin saved. The map updates within a few minutes.",
+        );
+      });
+    } catch {
+      notify("The map could not load. Try again.", true);
+    } finally {
+      move.disabled = false;
+    }
+  });
+
+  actions.append(toggle, move);
+  if (!hasPin && signup.address) {
+    const find = el(
+      "button",
+      { type: "button", className: "btn btn-outline" },
+      "Look up address again",
+    );
+    find.addEventListener("click", () => {
+      find.disabled = true;
+      post("geocode", undefined, "Found it. The pin is placed.");
+    });
+    actions.append(find);
+  }
+  return [actions, editor];
+}
+
 const FILTERS = {
   all: () => true,
   organization: (s) => s.kind === "organization",
   pending: (s) => s.kind === "organization" && !s.approvedAt,
+  nopin: (s) =>
+    s.kind === "organization" && Boolean(s.address) && s.latitude === null,
   atlanta: (s) => s.source === "atlanta",
   donor: (s) => s.kind === "donor",
   user: (s) => s.kind === "user",
@@ -183,8 +341,25 @@ function signupRow(signup) {
       el("span", { className: "tag" }, ORG_TYPE[signup.organizationType] ?? ""),
     );
   }
+  if (isOrg && signup.category) {
+    tags.append(
+      el("span", { className: "tag" }, CATEGORY[signup.category] ?? ""),
+    );
+  }
   if (signup.source) {
     tags.append(el("span", { className: "tag" }, `From: ${signup.source}`));
+  }
+  if (isOrg && signup.address) {
+    const hasPin = signup.latitude !== null && signup.longitude !== null;
+    tags.append(
+      !hasPin
+        ? el("span", { className: "tag is-pending" }, "No pin yet")
+        : !signup.showOnMap
+          ? el("span", { className: "tag" }, "Hidden from map")
+          : signup.approvedAt
+            ? el("span", { className: "tag is-approved" }, "On the map")
+            : el("span", { className: "tag" }, "Pin ready"),
+    );
   }
   if (isOrg) {
     tags.append(
@@ -206,6 +381,15 @@ function signupRow(signup) {
       {},
       isOrg && signup.name ? `${signup.name} · ${contact}` : contact,
     ),
+    isOrg && signup.address
+      ? el(
+          "span",
+          {},
+          `${signup.address}, ${signup.city}, ${signup.state} ${signup.postalCode ?? ""}`,
+        )
+      : "",
+    signup.description ? el("span", {}, signup.description) : "",
+    signup.website ? el("span", {}, signup.website) : "",
     el("span", {}, `Signed up ${dateText(signup.createdAt)}`),
     tags,
   );
@@ -243,6 +427,7 @@ function signupRow(signup) {
       }
     });
     row.append(button);
+    if (signup.address) row.append(...mapControls(signup));
   }
   return row;
 }
@@ -335,6 +520,10 @@ const ACTIONS = {
   signup_approved: "approved",
   signup_approval_removed: "removed approval from",
   site_settings_changed: "changed the website settings",
+  map_shown: "put back on the map",
+  map_hidden: "hid from the map",
+  map_pin_moved: "moved the map pin for",
+  map_pin_found: "looked up the address of",
 };
 
 async function loadActivity() {

@@ -30,9 +30,9 @@ if ("IntersectionObserver" in window) {
 const COPY = {
   organization: {
     title: "Sign up your organization",
-    lede: "Joining is free. We will write to you with the next steps to open your wall.",
+    lede: "Joining is free. Once we have confirmed your sign-up, your place shows on the partner map and we write to you with the next steps to open your wall.",
     button: "Sign up my organization",
-    done: "We will write to you with the next steps to open your wall.",
+    done: "We will look at your sign-up. Once it is confirmed, your place shows on the partner map, and we will write to you with the next steps to open your wall.",
   },
   donor: {
     title: "Sign up to give",
@@ -53,6 +53,12 @@ const MESSAGES = {
   logo: "We could not use that picture. Choose a PNG or JPG.",
   organizationName: "Enter the name of your business or group.",
   contactName: "Enter your name.",
+  category: "Choose what kind of place it is.",
+  address: "Enter the street address.",
+  city: "Enter the city.",
+  state: "Choose a state.",
+  postalCode: "Enter a 5-digit ZIP code.",
+  websiteUrl: "Enter the full address, starting with https://",
 };
 
 const form = document.getElementById("signup-form");
@@ -78,6 +84,16 @@ if (form) {
       const input = field.querySelector("input, select");
       input.disabled = !show;
     }
+    // A business has to say where it is so it can go on the map. Everyone else may
+    // leave the ZIP code out.
+    const isOrg = kind() === "organization";
+    const zip = form.elements.postalCode;
+    zip.required = isOrg;
+    if (isOrg) zip.pattern = "\\d{5}(-\\d{4})?";
+    else zip.removeAttribute("pattern");
+    document.getElementById("zip-hint").textContent = isOrg
+      ? ""
+      : "Optional. So we know where to open next.";
     if (animate) {
       fields.classList.remove("swap");
       void fields.offsetWidth;

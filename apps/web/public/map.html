@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Coverdit partner map</title>
+    <meta name="description" content="Find businesses and groups that are Coverdit partners, near you or anywhere in the country." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700;800&display=swap"
+    />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css"
+      integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/map.css" />
+  </head>
+  <body class="map-page">
+    <div class="roof"></div>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="/">Coverdit</a>
+        <nav class="site-nav" aria-label="Sections">
+          <a href="/#how">How it works</a>
+          <a href="/map" aria-current="page">Partner map</a>
+        </nav>
+        <a class="btn btn-navy" href="/signup?for=organization">Add my business</a>
+      </div>
+    </header>
+
+    <main class="finder">
+      <section class="finder-side" aria-labelledby="finder-title">
+        <h1 id="finder-title">Coverdit partners</h1>
+        <p class="note">
+          A pin means the place is a Coverdit partner. To see what is covered
+          there right now, look at its wall.
+        </p>
+
+        <form id="near-form" class="near" novalidate>
+          <button id="near-me" class="btn btn-navy" type="button">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v3m0 14v3M2 12h3m14 0h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="2" /></svg>
+            Near me
+          </button>
+          <span class="or">or</span>
+          <label class="visually-hidden" for="zip">ZIP code</label>
+          <input id="zip" type="text" inputmode="numeric" maxlength="5" placeholder="ZIP code" autocomplete="postal-code" />
+          <button class="btn btn-outline" type="submit">Go</button>
+        </form>
+        <p id="near-status" class="note" role="status"></p>
+
+        <div class="finder-filters">
+          <label for="category">Kind of place</label>
+          <select id="category">
+            <option value="">All kinds</option>
+          </select>
+          <label class="check">
+            <input id="free-only" type="checkbox" />
+            Only places that give things for free
+          </label>
+          <button id="whole-country" class="link" type="button">Show the whole country</button>
+        </div>
+
+        <h2 id="list-title" class="list-title" aria-live="polite">Partners</h2>
+        <ul id="partner-list" class="partner-list"></ul>
+        <p id="list-empty" class="note" hidden></p>
+      </section>
+
+      <section class="finder-map" aria-label="Map of Coverdit partners">
+        <div id="map"></div>
+        <p id="map-fallback" class="note" hidden>
+          The map could not load here. The list still shows every partner.
+        </p>
+      </section>
+    </main>
+
+    <script
+      src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"
+      integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF"
+      crossorigin="anonymous"
+      defer
+    ></script>
+    <script src="/map.js" defer></script>
+  </body>
+</html>

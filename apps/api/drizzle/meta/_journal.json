@@ -29,6 +29,13 @@
       "when": 1798480887764,
       "tag": "0003_salty_lightspeed",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798486226436,
+      "tag": "0004_mighty_spencer_smythe",
+      "breakpoints": true
     }
   ]
 }

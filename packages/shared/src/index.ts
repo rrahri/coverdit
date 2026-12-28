@@ -53,6 +53,41 @@ const source = z
   .regex(/^[a-z0-9-]*$/)
   .optional();
 
+// What kind of place a business or group is. Used to filter the partner map.
+export const MERCHANT_CATEGORIES = [
+  "grocery",
+  "restaurant",
+  "cafe",
+  "barber_salon",
+  "clothing",
+  "pharmacy",
+  "laundry",
+  "transit",
+  "pantry",
+  "shelter",
+  "other",
+] as const;
+export const MerchantCategorySchema = z.enum(MERCHANT_CATEGORIES);
+export type MerchantCategory = z.infer<typeof MerchantCategorySchema>;
+
+const usState = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{2}$/);
+const usZip = z
+  .string()
+  .trim()
+  .regex(/^\d{5}(-\d{4})?$/);
+// Named websiteUrl in the request because the sign-up form's spam trap is a hidden
+// field called "website".
+const websiteUrl = z
+  .string()
+  .trim()
+  .max(200)
+  .regex(/^https?:\/\/[^\s<>"']+\.[^\s<>"']+$/i)
+  .optional();
+
 export const SignupRequestSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("organization"),
@@ -61,7 +96,14 @@ export const SignupRequestSchema = z.discriminatedUnion("kind", [
     organizationType: OrganizationTypeSchema,
     contactName: shortText,
     phone: z.string().trim().max(32).optional(),
-    postalCode,
+    // Where people would go. Shown on the partner map once an admin approves.
+    address: shortText,
+    city: z.string().trim().min(1).max(80),
+    state: usState,
+    postalCode: usZip,
+    category: MerchantCategorySchema,
+    websiteUrl,
+    description: z.string().trim().max(140).optional(),
     logo: LogoUploadSchema.optional(),
     source,
   }),
@@ -126,6 +168,15 @@ export const AdminSignupSchema = z.object({
   organizationType: z.string().nullable(),
   phone: z.string().nullable(),
   postalCode: z.string().nullable(),
+  address: z.string().nullable(),
+  city: z.string().nullable(),
+  state: z.string().nullable(),
+  category: z.string().nullable(),
+  website: z.string().nullable(),
+  description: z.string().nullable(),
+  latitude: z.number().nullable(),
+  longitude: z.number().nullable(),
+  showOnMap: z.boolean(),
   source: z.string().nullable(),
   hasLogo: z.boolean(),
   approvedAt: z.string().nullable(),
@@ -174,3 +225,38 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   ],
   contactEmail: "hello@coverdit.org",
 };
+
+// An admin moving a pin by hand, or hiding a business from the map.
+export const AdminMapUpdateSchema = z
+  .object({
+    showOnMap: z.boolean().optional(),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
+  })
+  .refine((v) => (v.latitude === undefined) === (v.longitude === undefined), {
+    message: "Send latitude and longitude together.",
+    path: ["latitude"],
+  });
+export type AdminMapUpdate = z.infer<typeof AdminMapUpdateSchema>;
+
+// An approved partner as the public map shows it.
+export const MerchantSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  category: z.string(),
+  givesForFree: z.boolean(),
+  address: z.string(),
+  city: z.string(),
+  state: z.string(),
+  postalCode: z.string(),
+  latitude: z.number(),
+  longitude: z.number(),
+  website: z.string().nullable(),
+  description: z.string().nullable(),
+  logoUrl: z.string().nullable(),
+});
+export type Merchant = z.infer<typeof MerchantSchema>;
+export const MerchantsResponseSchema = z.object({
+  merchants: z.array(MerchantSchema),
+});
+export type MerchantsResponse = z.infer<typeof MerchantsResponseSchema>;

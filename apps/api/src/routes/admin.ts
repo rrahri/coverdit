@@ -1,5 +1,6 @@
 import {
   AdminLoginSchema,
+  AdminMapUpdateSchema,
   AdminSetupSchema,
   type AdminSignup,
   type AuditEntry,
@@ -18,6 +19,7 @@ import {
   sameOriginOnly,
   startSession,
 } from "../lib/adminAuth";
+import { geocode } from "../lib/geocode";
 import { logger } from "../lib/logger";
 import { hashPassword, sameText, verifyPassword } from "../lib/passwords";
 import { SITE_SETTINGS_KEY, readSiteSettings } from "./siteSettings";
@@ -139,6 +141,15 @@ admin.get("/signups", requireAdmin, async (c) => {
       phone: signups.phone,
       postalCode: signups.postalCode,
       source: signups.source,
+      address: signups.address,
+      city: signups.city,
+      state: signups.state,
+      category: signups.category,
+      website: signups.website,
+      description: signups.description,
+      latitude: signups.latitude,
+      longitude: signups.longitude,
+      showOnMap: signups.showOnMap,
       hasLogo: sql<boolean>`${signups.logoData} is not null`,
       approvedAt: signups.approvedAt,
       createdAt: signups.createdAt,
@@ -213,6 +224,74 @@ admin.post("/signups/:id/unapprove", requireAdmin, async (c) => {
     row.name ?? "",
   );
   return c.json({ ok: true });
+});
+
+// Hide a business from the map, show it again, or move its pin by hand.
+admin.post("/signups/:id/map", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const parsed = AdminMapUpdateSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const { showOnMap, latitude, longitude } = parsed.data;
+
+  const [row] = await getDb(c.env.DATABASE_URL)
+    .update(signups)
+    .set({
+      ...(showOnMap === undefined ? {} : { showOnMap }),
+      ...(latitude === undefined ? {} : { latitude, longitude }),
+    })
+    .where(sql`${signups.id} = ${id} and ${signups.kind} = 'organization'`)
+    .returning({ name: signups.organizationName });
+  if (!row) return c.json({ error: "not_found" }, 404);
+
+  const email = c.var.admin.email;
+  if (showOnMap !== undefined) {
+    await recordAudit(
+      c,
+      email,
+      showOnMap ? "map_shown" : "map_hidden",
+      id,
+      row.name ?? "",
+    );
+  }
+  if (latitude !== undefined) {
+    await recordAudit(c, email, "map_pin_moved", id, row.name ?? "");
+  }
+  return c.json({ ok: true });
+});
+
+// Look the stored address up again, for when the first try found nothing.
+admin.post("/signups/:id/geocode", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const db = getDb(c.env.DATABASE_URL);
+  const [row] = await db
+    .select({
+      name: signups.organizationName,
+      address: signups.address,
+      city: signups.city,
+      state: signups.state,
+      postalCode: signups.postalCode,
+    })
+    .from(signups)
+    .where(sql`${signups.id} = ${id} and ${signups.kind} = 'organization'`)
+    .limit(1);
+  if (!row) return c.json({ error: "not_found" }, 404);
+  if (!row.address || !row.city || !row.state || !row.postalCode) {
+    return c.json({ error: "no_address" }, 422);
+  }
+  const pin = await geocode({
+    address: row.address,
+    city: row.city,
+    state: row.state,
+    postalCode: row.postalCode,
+  });
+  if (!pin) return c.json({ error: "not_found_on_map" }, 422);
+  await db.update(signups).set(pin).where(eq(signups.id, id));
+  await recordAudit(c, c.var.admin.email, "map_pin_found", id, row.name ?? "");
+  return c.json({ ok: true, ...pin });
 });
 
 admin.get("/settings", requireAdmin, async (c) =>

@@ -5,6 +5,7 @@ import type { Env } from "./env";
 import { logger } from "./lib/logger";
 import { admin } from "./routes/admin";
 import { health } from "./routes/health";
+import { listMerchants } from "./routes/merchants";
 import { getPartnerLogo, listPartners } from "./routes/partners";
 import { createSignup } from "./routes/signups";
 import { getSiteSettings } from "./routes/siteSettings";
@@ -39,6 +40,7 @@ app.get("/health", health);
 app.post("/signups", createSignup);
 app.get("/partners", listPartners);
 app.get("/partners/:id/logo", getPartnerLogo);
+app.get("/merchants", listMerchants);
 app.get("/site-settings", getSiteSettings);
 // The admin portal's API. Its pages are files under apps/web/public/admin.
 app.route("/admin/api", admin);
