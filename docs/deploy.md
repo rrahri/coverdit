@@ -75,6 +75,35 @@ them, and a change under `apps/web` triggers it.
 The sign-up form posts to `/signups`, which writes to the `signups` table. To read the
 list, query that table in Neon. The first deploy applies the migration that creates it.
 
+#### Logos and the logo strip
+
+An organization can send a logo when it signs up. The logo is stored with the sign-up
+and is not public. The home page shows a strip of logos only for organizations that
+have been approved, and hides the strip while there are none. Six or more scroll.
+
+To approve one, run this in the Neon SQL editor after looking at the logo and the
+sign-up:
+
+```sql
+update signups set approved_at = now()
+where kind = 'organization' and email = 'owner@example.org';
+```
+
+To take one down again, set `approved_at` to `null`. The home page caches the list for
+five minutes and each logo for an hour. Once approved, a repeat sign-up cannot replace
+the logo.
+
+Sign-ups from the Atlanta section carry `source = 'atlanta'`.
+
+#### Trust signals and contact email
+
+The home page has a hidden "Why you can trust Coverdit" section in `index.html`. Each
+item has placeholder text in square brackets. When a fact is confirmed, write it in and
+remove `hidden` from that item and from the section.
+
+The pages show `hello@coverdit.org`. Set up Cloudflare Email Routing for that address,
+or mail to it bounces.
+
 The form has no CAPTCHA. It has a hidden field that catches simple scripts; add
 Cloudflare Turnstile or a rate-limiting rule on `/signups` before advertising the page.
 

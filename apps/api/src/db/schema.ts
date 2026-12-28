@@ -37,6 +37,13 @@ export const signups = pgTable(
     organizationType: text("organization_type"),
     phone: text("phone"),
     postalCode: text("postal_code"),
+    source: text("source"),
+    // The logo as base64, with its MIME type. Small enough to keep in the row.
+    logoData: text("logo_data"),
+    logoType: text("logo_type"),
+    // Set by hand once someone has looked at the sign-up. Only approved
+    // organizations with a logo are shown on the website.
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

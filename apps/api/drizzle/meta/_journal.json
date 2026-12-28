@@ -15,6 +15,13 @@
       "when": 1798417981659,
       "tag": "0001_narrow_eternals",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798479337545,
+      "tag": "0002_luxuriant_radioactive_man",
+      "breakpoints": true
     }
   ]
 }

@@ -8,7 +8,7 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
 - `apps/api`: Cloudflare Worker using Hono. Entry point `src/index.ts`.
   - `src/routes/`: HTTP handlers. Stripe webhook lives in `routes/stripe.ts`. `routes/wellKnown.ts` serves the files that let `https://coverdit.org` links open the app.
   - Production hostnames are `api.coverdit.org` (API) and `coverdit.org` (website and link files), set in `wrangler.jsonc`. `www.coverdit.org` redirects to `coverdit.org`. The Worker code runs before the website files and falls back to them through the `ASSETS` binding.
-  - `routes/signups.ts` stores website sign-ups in the `signups` table. Accounts and sign-in do not exist yet.
+  - `routes/signups.ts` stores website sign-ups in the `signups` table. Accounts and sign-in do not exist yet. An organization may send a logo; `routes/partners.ts` serves only the logos of sign-ups whose `approved_at` is set, which is done by hand in SQL until the admin console exists.
   - `src/db/`: Drizzle schema and the Neon client. Migrations live in `apps/api/drizzle/`, written by `db:generate`.
   - `src/lib/`: shared server utilities. Only `logger.ts` so far; Sentry is set up in `src/index.ts`.
 - `apps/web`: the coverdit.org website. Plain HTML, CSS and JavaScript in `public/`, with no build step. The API Worker serves it as static assets (`assets` in `apps/api/wrangler.jsonc`), so `pnpm api:dev` runs the site and the API together. Keep its colours in step with the Main Street tokens at the top of `styles.css`, and keep animations inside the `prefers-reduced-motion` rule.

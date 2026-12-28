@@ -50,6 +50,7 @@ const COPY = {
 
 const MESSAGES = {
   email: "Enter an email address, like you@example.org.",
+  logo: "We could not use that picture. Choose a PNG or JPG.",
   organizationName: "Enter the name of your business or group.",
   contactName: "Enter your name.",
 };
@@ -96,7 +97,69 @@ if (form) {
     input.setAttribute("aria-invalid", message ? "true" : "false");
   };
 
-  const requested = new URLSearchParams(location.search).get("for");
+  // The logo is shrunk in the browser before it is sent, so a phone photo of a
+  // sign is fine. Redrawing it also drops anything hidden in the original file.
+  const LOGO_SIDE = 400;
+  const LOGO_MAX_BYTES = 200_000;
+  const logoInput = document.getElementById("logo");
+  const logoPreview = document.getElementById("logo-preview");
+  let logo = null;
+
+  const toBlob = (canvas, type, quality) =>
+    new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+
+  const prepareLogo = async (file) => {
+    const picture = await createImageBitmap(file);
+    const scale = Math.min(
+      1,
+      LOGO_SIDE / Math.max(picture.width, picture.height),
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(picture.width * scale));
+    canvas.height = Math.max(1, Math.round(picture.height * scale));
+    canvas
+      .getContext("2d")
+      .drawImage(picture, 0, 0, canvas.width, canvas.height);
+
+    // PNG keeps a see-through background. Fall back to JPEG if it is too heavy.
+    let blob = await toBlob(canvas, "image/png");
+    if (!blob || blob.size > LOGO_MAX_BYTES) {
+      blob = await toBlob(canvas, "image/jpeg", 0.85);
+    }
+    if (!blob || blob.size > LOGO_MAX_BYTES) throw new Error("too large");
+
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return {
+      type: blob.type,
+      data: btoa(binary),
+      url: URL.createObjectURL(blob),
+    };
+  };
+
+  logoInput.addEventListener("change", async () => {
+    logo = null;
+    logoPreview.hidden = true;
+    setError("logo", "");
+    const file = logoInput.files[0];
+    if (!file) return;
+    try {
+      const prepared = await prepareLogo(file);
+      logo = { type: prepared.type, data: prepared.data };
+      logoPreview.src = prepared.url;
+      logoPreview.hidden = false;
+    } catch {
+      logoInput.value = "";
+      setError("logo", MESSAGES.logo);
+    }
+  });
+
+  const params = new URLSearchParams(location.search);
+  const from = params.get("from") ?? "";
+  const source = /^[a-z0-9-]{1,40}$/.test(from) ? from : "";
+
+  const requested = params.get("for");
   if (requested && COPY[requested]) form.elements.kind.value = requested;
   showKind(false);
 
@@ -114,7 +177,7 @@ if (form) {
     const body = { kind: kind() };
     let firstInvalid = null;
     for (const input of fields.querySelectorAll("input, select")) {
-      if (input.disabled) continue;
+      if (input.disabled || input.type === "file") continue;
       const value = input.value.trim();
       const bad =
         (input.required && !value) || (value && !input.checkValidity());
@@ -127,6 +190,8 @@ if (form) {
       return;
     }
     if (form.elements.website.value) body.website = form.elements.website.value;
+    if (logo && kind() === "organization") body.logo = logo;
+    if (source) body.source = source;
 
     button.disabled = true;
     try {
@@ -161,4 +226,41 @@ if (form) {
       button.disabled = false;
     }
   });
+}
+
+// Logo strip on the home page. Stays hidden unless at least one organization has
+// been approved. A handful sit in a row; more than that scroll past.
+const partnersSection = document.getElementById("partners");
+if (partnersSection) {
+  const track = document.getElementById("partners-track");
+  const SCROLL_FROM = 6;
+
+  const addLogos = (partners, decorative) => {
+    for (const partner of partners) {
+      const item = document.createElement("li");
+      const img = document.createElement("img");
+      img.src = partner.logoUrl;
+      img.alt = decorative ? "" : partner.name;
+      img.loading = "lazy";
+      img.decoding = "async";
+      item.append(img);
+      if (decorative) item.setAttribute("aria-hidden", "true");
+      track.append(item);
+    }
+  };
+
+  fetch("/partners")
+    .then((response) => (response.ok ? response.json() : { partners: [] }))
+    .then(({ partners = [] }) => {
+      if (partners.length === 0) return;
+      addLogos(partners, false);
+      if (partners.length >= SCROLL_FROM) {
+        // A second copy lets the strip loop without a visible jump.
+        addLogos(partners, true);
+        track.style.setProperty("--ticker-seconds", `${partners.length * 4}s`);
+        partnersSection.classList.add("is-scrolling");
+      }
+      partnersSection.hidden = false;
+    })
+    .catch(() => {});
 }
