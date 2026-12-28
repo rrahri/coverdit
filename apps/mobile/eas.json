@@ -7,14 +7,18 @@
       "environment": "development",
       "developmentClient": true,
       "distribution": "internal",
-      "channel": "development"
+      "channel": "development",
+      "env": {
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+      }
     },
     "preview": {
       "environment": "preview",
       "distribution": "internal",
       "channel": "preview",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.coverdit.org"
+        "EXPO_PUBLIC_API_URL": "https://api.coverdit.org",
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
       }
     },
     "production": {
@@ -22,7 +26,8 @@
       "autoIncrement": true,
       "channel": "production",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.coverdit.org"
+        "EXPO_PUBLIC_API_URL": "https://api.coverdit.org",
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
       }
     }
   },

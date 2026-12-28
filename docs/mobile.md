@@ -15,6 +15,7 @@ How to get the first version onto phones, and how to change it after that.
 4. **EAS environment variables**, in the `development`, `preview` and `production` environments. Give them "plain text" or "sensitive" visibility, not "secret": updates are built outside Expo's servers and cannot read secret ones.
    - `GOOGLE_IOS_URL_SCHEME`, `GOOGLE_MAPS_ANDROID_API_KEY`
    - `EXPO_PUBLIC_SENTRY_DSN`, optional
+   - Crash reports are easier to read when Sentry has the build's symbol files. That upload is switched off in `eas.json` (`SENTRY_DISABLE_AUTO_UPLOAD`), because the build fails without a Sentry account. To switch it on, add `SENTRY_ORG`, `SENTRY_PROJECT` and `SENTRY_AUTH_TOKEN` here and remove that line from `eas.json`.
 5. **Stripe.**
    - `STRIPE_PUBLISHABLE_KEY` in `apps/api/wrangler.jsonc`, the same kind (test or live) as the Worker's `STRIPE_SECRET_KEY`. If they differ, the API keeps giving switched off.
    - The webhook at `https://api.coverdit.org/webhooks/stripe` must send `payment_intent.succeeded` and `charge.refunded`.
