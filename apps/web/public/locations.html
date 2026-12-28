@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Coverdit locations</title>
+    <meta name="description" content="Coverdit partners in Atlanta, New Orleans, Chicago, New York, Miami, Houston and Los Angeles." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700;800&display=swap"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+  </head>
+  <body class="page">
+    <div class="roof"></div>
+    <div class="awning" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="/">Coverdit</a>
+        <nav class="site-nav" aria-label="Sections">
+          <a href="/#how">How it works</a>
+          <a href="/map">Partner map</a>
+          <a href="/locations">Locations</a>
+          <a href="/about">About</a>
+          <a href="/questions">Questions</a>
+        </nav>
+        <a class="btn btn-navy" href="/signup?for=organization">Open your wall</a>
+      </div>
+    </header>
+    <main class="page-main">
+      <div class="wrap">
+        <h1>Locations</h1>
+        <p class="note">Pick a city to see the Coverdit partners there.</p>
+        <div id="city-tabs" class="city-tabs" role="tablist" aria-label="Cities"></div>
+        <section id="city-panel" class="city-panel" role="tabpanel" tabindex="0">
+          <h2 id="city-title"></h2>
+          <p id="city-status" class="note"></p>
+          <ul id="city-partners" class="partner-cards"></ul>
+          <div class="actions">
+            <a id="city-business" class="btn btn-gold" href="/signup?for=organization"></a>
+            <a id="city-map" class="btn btn-outline" href="/map">See it on the map</a>
+          </div>
+          <p class="note"><a id="city-notify" href="/signup?for=user"></a></p>
+        </section>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <span>Coverdit</span>
+        <a href="/map">Partner map</a>
+        <a data-contact href="mailto:hello@coverdit.org">hello@coverdit.org</a>
+      </div>
+    </footer>
+    <script src="/site.js" defer></script>
+    <script src="/app.js" defer></script>
+    <script src="/locations.js" defer></script>
+  </body>
+</html>

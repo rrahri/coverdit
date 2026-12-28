@@ -446,8 +446,11 @@ function renderSignups() {
 async function loadSite() {
   const result = await api("/settings");
   if (!result.ok) return;
-  const { trust, contactEmail } = result.data;
+  const { trust, contactEmail, about, team } = result.data;
   $("contact-email").value = contactEmail;
+  $("about-text").value = about;
+  $("team-fields").replaceChildren(...team.map(teamItem));
+  syncTeamAdd();
   $("trust-fields").replaceChildren(
     ...trust.map((signal, i) => {
       const toggle = el("input", { type: "checkbox", checked: signal.enabled });
@@ -487,12 +490,80 @@ async function loadSite() {
   );
 }
 
+const TEAM_MAX = 12;
+let teamCount = 0;
+
+// One person on the Team page: name, role, a few sentences, and a way to remove them.
+function teamItem(person = { name: "", role: "", bio: "" }) {
+  const n = teamCount++;
+  const field = (key, label, control) => {
+    control.id = `team-${key}-${n}`;
+    control.dataset.team = key;
+    return el(
+      "div",
+      { className: "field" },
+      el("label", { htmlFor: control.id }, label),
+      control,
+    );
+  };
+  const remove = el(
+    "button",
+    { type: "button", className: "link" },
+    "Remove this person",
+  );
+  const item = el(
+    "div",
+    { className: "trust-item" },
+    field(
+      "name",
+      "Name",
+      el("input", { type: "text", maxLength: 80, value: person.name }),
+    ),
+    field(
+      "role",
+      "Role",
+      el("input", { type: "text", maxLength: 80, value: person.role }),
+    ),
+    field(
+      "bio",
+      "A few sentences",
+      el("textarea", { rows: 3, maxLength: 400, value: person.bio }),
+    ),
+    remove,
+  );
+  remove.addEventListener("click", () => {
+    item.remove();
+    syncTeamAdd();
+  });
+  return item;
+}
+
+function syncTeamAdd() {
+  $("team-add").hidden = $("team-fields").children.length >= TEAM_MAX;
+}
+
+$("team-add").addEventListener("click", () => {
+  const item = teamItem();
+  $("team-fields").append(item);
+  syncTeamAdd();
+  item.querySelector("input").focus();
+});
+
 $("site-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const error = $("site-form").querySelector(".form-error");
   error.hidden = true;
   const body = {
     contactEmail: $("contact-email").value.trim(),
+    about: $("about-text").value,
+    // A card left with no name is dropped, so an accidental "Add a person" is harmless.
+    team: [...$("team-fields").children]
+      .map((item) => ({
+        name: item.querySelector("[data-team=name]").value.trim(),
+        role: item.querySelector("[data-team=role]").value,
+        bio: item.querySelector("[data-team=bio]").value,
+      }))
+      .filter((person) => person.name),
     trust: [...$("trust-fields").children].map((item) => ({
       enabled: item.querySelector("[data-trust=enabled]").checked,
       title: item.querySelector("[data-trust=title]").value,

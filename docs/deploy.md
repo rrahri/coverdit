@@ -167,6 +167,19 @@ that is not yet approved can sign up again with the same email and its address i
 added. For one that is already approved, add the address in Neon and use "Look up
 address again".
 
+#### Menu and pages
+
+Every page shares one menu, built by `apps/web/public/site.js`. On wide screens the
+main links sit in the header; under 860 px they move into a panel behind the Menu
+button. To add or reorder a link, edit the `LINKS` list at the top of `site.js`.
+
+| Page | Where its words come from |
+| --- | --- |
+| `/about` | Admin portal, Website, "About page". Empty keeps the text in `about.html`. |
+| `/team` | Admin portal, Website, "Team page". With nobody added, the link is left out of the menu. |
+| `/questions` | Written in `questions.html`. |
+| `/locations` | A tab per city, listed in `locations.js`. Each tab shows approved partners within 35 miles of the city centre. |
+
 ### Links that open the app
 
 The app claims `https://coverdit.org/...` links (the `associatedDomains` entitlement on iOS, an auto-verified intent filter on Android). Each platform checks a file on the domain before honoring that:

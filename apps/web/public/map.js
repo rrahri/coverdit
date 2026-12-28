@@ -213,8 +213,9 @@ function startMap() {
   map = new maplibregl.Map({
     container: "map",
     style: "https://tiles.openfreemap.org/styles/positron",
-    bounds: COUNTRY,
-    fitBoundsOptions: { padding: 24 },
+    ...(START
+      ? { center: START, zoom: 10 }
+      : { bounds: COUNTRY, fitBoundsOptions: { padding: 24 } }),
     minZoom: 2,
     maxZoom: 18,
     attributionControl: { compact: true },
@@ -382,6 +383,17 @@ $("whole-country").addEventListener("click", () => {
 
 $("category").addEventListener("change", refresh);
 $("free-only").addEventListener("change", refresh);
+
+// A link from the Locations page can open the map on one city.
+const asked = new URLSearchParams(location.search);
+const askedAt = [Number(asked.get("lng")), Number(asked.get("lat"))];
+const START =
+  asked.has("lat") &&
+  asked.has("lng") &&
+  Math.abs(askedAt[1]) <= 90 &&
+  Math.abs(askedAt[0]) <= 180
+    ? askedAt
+    : null;
 
 // ---- Start
 

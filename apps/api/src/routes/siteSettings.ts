@@ -30,6 +30,8 @@ export async function getSiteSettings(c: Context<{ Bindings: Env }>) {
   const saved = await readSiteSettings(c.env.DATABASE_URL);
   const body: SiteSettings = {
     contactEmail: saved.contactEmail,
+    about: saved.about,
+    team: saved.team,
     trust: saved.trust.map((signal) =>
       signal.enabled ? signal : { enabled: false, title: "", text: "" },
     ),
