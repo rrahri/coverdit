@@ -54,6 +54,15 @@ An admin can also point the sign-in screen at a video on the web (admin portal, 
 
 People who ask their phone for less motion see still pictures in both places.
 
+## Signing in
+
+People can use Apple, Google, or an email and a password (the welcome screen's "Use email and a password").
+
+- Nobody checks that a person owns the email they type, because the API cannot send email yet. So a password is never added to an account that already exists, and if the mailbox's real owner later signs in with Apple or Google, the password and its sessions are removed.
+- Five wrong passwords lock that email's password for 15 minutes.
+- There is no "forgot my password" yet. It needs email sending. Until then the only fix is to delete the person's row in `user_passwords` and have them sign up again with Apple or Google.
+- The app talks to `api.coverdit.org`, which runs `main`. Sign-in fails in a build until the branch with `/auth` is merged and deployed.
+
 ## How a gift is paid
 
 1. The app sends the gift and the extra percent to `POST /gifts`. The person must be signed in.

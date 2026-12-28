@@ -1,4 +1,4 @@
-import type { Account, SignInRequest } from "@coverdit/shared";
+import type { Account, SignInInput } from "@coverdit/shared";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import {
@@ -22,7 +22,7 @@ interface Session {
   // True once someone has got past the welcome screen, signed in or not.
   welcomed: boolean;
   finishWelcome: () => void;
-  signIn: (request: SignInRequest) => Promise<void>;
+  signIn: (request: SignInInput) => Promise<void>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<void>;
 }

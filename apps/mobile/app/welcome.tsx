@@ -98,6 +98,16 @@ export default function Welcome() {
             ) : null}
             <PressScale
               disabled={busy}
+              onPress={() => router.push("/email")}
+              accessibilityRole="button"
+              style={styles.email}
+            >
+              <Txt kind="strong" style={styles.emailText}>
+                Use email and a password
+              </Txt>
+            </PressScale>
+            <PressScale
+              disabled={busy}
               onPress={() => {
                 finishWelcome();
                 leave();
@@ -146,6 +156,14 @@ const styles = StyleSheet.create({
   },
   apple: { width: "100%", height: 54 },
   google: { width: "100%", height: 56 },
+  email: {
+    minHeight: 54,
+    borderRadius: radius,
+    backgroundColor: colors.navy,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emailText: { color: colors.white },
   guest: {
     minHeight: 54,
     borderRadius: radius,

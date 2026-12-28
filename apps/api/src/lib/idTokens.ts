@@ -1,4 +1,4 @@
-import type { SignInRequest } from "@coverdit/shared";
+import type { IdTokenSignIn } from "@coverdit/shared";
 import { type JWTVerifyGetKey, createRemoteJWKSet, jwtVerify } from "jose";
 import type { Env } from "../env";
 import { IOS_BUNDLE_ID } from "../routes/wellKnown";
@@ -28,7 +28,7 @@ export class InvalidIdToken extends Error {}
 
 export async function verifyIdToken(
   env: Env,
-  request: SignInRequest,
+  request: IdTokenSignIn,
   keys: { apple: JWTVerifyGetKey; google: JWTVerifyGetKey } = {
     apple: appleKeys,
     google: googleKeys,

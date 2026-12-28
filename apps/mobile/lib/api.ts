@@ -5,7 +5,7 @@ import {
   CreateGiftResponseSchema,
   GiftsResponseSchema,
   MerchantsResponseSchema,
-  type SignInRequest,
+  type SignInInput,
   SignInResponseSchema,
 } from "@coverdit/shared";
 
@@ -75,7 +75,7 @@ async function request<T>(
 export const api = {
   config: () => request(AppConfigSchema, "/app-config"),
   merchants: () => request(MerchantsResponseSchema, "/merchants"),
-  signIn: (body: SignInRequest) =>
+  signIn: (body: SignInInput) =>
     request(SignInResponseSchema, "/auth/sign-in", { body }),
   me: () => request(AccountSchema, "/auth/me"),
   signOut: () => request<void>(null, "/auth/sign-out", { method: "POST" }),

@@ -1,12 +1,18 @@
 import {
   type Account,
+  type SignInRequest,
   SignInRequestSchema,
   type SignInResponse,
 } from "@coverdit/shared";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb } from "../db/client";
-import { userIdentities, userSessions, users } from "../db/schema";
+import {
+  userIdentities,
+  userPasswords,
+  userSessions,
+  users,
+} from "../db/schema";
 import type { Env } from "../env";
 import {
   InvalidIdToken,
@@ -14,7 +20,7 @@ import {
   verifyIdToken,
 } from "../lib/idTokens";
 import { logger } from "../lib/logger";
-import { sha256Hex } from "../lib/passwords";
+import { hashPassword, sha256Hex, verifyPassword } from "../lib/passwords";
 import {
   type UserEnv,
   bearerToken,
@@ -66,6 +72,18 @@ async function findOrCreate(
       .from(users)
       .where(eq(users.email, identity.email))
       .limit(1);
+    // Anyone could have set a password on this address before its owner arrived.
+    // The owner is here now, so that password and its sessions stop working.
+    if (user) {
+      const removed = await db
+        .delete(userPasswords)
+        .where(eq(userPasswords.userId, user.id))
+        .returning({ userId: userPasswords.userId });
+      if (removed.length > 0) {
+        await db.delete(userSessions).where(eq(userSessions.userId, user.id));
+        logger.info("password_removed_on_join");
+      }
+    }
   }
   if (!user) return "email_in_use";
   await db
@@ -79,11 +97,97 @@ async function findOrCreate(
   return user;
 }
 
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCK_MINUTES = 15;
+
+type PasswordSignIn = Extract<SignInRequest, { provider: "password" }>;
+
+async function createWithPassword(
+  env: Env,
+  request: PasswordSignIn,
+): Promise<Account | "email_in_use"> {
+  const db = getDb(env.DATABASE_URL);
+  const { hash, salt } = await hashPassword(request.password);
+  const [user] = await db
+    .insert(users)
+    .values({ email: request.email, name: request.name ?? null })
+    .onConflictDoNothing()
+    .returning(account);
+  // Never add a password to an account that exists: the email is unchecked, so that
+  // would hand the account to whoever typed it.
+  if (!user) return "email_in_use";
+  await db
+    .insert(userPasswords)
+    .values({ userId: user.id, passwordHash: hash, passwordSalt: salt });
+  return user;
+}
+
+async function checkPassword(
+  env: Env,
+  request: PasswordSignIn,
+): Promise<Account | null> {
+  const db = getDb(env.DATABASE_URL);
+  const [row] = await db
+    .select({
+      ...account,
+      passwordHash: userPasswords.passwordHash,
+      passwordSalt: userPasswords.passwordSalt,
+      failedAttempts: userPasswords.failedAttempts,
+      lockedUntil: userPasswords.lockedUntil,
+    })
+    .from(userPasswords)
+    .innerJoin(users, eq(users.id, userPasswords.userId))
+    .where(eq(users.email, request.email))
+    .limit(1);
+
+  if (!row || (row.lockedUntil && row.lockedUntil > new Date())) {
+    // Spend the same time as a real check, so timing does not show which emails exist.
+    await hashPassword(request.password);
+    return null;
+  }
+  const { passwordHash, passwordSalt, failedAttempts, lockedUntil, ...user } =
+    row;
+  if (!(await verifyPassword(request.password, passwordHash, passwordSalt))) {
+    const failed = failedAttempts + 1;
+    const lock = failed >= MAX_FAILED_ATTEMPTS;
+    await db
+      .update(userPasswords)
+      .set({
+        failedAttempts: lock ? 0 : failed,
+        lockedUntil: lock ? new Date(Date.now() + LOCK_MINUTES * 60_000) : null,
+      })
+      .where(eq(userPasswords.userId, user.id));
+    if (lock) logger.warn("password_locked");
+    return null;
+  }
+  if (failedAttempts > 0 || lockedUntil) {
+    await db
+      .update(userPasswords)
+      .set({ failedAttempts: 0, lockedUntil: null })
+      .where(eq(userPasswords.userId, user.id));
+  }
+  return user;
+}
+
 auth.post("/sign-in", async (c) => {
   const parsed = SignInRequestSchema.safeParse(
     await c.req.json().catch(() => null),
   );
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+
+  if (parsed.data.provider === "password") {
+    const found = parsed.data.create
+      ? await createWithPassword(c.env, parsed.data)
+      : await checkPassword(c.env, parsed.data);
+    if (found === "email_in_use") return c.json({ error: found }, 409);
+    // One answer for a wrong password, an unknown email and a locked account.
+    if (!found) return c.json({ error: "invalid_credentials" }, 401);
+    const body: SignInResponse = {
+      token: await startUserSession(c.env, found.id),
+      account: found,
+    };
+    return c.json(body);
+  }
 
   let identity: VerifiedIdentity;
   try {

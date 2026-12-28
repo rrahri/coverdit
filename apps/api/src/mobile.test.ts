@@ -282,6 +282,92 @@ describe("sign-in", () => {
   });
 });
 
+const withPassword = (body: Record<string, unknown>) =>
+  call("/auth/sign-in", {
+    body: {
+      provider: "password",
+      email: "Ada@Example.org",
+      password: "correct horse",
+      ...body,
+    },
+  });
+
+describe("email and password", () => {
+  it("makes an account, signs in again, and stores no password", async () => {
+    const made = await withPassword({ create: true, name: "Ada" });
+    expect(made.status).toBe(200);
+    const a = (await made.json()) as {
+      token: string;
+      account: { id: string; email: string };
+    };
+    expect(a.account.email).toBe("ada@example.org");
+    expect((await call("/auth/me", { token: a.token })).status).toBe(200);
+
+    const again = await withPassword({});
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as typeof a).account.id).toBe(a.account.id);
+
+    const [row] = await db.select().from(schema.userPasswords);
+    expect(JSON.stringify(row)).not.toContain("correct horse");
+  });
+
+  it("gives one answer for a wrong password and an unknown email", async () => {
+    await withPassword({ create: true });
+    const wrong = await withPassword({ password: "wrong horse" });
+    const unknown = await withPassword({ email: "nobody@example.org" });
+    expect(wrong.status).toBe(401);
+    expect(unknown.status).toBe(401);
+    expect(await wrong.json()).toEqual(await unknown.json());
+  });
+
+  it("refuses a short password and a second account for one email", async () => {
+    expect(
+      (await withPassword({ create: true, password: "short" })).status,
+    ).toBe(400);
+    await withPassword({ create: true });
+    const second = await withPassword({
+      create: true,
+      password: "another one",
+    });
+    expect(second.status).toBe(409);
+    // The first password still works, and the second never does.
+    expect((await withPassword({})).status).toBe(200);
+    expect((await withPassword({ password: "another one" })).status).toBe(401);
+  });
+
+  it("does not add a password to an account made with Apple", async () => {
+    await signIn();
+    expect((await withPassword({ create: true })).status).toBe(409);
+    expect((await withPassword({})).status).toBe(401);
+    expect(await db.select().from(schema.userPasswords)).toHaveLength(0);
+  });
+
+  it("locks after five wrong tries, even for the right password", async () => {
+    await withPassword({ create: true });
+    for (let i = 0; i < 5; i++) {
+      expect((await withPassword({ password: "wrong horse" })).status).toBe(
+        401,
+      );
+    }
+    expect((await withPassword({})).status).toBe(401);
+    await db.update(schema.userPasswords).set({ lockedUntil: null });
+    expect((await withPassword({})).status).toBe(200);
+  });
+
+  it("drops an unchecked password when the mailbox's owner signs in with Apple", async () => {
+    const stranger = (await (await withPassword({ create: true })).json()) as {
+      token: string;
+    };
+    const owner = await apple(await appleToken());
+    expect(owner.status).toBe(200);
+    expect((await call("/auth/me", { token: stranger.token })).status).toBe(
+      401,
+    );
+    expect((await withPassword({})).status).toBe(401);
+    expect(await db.select().from(schema.users)).toHaveLength(1);
+  });
+});
+
 describe("gifts", () => {
   const body = {
     requestId: "11111111-1111-4111-8111-111111111111",

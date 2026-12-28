@@ -366,6 +366,8 @@ export type AppConfig = z.infer<typeof AppConfigSchema>;
 
 // Sign-in. The app sends the signed token it got from Apple or Google, and gets back
 // a Coverdit session token to send as "Authorization: Bearer …".
+export const PASSWORD_MIN = 8;
+
 export const SignInRequestSchema = z.discriminatedUnion("provider", [
   z.object({
     provider: z.literal("apple"),
@@ -379,8 +381,20 @@ export const SignInRequestSchema = z.discriminatedUnion("provider", [
     provider: z.literal("google"),
     idToken: z.string().min(1).max(5000),
   }),
+  // An email and a password. `create` makes a new account; without it the pair must
+  // match an account that already has a password.
+  z.object({
+    provider: z.literal("password"),
+    email,
+    password: z.string().min(PASSWORD_MIN).max(200),
+    create: z.boolean().default(false),
+    name: shortText.optional(),
+  }),
 ]);
 export type SignInRequest = z.infer<typeof SignInRequestSchema>;
+// What the app sends: `create` may be left out.
+export type SignInInput = z.input<typeof SignInRequestSchema>;
+export type IdTokenSignIn = Exclude<SignInRequest, { provider: "password" }>;
 
 export const AccountSchema = z.object({
   id: z.string().uuid(),
