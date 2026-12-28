@@ -1,0 +1,235 @@
+import {
+  type Account,
+  type SignInRequest,
+  SignInRequestSchema,
+  type SignInResponse,
+} from "@coverdit/shared";
+import { and, eq } from "drizzle-orm";
+import { Hono } from "hono";
+import { getDb } from "../db/client";
+import {
+  userIdentities,
+  userPasswords,
+  userSessions,
+  users,
+} from "../db/schema";
+import type { Env } from "../env";
+import {
+  InvalidIdToken,
+  type VerifiedIdentity,
+  verifyIdToken,
+} from "../lib/idTokens";
+import { logger } from "../lib/logger";
+import { hashPassword, sha256Hex, verifyPassword } from "../lib/passwords";
+import {
+  type UserEnv,
+  bearerToken,
+  requireUser,
+  startUserSession,
+} from "../lib/userAuth";
+
+export const auth = new Hono<UserEnv>();
+
+const account = { id: users.id, email: users.email, name: users.name };
+
+async function findByIdentity(env: Env, identity: VerifiedIdentity) {
+  const [row] = await getDb(env.DATABASE_URL)
+    .select(account)
+    .from(userIdentities)
+    .innerJoin(users, eq(users.id, userIdentities.userId))
+    .where(
+      and(
+        eq(userIdentities.provider, identity.provider),
+        eq(userIdentities.subject, identity.subject),
+      ),
+    )
+    .limit(1);
+  return row;
+}
+
+// The person's account, made on their first sign-in.
+async function findOrCreate(
+  env: Env,
+  identity: VerifiedIdentity,
+): Promise<Account | "email_missing" | "email_in_use"> {
+  const known = await findByIdentity(env, identity);
+  if (known) return known;
+  if (!identity.email) return "email_missing";
+
+  const db = getDb(env.DATABASE_URL);
+  const [created] = await db
+    .insert(users)
+    .values({ email: identity.email, name: identity.name })
+    .onConflictDoNothing()
+    .returning(account);
+  let user = created;
+  if (!user) {
+    // Someone already signed up with this email another way. Join the two only if
+    // the provider can vouch that this person owns the mailbox.
+    if (!identity.ownsEmail) return "email_in_use";
+    [user] = await db
+      .select(account)
+      .from(users)
+      .where(eq(users.email, identity.email))
+      .limit(1);
+    // Anyone could have set a password on this address before its owner arrived.
+    // The owner is here now, so that password and its sessions stop working.
+    if (user) {
+      const removed = await db
+        .delete(userPasswords)
+        .where(eq(userPasswords.userId, user.id))
+        .returning({ userId: userPasswords.userId });
+      if (removed.length > 0) {
+        await db.delete(userSessions).where(eq(userSessions.userId, user.id));
+        logger.info("password_removed_on_join");
+      }
+    }
+  }
+  if (!user) return "email_in_use";
+  await db
+    .insert(userIdentities)
+    .values({
+      provider: identity.provider,
+      subject: identity.subject,
+      userId: user.id,
+    })
+    .onConflictDoNothing();
+  return user;
+}
+
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCK_MINUTES = 15;
+
+type PasswordSignIn = Extract<SignInRequest, { provider: "password" }>;
+
+async function createWithPassword(
+  env: Env,
+  request: PasswordSignIn,
+): Promise<Account | "email_in_use"> {
+  const db = getDb(env.DATABASE_URL);
+  const { hash, salt } = await hashPassword(request.password);
+  const [user] = await db
+    .insert(users)
+    .values({ email: request.email, name: request.name ?? null })
+    .onConflictDoNothing()
+    .returning(account);
+  // Never add a password to an account that exists: the email is unchecked, so that
+  // would hand the account to whoever typed it.
+  if (!user) return "email_in_use";
+  await db
+    .insert(userPasswords)
+    .values({ userId: user.id, passwordHash: hash, passwordSalt: salt });
+  return user;
+}
+
+async function checkPassword(
+  env: Env,
+  request: PasswordSignIn,
+): Promise<Account | null> {
+  const db = getDb(env.DATABASE_URL);
+  const [row] = await db
+    .select({
+      ...account,
+      passwordHash: userPasswords.passwordHash,
+      passwordSalt: userPasswords.passwordSalt,
+      failedAttempts: userPasswords.failedAttempts,
+      lockedUntil: userPasswords.lockedUntil,
+    })
+    .from(userPasswords)
+    .innerJoin(users, eq(users.id, userPasswords.userId))
+    .where(eq(users.email, request.email))
+    .limit(1);
+
+  if (!row || (row.lockedUntil && row.lockedUntil > new Date())) {
+    // Spend the same time as a real check, so timing does not show which emails exist.
+    await hashPassword(request.password);
+    return null;
+  }
+  const { passwordHash, passwordSalt, failedAttempts, lockedUntil, ...user } =
+    row;
+  if (!(await verifyPassword(request.password, passwordHash, passwordSalt))) {
+    const failed = failedAttempts + 1;
+    const lock = failed >= MAX_FAILED_ATTEMPTS;
+    await db
+      .update(userPasswords)
+      .set({
+        failedAttempts: lock ? 0 : failed,
+        lockedUntil: lock ? new Date(Date.now() + LOCK_MINUTES * 60_000) : null,
+      })
+      .where(eq(userPasswords.userId, user.id));
+    if (lock) logger.warn("password_locked");
+    return null;
+  }
+  if (failedAttempts > 0 || lockedUntil) {
+    await db
+      .update(userPasswords)
+      .set({ failedAttempts: 0, lockedUntil: null })
+      .where(eq(userPasswords.userId, user.id));
+  }
+  return user;
+}
+
+auth.post("/sign-in", async (c) => {
+  const parsed = SignInRequestSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+
+  if (parsed.data.provider === "password") {
+    const found = parsed.data.create
+      ? await createWithPassword(c.env, parsed.data)
+      : await checkPassword(c.env, parsed.data);
+    if (found === "email_in_use") return c.json({ error: found }, 409);
+    // One answer for a wrong password, an unknown email and a locked account.
+    if (!found) return c.json({ error: "invalid_credentials" }, 401);
+    const body: SignInResponse = {
+      token: await startUserSession(c.env, found.id),
+      account: found,
+    };
+    return c.json(body);
+  }
+
+  let identity: VerifiedIdentity;
+  try {
+    identity = await verifyIdToken(c.env, parsed.data);
+  } catch (err) {
+    if (!(err instanceof InvalidIdToken)) throw err;
+    logger.warn("sign_in_rejected", {
+      provider: parsed.data.provider,
+      reason: err.message,
+    });
+    return c.json({ error: "invalid_token" }, 401);
+  }
+
+  const user = await findOrCreate(c.env, identity);
+  if (user === "email_missing" || user === "email_in_use") {
+    return c.json({ error: user }, 409);
+  }
+  const body: SignInResponse = {
+    token: await startUserSession(c.env, user.id),
+    account: user,
+  };
+  return c.json(body);
+});
+
+auth.get("/me", requireUser, (c) => c.json(c.var.user));
+
+auth.post("/sign-out", async (c) => {
+  const token = bearerToken(c);
+  if (token) {
+    await getDb(c.env.DATABASE_URL)
+      .delete(userSessions)
+      .where(eq(userSessions.tokenHash, await sha256Hex(token)));
+  }
+  return c.json({ ok: true });
+});
+
+// Both stores require a way to delete an account from inside the app. Sign-ins and
+// sessions go with it; gifts stay for the books with no link to the person.
+auth.delete("/me", requireUser, async (c) => {
+  await getDb(c.env.DATABASE_URL)
+    .delete(users)
+    .where(eq(users.id, c.var.user.id));
+  logger.info("account_deleted");
+  return c.json({ ok: true });
+});

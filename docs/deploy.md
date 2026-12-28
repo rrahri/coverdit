@@ -6,7 +6,7 @@ Everything deploys from GitHub Actions. Nothing has to be built on a developer's
 
 | Event | Workflow | Result |
 |---|---|---|
-| Any pull request, any push to `main` | `ci.yml` | Typecheck and lint |
+| Any pull request, any push to `main` | `ci.yml` | Typecheck, lint, tests, and a check that the iOS and Android JavaScript bundles build |
 | Pull request touching the mobile app | `mobile.yml` | Over-the-air (OTA) update on branch `pr-<number>` |
 | Push to `main` touching the mobile app | `mobile.yml` | OTA update on the `preview` channel |
 | Manual run, action `update-production` | `mobile.yml` | OTA update on the `production` channel |
@@ -30,7 +30,7 @@ Until these secrets exist, the mobile and API workflows skip their work and repo
 
 The Worker's own runtime secrets (`DATABASE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SENTRY_DSN`) are separate. Set them once with `wrangler secret put`, as described in the README.
 
-Before `EXPO_TOKEN` is added, the mobile app also needs:
+`docs/mobile.md` lists everything the mobile app needs, in order. Updates and builds are skipped or stopped until these are done:
 
 1. `eas init` run once in `apps/mobile`, which links the app to an Expo project and writes the project ID into `app.json`.
 2. Store credentials created once with `eas credentials`. Expo keeps them for later cloud builds.

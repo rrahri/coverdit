@@ -1,0 +1,85 @@
+# The mobile app
+
+How to get the first version onto phones, and how to change it after that.
+
+## Set up once, in this order
+
+1. **Link the app to Expo.** In `apps/mobile`, run `npx eas-cli@latest init`, choose the account that will own the app, and commit the change it makes to `app.json`. Until then no over-the-air update can be published.
+2. **Apple Developer account** (paid membership, in the nonprofit's name).
+   - App ID `com.coverdit.app` with Sign in with Apple, Apple Pay, Push Notifications and Associated Domains.
+   - Merchant ID `merchant.com.coverdit.app`. Then in the Stripe Dashboard, under Apple Pay, create a certificate for that merchant ID. Apple Pay does not work without it.
+   - Put the Team ID in `APPLE_TEAM_ID` in `apps/api/wrangler.jsonc`, so links to coverdit.org open the app.
+3. **Google Cloud**, for Google sign-in and Android maps.
+   - OAuth client IDs for iOS, Android and Web. The web and iOS ones go in `GOOGLE_WEB_CLIENT_ID` and `GOOGLE_IOS_CLIENT_ID` in `apps/api/wrangler.jsonc`.
+   - A Maps SDK for Android key. iPhones use Apple Maps, which needs no key.
+4. **EAS environment variables**, in the `development`, `preview` and `production` environments. Give them "plain text" or "sensitive" visibility, not "secret": updates are built outside Expo's servers and cannot read secret ones.
+   - `GOOGLE_IOS_URL_SCHEME`, `GOOGLE_MAPS_ANDROID_API_KEY`
+   - `EXPO_PUBLIC_SENTRY_DSN`, optional
+   - Crash reports are easier to read when Sentry has the build's symbol files. That upload is switched off in `eas.json` (`SENTRY_DISABLE_AUTO_UPLOAD`), because the build fails without a Sentry account. To switch it on, add `SENTRY_ORG`, `SENTRY_PROJECT` and `SENTRY_AUTH_TOKEN` here and remove that line from `eas.json`.
+5. **Stripe.**
+   - `STRIPE_PUBLISHABLE_KEY` in `apps/api/wrangler.jsonc`, the same kind (test or live) as the Worker's `STRIPE_SECRET_KEY`. If they differ, the API keeps giving switched off.
+   - The webhook at `https://api.coverdit.org/webhooks/stripe` must send `payment_intent.succeeded` and `charge.refunded`.
+6. **Build.** The very first iPhone build is run once on a computer, because Apple asks for a sign-in and a code: in `apps/mobile`, `npx eas-cli@latest build --platform ios --profile production`. Sign in with the Apple ID, choose the team, and let it create the certificate and profile. Expo keeps them, so later builds run from GitHub: Actions, Mobile, Run workflow, action `build`.
+7. **TestFlight.** Also once on a computer: `npx eas-cli@latest submit --platform ios --latest`. Let it create the App Store Connect API key and the app's record. Then put the app's Apple ID (the number it prints, also under App Information in App Store Connect) in `eas.json` as `submit.production.ios.ascAppId`. After that, tick `testflight` when running the `build` action with platform `ios` and profile `production`, and the finished build is uploaded on its own.
+
+Anything not set up yet is simply hidden: no Google button, a list in place of the Android map, "Giving opens soon".
+
+## Changing the app later
+
+| Change | How it reaches phones |
+|---|---|
+| Suggested amounts, limits, giving on or off, the videos on or off, movement | Admin portal, App. Next time the app is opened |
+| Screens, wording, pictures, the two videos, any JavaScript | Merge to `main` for testers. Then run Mobile, `update-production`, for everyone |
+| A new native module, permission, app icon, splash picture or Expo version | Raise `version` in `app.json`, build, and send to the stores |
+
+An update is downloaded in the background and takes effect the next time the app starts. The You tab shows the version and update a phone is running.
+
+An update only reaches binaries with the same `version`. The Google and Maps variables are part of the binary too: raise `version` and build again after adding or changing one.
+
+## The videos
+
+| File in `apps/mobile/assets/` | Shown | Make it |
+|---|---|---|
+| `video/logo.mp4` | While the app opens, once | Square, about 2 seconds, on a flat `#DFE8F5` background, which is the splash screen's colour |
+| `video/welcome.mp4` | Behind the sign-in screen, looping, silent | Tall (9:16), 5 to 15 seconds, last frame matching the first. The lower half is behind the buttons |
+| `images/welcome-poster.jpg` | Before that video starts, or in place of it | The video's first frame |
+
+The ones there now are stand-ins drawn from the Main Street artwork. To use your own, replace the file and keep its name. Use H.264 MP4 with no sound. Everyone downloads these files with the app and with an update that changes them, so aim for under 1 MB for the logo and 5 MB for the other. For example:
+
+```bash
+ffmpeg -i original.mov -an -vf "scale=720:-2,format=yuv420p" -c:v libx264 -crf 26 -movflags +faststart welcome.mp4
+```
+
+An admin can also point the sign-in screen at a video on the web (admin portal, App). The host must support byte-range requests or iPhones will not play it. If it fails, the built-in one plays.
+
+People who ask their phone for less motion see still pictures in both places.
+
+## Signing in
+
+People can use Apple, Google, or an email and a password (the welcome screen's "Use email and a password").
+
+- Nobody checks that a person owns the email they type, because the API cannot send email yet. So a password is never added to an account that already exists, and if the mailbox's real owner later signs in with Apple or Google, the password and its sessions are removed.
+- Five wrong passwords lock that email's password for 15 minutes.
+- There is no "forgot my password" yet. It needs email sending. Until then the only fix is to delete the person's row in `user_passwords` and have them sign up again with Apple or Google.
+- The app talks to `api.coverdit.org`, which runs `main`. Sign-in fails in a build until the branch with `/auth` is merged and deployed.
+
+## How a gift is paid
+
+1. The app sends the gift and the extra percent to `POST /gifts`. The person must be signed in.
+2. The API checks them against the admin's limits, works out the total, and asks Stripe to expect exactly that.
+3. The app opens Apple Pay, Google Pay or the card form. The rows on the Apple Pay sheet are the API's numbers, so what is shown is what is charged.
+4. Stripe tells the webhook, which marks the gift paid. The app's own "it worked" is never trusted.
+
+A gift is recorded as money only. Which wall or item it pays for is not built yet.
+
+## Stripe on iPhone
+
+The Stripe plugin in `app.json` has `"disableSPM": true`. Stripe's newer way of installing itself needs every native module built as a dynamic framework, which the rest of the app is not set up for, and the build stops at "Install pods" without it. Stripe says a future version will drop this option. When upgrading Stripe, try removing it and setting `useFrameworks` to `dynamic` with the `expo-build-properties` plugin, then make a build to check.
+
+## Before the App Store
+
+- **Gifts in the app need Apple's approval.** Apple's guidelines (3.2.1 and 3.2.2) allow collecting charitable donations inside an app only for nonprofits it has approved. Apply as a nonprofit, and if Coverdit passes money to other nonprofits, read what they ask of those too. Giving is off until an admin switches it on. Check the current wording: <https://developer.apple.com/app-store/review/guidelines/>.
+- **Deleting an account** removes the person here, but Apple also wants the app to revoke their Sign in with Apple token. That needs a Sign in with Apple key from the developer account and is not built yet.
+- A privacy policy page, and its address in both stores, does not exist yet.
+- The app icon and splash picture are stand-ins made from the website's icon.
+- Camera, photos, notifications and speech are in the binary with no screen using them yet. A reviewer may ask about camera and photos; ship the ticket scanner or take them out before submitting.

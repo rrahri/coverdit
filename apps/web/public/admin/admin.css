@@ -268,14 +268,14 @@
   gap: 12px;
 }
 
-.trust-item .switch {
+.switch {
   display: flex;
   align-items: center;
   gap: 10px;
   font-weight: 700;
 }
 
-.trust-item .switch input {
+.switch input {
   width: 22px;
   height: 22px;
   min-height: 0;
@@ -319,4 +319,17 @@
 
 #team-add {
   margin-top: 12px;
+}
+
+#app-form .field input {
+  max-width: 560px;
+}
+
+#app-form .btn {
+  margin-top: 20px;
+}
+
+#app-form .field,
+#app-form .switch {
+  margin-top: 14px;
 }

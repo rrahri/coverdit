@@ -36,6 +36,20 @@
       "when": 1798486226436,
       "tag": "0004_mighty_spencer_smythe",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798492128862,
+      "tag": "0005_amazing_cloak",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798499257201,
+      "tag": "0006_known_harrier",
+      "breakpoints": true
     }
   ]
 }

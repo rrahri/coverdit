@@ -26,6 +26,10 @@
   // then the link files return 404 and links to coverdit.org open in the browser.
   "vars": {
     "APPLE_TEAM_ID": "",
-    "ANDROID_SHA256_CERT_FINGERPRINTS": ""
+    "ANDROID_SHA256_CERT_FINGERPRINTS": "",
+    // Sent to the mobile app at launch. Empty switches off payments or Google sign-in.
+    "STRIPE_PUBLISHABLE_KEY": "",
+    "GOOGLE_WEB_CLIENT_ID": "",
+    "GOOGLE_IOS_CLIENT_ID": ""
   }
 }

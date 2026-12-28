@@ -3,6 +3,7 @@ import {
   AdminMapUpdateSchema,
   AdminSetupSchema,
   type AdminSignup,
+  AppSettingsSchema,
   type AuditEntry,
   SiteSettingsSchema,
 } from "@coverdit/shared";
@@ -22,6 +23,7 @@ import {
 import { geocode } from "../lib/geocode";
 import { logger } from "../lib/logger";
 import { hashPassword, sameText, verifyPassword } from "../lib/passwords";
+import { APP_SETTINGS_KEY, readAppSettings } from "./appConfig";
 import { SITE_SETTINGS_KEY, readSiteSettings } from "./siteSettings";
 
 const MAX_FAILED_ATTEMPTS = 5;
@@ -320,6 +322,35 @@ admin.put("/settings", requireAdmin, async (c) => {
       set: { value: parsed.data, updatedBy: email, updatedAt: new Date() },
     });
   await recordAudit(c, email, "site_settings_changed");
+  return c.json(parsed.data);
+});
+
+admin.get("/app-settings", requireAdmin, async (c) =>
+  c.json(await readAppSettings(c.env.DATABASE_URL)),
+);
+
+admin.put("/app-settings", requireAdmin, async (c) => {
+  const parsed = AppSettingsSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: "invalid_request",
+        fields: parsed.error.issues.map((i) => i.path.join(".")),
+      },
+      400,
+    );
+  }
+  const email = c.var.admin.email;
+  await getDb(c.env.DATABASE_URL)
+    .insert(settings)
+    .values({ key: APP_SETTINGS_KEY, value: parsed.data, updatedBy: email })
+    .onConflictDoUpdate({
+      target: settings.key,
+      set: { value: parsed.data, updatedBy: email, updatedAt: new Date() },
+    });
+  await recordAudit(c, email, "app_settings_changed");
   return c.json(parsed.data);
 });
 

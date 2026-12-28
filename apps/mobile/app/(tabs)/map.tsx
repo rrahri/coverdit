@@ -1,0 +1,241 @@
+import type { Merchant } from "@coverdit/shared";
+import {
+  PressScale,
+  RiseIn,
+  SkeletonHandoff,
+  TapPillGlide,
+  colors,
+  radius,
+} from "@coverdit/ui";
+import Constants from "expo-constants";
+import * as Location from "expo-location";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FlatList, Linking, Platform, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Art } from "../../components/Art";
+import { PartnerMap } from "../../components/PartnerMap";
+import { Txt } from "../../components/Txt";
+import { api } from "../../lib/api";
+import {
+  type Point,
+  categoryArt,
+  milesBetween,
+  openDirections,
+} from "../../lib/places";
+
+// Google Maps on Android shows an empty grey box without a key, so offer only the list.
+const HAS_MAP =
+  Platform.OS === "ios" || Boolean(Constants.expoConfig?.extra?.androidMaps);
+const VIEWS = [
+  { value: "map", label: "Map" },
+  { value: "list", label: "List" },
+] as const;
+
+function PlaceCard({ place, from }: { place: Merchant; from: Point | null }) {
+  return (
+    <View style={styles.card}>
+      <Art name={categoryArt(place)} size={52} />
+      <View style={styles.grow}>
+        <Txt kind="strong">{place.name}</Txt>
+        <Txt kind="soft">
+          {place.address}, {place.city}
+          {from ? `. ${milesBetween(from, place).toFixed(1)} miles` : ""}
+        </Txt>
+      </View>
+      <PressScale
+        accessibilityLabel={`Directions to ${place.name}`}
+        onPress={() => void openDirections(place).catch(() => {})}
+        style={styles.go}
+      >
+        <Txt style={styles.goText}>Go</Txt>
+      </PressScale>
+    </View>
+  );
+}
+
+export default function Places() {
+  const insets = useSafeAreaInsets();
+  const [places, setPlaces] = useState<Merchant[]>([]);
+  const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
+  const [view, setView] = useState<"map" | "list">(HAS_MAP ? "map" : "list");
+  const [selected, setSelected] = useState<Merchant | null>(null);
+  const [near, setNear] = useState<Point | null>(null);
+  const [notice, setNotice] = useState<"denied" | "failed" | null>(null);
+
+  const load = useCallback(() => {
+    setState("loading");
+    api
+      .merchants()
+      .then(({ merchants }) => {
+        setPlaces(merchants);
+        setState("ok");
+      })
+      .catch(() => setState("failed"));
+  }, []);
+  useEffect(() => load(), [load]);
+
+  // Asked for only when the person taps the button, and never sent anywhere.
+  const findMe = async () => {
+    setNotice(null);
+    try {
+      const { granted } = await Location.requestForegroundPermissionsAsync();
+      if (!granted) return setNotice("denied");
+      const { coords } = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      setNear({ latitude: coords.latitude, longitude: coords.longitude });
+    } catch {
+      setNotice("failed");
+    }
+  };
+
+  const sorted = useMemo(
+    () =>
+      near
+        ? [...places].sort(
+            (a, b) => milesBetween(near, a) - milesBetween(near, b),
+          )
+        : places,
+    [places, near],
+  );
+
+  return (
+    <View style={styles.page}>
+      <View style={[styles.head, { paddingTop: insets.top + 16 }]}>
+        <Txt kind="h1">Places near you</Txt>
+        <View style={styles.tools}>
+          <PressScale onPress={findMe} style={styles.near}>
+            <Art name="here" size={28} />
+            <Txt kind="strong">Near me</Txt>
+          </PressScale>
+          {HAS_MAP ? (
+            <TapPillGlide
+              label="Show places as"
+              options={VIEWS}
+              value={view}
+              onChange={setView}
+              height={44}
+              style={styles.switcher}
+              pillStyle={styles.pill}
+              renderOption={(option, on) => (
+                <Txt kind="strong" style={on && { color: colors.white }}>
+                  {option.label}
+                </Txt>
+              )}
+            />
+          ) : null}
+        </View>
+        {notice === "denied" ? (
+          <Txt kind="soft">
+            Location is off for Coverdit.{" "}
+            <Txt
+              style={styles.link}
+              accessibilityRole="link"
+              onPress={() => void Linking.openSettings()}
+            >
+              Turn it on in Settings
+            </Txt>
+          </Txt>
+        ) : notice === "failed" ? (
+          <Txt kind="soft">We couldn't find where you are. Try again.</Txt>
+        ) : null}
+      </View>
+
+      {state === "failed" ? (
+        <View style={styles.message}>
+          <Txt>We couldn't load the places. Check your connection.</Txt>
+          <PressScale onPress={load} style={styles.near}>
+            <Txt kind="strong">Try again</Txt>
+          </PressScale>
+        </View>
+      ) : view === "map" ? (
+        <View style={styles.grow}>
+          <PartnerMap
+            places={places}
+            selected={selected}
+            onSelect={setSelected}
+            near={near}
+          />
+          {selected ? (
+            <RiseIn key={selected.id} style={styles.over}>
+              <PlaceCard place={selected} from={near} />
+            </RiseIn>
+          ) : state === "ok" && places.length === 0 ? (
+            <View style={[styles.over, styles.card]}>
+              <Txt style={styles.grow}>
+                No places yet. New partners appear here as they join.
+              </Txt>
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <FlatList
+          data={state === "loading" ? [] : sorted}
+          keyExtractor={(place) => place.id}
+          contentContainerStyle={styles.list}
+          renderItem={({ item, index }) => (
+            <RiseIn order={index}>
+              <PlaceCard place={item} from={near} />
+            </RiseIn>
+          )}
+          ListEmptyComponent={
+            <SkeletonHandoff
+              loading={state === "loading"}
+              rows={4}
+              rowHeight={86}
+            >
+              <Txt>No places yet. New partners appear here as they join.</Txt>
+            </SkeletonHandoff>
+          }
+        />
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.white },
+  head: { paddingHorizontal: 22, paddingBottom: 14, gap: 12 },
+  tools: { flexDirection: "row", gap: 12, justifyContent: "space-between" },
+  near: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: radius,
+    backgroundColor: colors.mist,
+  },
+  switcher: {
+    width: 150,
+    backgroundColor: colors.mist,
+    borderRadius: radius,
+  },
+  pill: { backgroundColor: colors.navy, borderRadius: radius },
+  link: { color: colors.link, textDecorationLine: "underline" },
+  message: { padding: 22, gap: 14 },
+  grow: { flex: 1 },
+  list: { paddingHorizontal: 22, paddingBottom: 24, gap: 12 },
+  over: { position: "absolute", left: 14, right: 14, bottom: 14 },
+  card: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    minHeight: 86,
+    padding: 14,
+    borderRadius: radius,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  go: {
+    minWidth: 52,
+    minHeight: 48,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.navy,
+  },
+  goText: { color: colors.white, fontFamily: "Bold" },
+});

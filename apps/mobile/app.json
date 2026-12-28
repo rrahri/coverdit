@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "Coverdit",
+    "name": "COVERED",
     "slug": "coverdit",
     "scheme": "coverdit",
     "version": "0.2.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -32,6 +32,14 @@
           ],
           "category": ["BROWSABLE", "DEFAULT"]
         }
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-foreground.png",
+        "backgroundColor": "#1F3359"
+      },
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
       ]
     },
     "plugins": [
@@ -45,20 +53,23 @@
           "locationAlwaysAndWhenInUsePermission": false,
           "locationAlwaysPermission": false,
           "isIosBackgroundLocationEnabled": false,
-          "isAndroidBackgroundLocationEnabled": false
+          "isAndroidBackgroundLocationEnabled": false,
+          "motionUsagePermission": false,
+          "locationFullAccuracyPermission": false
         }
       ],
       [
         "@stripe/stripe-react-native",
         {
           "merchantIdentifier": "merchant.com.coverdit.app",
-          "enableGooglePay": true
+          "enableGooglePay": true,
+          "disableSPM": true
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Coverdit uses the camera to scan a ticket code.",
+          "cameraPermission": "Coverdit uses the camera to scan a ticket code or take a picture of what you received.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -66,26 +77,57 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Coverdit uses your photos so you can add a picture of an item.",
-          "cameraPermission": "Coverdit uses the camera to scan a ticket code or take a picture of an item.",
+          "photosPermission": "Coverdit uses your photos so you can add a picture of an item or of what you received.",
+          "cameraPermission": "Coverdit uses the camera to scan a ticket code or take a picture of an item or of what you received.",
           "microphonePermission": false
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification.png",
+          "color": "#1F3359"
+        }
+      ],
       "expo-web-browser",
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       "expo-font",
       "expo-image",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#DFE8F5"
+          "backgroundColor": "#DFE8F5",
+          "image": "./assets/images/splash.png",
+          "imageWidth": 120
         }
       ],
-      "expo-localization"
+      "expo-localization",
+      [
+        "expo-video",
+        {
+          "supportsBackgroundPlayback": false,
+          "supportsPictureInPicture": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "icon": "./assets/images/icon.png",
+    "updates": {
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "extra": {
+      "eas": {
+        "projectId": "51dccfff-afa3-474c-b6eb-b6d5123e67bb"
+      }
+    },
+    "owner": "rrahri"
   }
 }

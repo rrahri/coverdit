@@ -4,6 +4,9 @@ import { cors } from "hono/cors";
 import type { Env } from "./env";
 import { logger } from "./lib/logger";
 import { admin } from "./routes/admin";
+import { getAppConfig } from "./routes/appConfig";
+import { auth } from "./routes/auth";
+import { giftRoutes } from "./routes/gifts";
 import { health } from "./routes/health";
 import { listMerchants } from "./routes/merchants";
 import { getPartnerLogo, listPartners } from "./routes/partners";
@@ -42,6 +45,10 @@ app.get("/partners", listPartners);
 app.get("/partners/:id/logo", getPartnerLogo);
 app.get("/merchants", listMerchants);
 app.get("/site-settings", getSiteSettings);
+// The mobile app.
+app.get("/app-config", getAppConfig);
+app.route("/auth", auth);
+app.route("/gifts", giftRoutes);
 // The admin portal's API. Its pages are files under apps/web/public/admin.
 app.route("/admin/api", admin);
 app.post("/webhooks/stripe", stripeWebhook);

@@ -4,6 +4,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -13,7 +14,71 @@ import {
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
+  name: text("name"),
   stripeCustomerId: text("stripe_customer_id").unique(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+// How someone signs in. The subject is the provider's own id for the person, which
+// stays the same when their email changes.
+export const userIdentities = pgTable(
+  "user_identities",
+  {
+    provider: text("provider").notNull(), // "apple" | "google"
+    subject: text("subject").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.subject] })],
+);
+
+// A password for signing in with an email. Nobody has checked that the person owns
+// the mailbox, so routes/auth.ts removes it when Apple or Google later vouches for
+// the same address.
+export const userPasswords = pgTable("user_passwords", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  passwordHash: text("password_hash").notNull(),
+  passwordSalt: text("password_salt").notNull(),
+  failedAttempts: integer("failed_attempts").notNull().default(0),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+// Signed-in phones. Only a hash of the token is stored, as for adminSessions.
+export const userSessions = pgTable("user_sessions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+// Money given through the app. Deleting an account keeps the row for the books but
+// removes the link to the person.
+export const gifts = pgTable("gifts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  // Chosen by the app once per attempt, so a retry finds the same gift.
+  requestId: uuid("request_id").notNull().unique(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  giftCents: integer("gift_cents").notNull(),
+  tipCents: integer("tip_cents").notNull(),
+  status: text("status").notNull().default("pending"), // "pending" | "paid" | "refunded"
+  stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

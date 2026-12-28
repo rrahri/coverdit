@@ -95,10 +95,11 @@ $("sign-out").addEventListener("click", async () => {
 
 // ---- Signed in
 
-const TABS = ["signups", "site", "activity"];
+const TABS = ["signups", "site", "app", "activity"];
 const loaders = {
   signups: loadSignups,
   site: loadSite,
+  app: loadApp,
   activity: loadActivity,
 };
 
@@ -582,6 +583,103 @@ $("site-form").addEventListener("submit", async (event) => {
   error.hidden = false;
 });
 
+// ---- Mobile app settings
+
+const dollars = (cents) => String(cents / 100);
+const toCents = (text) => Math.round(Number(text.replace("$", "")) * 100);
+const list = (text) =>
+  text
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+// An empty box is a mistake here, not a zero. The API refuses null.
+const number = (text) => (text.trim() ? Number(text) : null);
+
+// Each field the API can object to, and what to say about it.
+const APP_FIELDS = [
+  [
+    "payments.presetCents",
+    "the suggested amounts (up to four, each between the smallest and largest gift)",
+  ],
+  [
+    "payments.minCents",
+    "the smallest gift (at least $1, and not more than the largest)",
+  ],
+  ["payments.maxCents", "the largest gift (up to $1,000)"],
+  [
+    "payments.tipPercents",
+    "the percent choices (up to four whole numbers, 0 to 30)",
+  ],
+  [
+    "payments.defaultTipPercent",
+    "the percent chosen at first (it must be one of the choices)",
+  ],
+  ["welcome.videoUrl", "the video address (it must start with https://)"],
+  ["loading.maxMs", "the longest wait (0 to 6 seconds)"],
+  ["motion.speed", "the length of animations (0.5 to 2)"],
+];
+
+async function loadApp() {
+  const result = await api("/app-settings");
+  if (!result.ok) return;
+  const { payments, welcome, loading, motion } = result.data;
+  $("app-pay-on").checked = payments.enabled;
+  $("app-presets").value = payments.presetCents.map(dollars).join(", ");
+  $("app-min").value = dollars(payments.minCents);
+  $("app-max").value = dollars(payments.maxCents);
+  $("app-tips").value = payments.tipPercents.join(", ");
+  $("app-tip").value = payments.defaultTipPercent;
+  $("app-video-on").checked = welcome.videoEnabled;
+  $("app-video-url").value = welcome.videoUrl;
+  $("app-logo-on").checked = loading.videoEnabled;
+  $("app-logo-max").value = loading.maxMs / 1000;
+  $("app-motion-on").checked = motion.enabled;
+  $("app-haptics-on").checked = motion.haptics;
+  $("app-speed").value = motion.speed;
+}
+
+$("app-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const error = $("app-form").querySelector(".form-error");
+  error.hidden = true;
+  const seconds = number($("app-logo-max").value);
+  const body = {
+    payments: {
+      enabled: $("app-pay-on").checked,
+      presetCents: list($("app-presets").value).map(toCents),
+      minCents: toCents($("app-min").value),
+      maxCents: toCents($("app-max").value),
+      tipPercents: list($("app-tips").value).map(Number),
+      defaultTipPercent: number($("app-tip").value),
+    },
+    welcome: {
+      videoEnabled: $("app-video-on").checked,
+      videoUrl: $("app-video-url").value.trim(),
+    },
+    loading: {
+      videoEnabled: $("app-logo-on").checked,
+      maxMs: seconds === null ? null : Math.round(seconds * 1000),
+    },
+    motion: {
+      enabled: $("app-motion-on").checked,
+      haptics: $("app-haptics-on").checked,
+      speed: number($("app-speed").value),
+    },
+  };
+  const result = await api("/app-settings", { method: "PUT", body });
+  if (result.ok) {
+    notify("Saved. Phones pick it up the next time the app is opened.");
+    return;
+  }
+  const wrong = APP_FIELDS.filter(([path]) =>
+    (result.data.fields ?? []).some((field) => field.startsWith(path)),
+  ).map(([, words]) => words);
+  error.textContent = wrong.length
+    ? `Check ${wrong.join("; ")}.`
+    : "That did not save. Try again.";
+  error.hidden = false;
+});
+
 // ---- Activity
 
 const ACTIONS = {
@@ -591,6 +689,7 @@ const ACTIONS = {
   signup_approved: "approved",
   signup_approval_removed: "removed approval from",
   site_settings_changed: "changed the website settings",
+  app_settings_changed: "changed the mobile app settings",
   map_shown: "put back on the map",
   map_hidden: "hid from the map",
   map_pin_moved: "moved the map pin for",

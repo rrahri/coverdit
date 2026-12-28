@@ -1,0 +1,54 @@
+import type { Account } from "@coverdit/shared";
+import { and, eq, gt } from "drizzle-orm";
+import type { Context, MiddlewareHandler } from "hono";
+import { getDb } from "../db/client";
+import { userSessions, users } from "../db/schema";
+import type { Env } from "../env";
+import { randomToken, sha256Hex } from "./passwords";
+
+export type UserEnv = {
+  Bindings: Env;
+  Variables: { user: Account };
+};
+
+const SESSION_DAYS = 90;
+
+export function bearerToken(c: Context): string | null {
+  const match = /^Bearer (\S{20,200})$/.exec(
+    c.req.header("authorization") ?? "",
+  );
+  return match?.[1] ?? null;
+}
+
+export async function startUserSession(env: Env, userId: string) {
+  const token = randomToken();
+  await getDb(env.DATABASE_URL)
+    .insert(userSessions)
+    .values({
+      userId,
+      tokenHash: await sha256Hex(token),
+      expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000),
+    });
+  return token;
+}
+
+// Lets a request through only with a live session from the mobile app.
+export const requireUser: MiddlewareHandler<UserEnv> = async (c, next) => {
+  const token = bearerToken(c);
+  if (!token) return c.json({ error: "signed_out" }, 401);
+
+  const [row] = await getDb(c.env.DATABASE_URL)
+    .select({ id: users.id, email: users.email, name: users.name })
+    .from(userSessions)
+    .innerJoin(users, eq(users.id, userSessions.userId))
+    .where(
+      and(
+        eq(userSessions.tokenHash, await sha256Hex(token)),
+        gt(userSessions.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  if (!row) return c.json({ error: "signed_out" }, 401);
+  c.set("user", row);
+  await next();
+};

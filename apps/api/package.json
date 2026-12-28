@@ -17,6 +17,7 @@
     "@sentry/cloudflare": "^9.0.0",
     "drizzle-orm": "^0.36.0",
     "hono": "^4.6.0",
+    "jose": "^6.0.0",
     "stripe": "^17.0.0"
   },
   "devDependencies": {
