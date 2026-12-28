@@ -66,6 +66,8 @@ Build profiles live in `apps/mobile/eas.json`:
 
 ### Website
 
+`www.coverdit.org` is attached to the same Worker and redirects to `coverdit.org`.
+
 `coverdit.org` serves the pages in `apps/web/public`: the landing page at `/` and the
 sign-up form at `/signup`. They ship with the API Worker, so the API workflow deploys
 them, and a change under `apps/web` triggers it.
