@@ -1,4 +1,6 @@
 export interface Env {
+  // The website files in apps/web/public.
+  ASSETS: Fetcher;
   DATABASE_URL: string;
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;

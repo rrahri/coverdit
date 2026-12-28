@@ -5,19 +5,22 @@
   "compatibility_date": "2025-01-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  // The website in apps/web/public. A request that matches a file there is answered
-  // with that file; everything else reaches the Worker code.
+  // The website in apps/web/public. The Worker code runs first, so it can redirect
+  // www.coverdit.org, then hands any request it has no route for to these files.
   "assets": {
     "directory": "../web/public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
   },
   // coverdit.org is on the same Cloudflare account, so deploying creates the DNS records.
   // The apex domain serves the website and the /.well-known link files; api.coverdit.org
-  // is the address the mobile app calls.
+  // is the address the mobile app calls. www.coverdit.org redirects to the apex domain.
   "routes": [
     { "pattern": "api.coverdit.org", "custom_domain": true },
-    { "pattern": "coverdit.org", "custom_domain": true }
+    { "pattern": "coverdit.org", "custom_domain": true },
+    { "pattern": "www.coverdit.org", "custom_domain": true }
   ],
   // Public identifiers, not secrets. Fill these in once the store accounts exist; until
   // then the link files return 404 and links to coverdit.org open in the browser.
