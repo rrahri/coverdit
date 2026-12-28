@@ -23,7 +23,9 @@
     <header class="site-header">
       <div class="wrap">
         <a class="brand" href="/">Coverdit</a>
-        
+        <nav class="site-nav" aria-label="Sections">
+          <a href="/map">Partner map</a>
+        </nav>
         <a class="btn btn-navy" href="/signup?for=organization">Open your wall</a>
       </div>
     </header>
@@ -78,6 +80,24 @@
                 <span class="error" role="alert" hidden></span>
               </div>
               <div class="field" data-only="organization">
+                <label for="category">What kind of place is it?</label>
+                <select id="category" name="category" required>
+                  <option value="">Choose one</option>
+                  <option value="grocery">Grocery store</option>
+                  <option value="restaurant">Restaurant</option>
+                  <option value="cafe">Cafe or bakery</option>
+                  <option value="barber_salon">Barber or salon</option>
+                  <option value="clothing">Clothing</option>
+                  <option value="pharmacy">Pharmacy</option>
+                  <option value="laundry">Laundry</option>
+                  <option value="transit">Transit or rides</option>
+                  <option value="pantry">Food pantry</option>
+                  <option value="shelter">Shelter or services</option>
+                  <option value="other">Something else</option>
+                </select>
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div class="field" data-only="organization">
                 <label for="contactName">Your name</label>
                 <input id="contactName" name="contactName" type="text" autocomplete="name" maxlength="120" required />
                 <span class="error" role="alert" hidden></span>
@@ -97,9 +117,87 @@
                 <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="32" />
                 <span class="error" role="alert" hidden></span>
               </div>
+              <div class="field" data-only="organization">
+                <label for="address">Street address <span class="hint">Where people would come. We show it on the partner map once your sign-up is approved.</span></label>
+                <input id="address" name="address" type="text" autocomplete="address-line1" maxlength="120" required />
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div class="field" data-only="organization">
+                <label for="city">City</label>
+                <input id="city" name="city" type="text" autocomplete="address-level2" maxlength="80" required />
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div class="field" data-only="organization">
+                <label for="state">State</label>
+                <select id="state" name="state" autocomplete="address-level1" required>
+                  <option value="">Choose one</option>
+                  <option>AL</option>
+                  <option>AK</option>
+                  <option>AZ</option>
+                  <option>AR</option>
+                  <option>CA</option>
+                  <option>CO</option>
+                  <option>CT</option>
+                  <option>DE</option>
+                  <option>DC</option>
+                  <option>FL</option>
+                  <option>GA</option>
+                  <option>HI</option>
+                  <option>ID</option>
+                  <option>IL</option>
+                  <option>IN</option>
+                  <option>IA</option>
+                  <option>KS</option>
+                  <option>KY</option>
+                  <option>LA</option>
+                  <option>ME</option>
+                  <option>MD</option>
+                  <option>MA</option>
+                  <option>MI</option>
+                  <option>MN</option>
+                  <option>MS</option>
+                  <option>MO</option>
+                  <option>MT</option>
+                  <option>NE</option>
+                  <option>NV</option>
+                  <option>NH</option>
+                  <option>NJ</option>
+                  <option>NM</option>
+                  <option>NY</option>
+                  <option>NC</option>
+                  <option>ND</option>
+                  <option>OH</option>
+                  <option>OK</option>
+                  <option>OR</option>
+                  <option>PA</option>
+                  <option>RI</option>
+                  <option>SC</option>
+                  <option>SD</option>
+                  <option>TN</option>
+                  <option>TX</option>
+                  <option>UT</option>
+                  <option>VT</option>
+                  <option>VA</option>
+                  <option>WA</option>
+                  <option>WV</option>
+                  <option>WI</option>
+                  <option>WY</option>
+                </select>
+                <span class="error" role="alert" hidden></span>
+              </div>
               <div class="field">
-                <label for="postalCode">ZIP code <span class="hint">Optional. So we know where to open next.</span></label>
-                <input id="postalCode" name="postalCode" type="text" autocomplete="postal-code" maxlength="12" />
+                <label for="postalCode">ZIP code <span class="hint" id="zip-hint">Optional. So we know where to open next.</span></label>
+                <input id="postalCode" name="postalCode" type="text" autocomplete="postal-code" inputmode="numeric" maxlength="10" />
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div class="field" data-only="organization">
+                <label for="websiteUrl">Your website <span class="hint">Optional.</span></label>
+                <input id="websiteUrl" name="websiteUrl" type="url" inputmode="url" autocomplete="url" maxlength="200" placeholder="https://" />
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div class="field" data-only="organization">
+                <label for="description">One line about your place <span class="hint">Optional. Shown on the map.</span></label>
+                <input id="description" name="description" type="text" maxlength="140" />
                 <span class="error" role="alert" hidden></span>
               </div>
             </div>
@@ -128,6 +226,7 @@
     <footer class="site-footer">
       <div class="wrap">
         <span>Run by a nonprofit. Places and people shown are samples.</span>
+        <a href="/map">Partner map</a>
         <a data-contact href="mailto:hello@coverdit.org">hello@coverdit.org</a>
       </div>
     </footer>

@@ -8,6 +8,7 @@ import type { Context } from "hono";
 import { getDb } from "../db/client";
 import { signups } from "../db/schema";
 import type { Env } from "../env";
+import { geocode } from "../lib/geocode";
 import { logger } from "../lib/logger";
 
 // Room for a logo at its size limit as base64, plus the other fields.
@@ -70,6 +71,10 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
     return c.json({ error: "invalid_request", fields: ["logo"] }, 400);
   }
 
+  const org = signup.kind === "organization" ? signup : null;
+  // Find the pin now, so an admin sees it when reviewing. Not finding one is fine.
+  const pin = org ? await geocode(org) : null;
+
   const insert = getDb(c.env.DATABASE_URL)
     .insert(signups)
     .values({
@@ -83,19 +88,36 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
       phone: signup.kind === "organization" ? signup.phone || null : null,
       postalCode: signup.postalCode || null,
       source: signup.source || null,
+      address: org?.address ?? null,
+      city: org?.city ?? null,
+      state: org?.state ?? null,
+      category: org?.category ?? null,
+      website: org?.websiteUrl || null,
+      description: org?.description || null,
+      latitude: pin?.latitude ?? null,
+      longitude: pin?.longitude ?? null,
       logoData: logo?.data ?? null,
       logoType: logo?.type ?? null,
     });
 
-  if (logo) {
-    // An organization already on the list can add or replace its logo, but only
-    // until it has been approved. After that the logo on the website stays as it
-    // is, so nobody who knows the email can swap it.
+  if (org) {
+    // A business signing up again replaces what it sent before, until an admin has
+    // approved it. That is how a business from the old waitlist adds its address.
+    // After approval nothing changes, so what is public stays as it was reviewed.
     await insert.onConflictDoUpdate({
       target: [signups.kind, signups.email],
       set: {
-        logoData: sql`excluded.logo_data`,
-        logoType: sql`excluded.logo_type`,
+        address: sql`excluded.address`,
+        city: sql`excluded.city`,
+        state: sql`excluded.state`,
+        postalCode: sql`excluded.postal_code`,
+        category: sql`excluded.category`,
+        website: sql`excluded.website`,
+        description: sql`excluded.description`,
+        latitude: sql`excluded.latitude`,
+        longitude: sql`excluded.longitude`,
+        logoData: sql`coalesce(excluded.logo_data, ${signups.logoData})`,
+        logoType: sql`coalesce(excluded.logo_type, ${signups.logoType})`,
       },
       setWhere: isNull(signups.approvedAt),
     });
@@ -103,6 +125,10 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
     await insert.onConflictDoNothing();
   }
 
-  logger.info("signup_created", { kind: signup.kind, logo: Boolean(logo) });
+  logger.info("signup_created", {
+    kind: signup.kind,
+    logo: Boolean(logo),
+    pin: Boolean(pin),
+  });
   return c.json({ ok: true });
 }

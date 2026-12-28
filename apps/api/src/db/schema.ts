@@ -1,4 +1,6 @@
 import {
+  boolean,
+  doublePrecision,
   integer,
   jsonb,
   pgTable,
@@ -40,6 +42,17 @@ export const signups = pgTable(
     phone: text("phone"),
     postalCode: text("postal_code"),
     source: text("source"),
+    // Where the business is, for the partner map. The pin comes from looking the
+    // address up when the business signs up; an admin can move it.
+    address: text("address"),
+    city: text("city"),
+    state: text("state"),
+    category: text("category"),
+    website: text("website"),
+    description: text("description"),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    showOnMap: boolean("show_on_map").notNull().default(true),
     // The logo as base64, with its MIME type. Small enough to keep in the row.
     logoData: text("logo_data"),
     logoType: text("logo_type"),

@@ -10,6 +10,8 @@ import * as schema from "./db/schema";
 const pg = new PGlite();
 const db = drizzle(pg, { schema });
 vi.mock("./db/client", () => ({ getDb: () => db }));
+// Sign-ups look the address up over the network. Tests never leave the machine.
+vi.mock("./lib/geocode", () => ({ geocode: async () => null }));
 
 const { app } = await import("./index");
 
@@ -59,6 +61,15 @@ function cookieFrom(response: Response): string {
 // A 1x1 PNG: enough for the server's check of the first bytes.
 const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+// What every organization sign-up must now carry.
+const PLACE = {
+  address: "230 Auburn Ave NE",
+  city: "Atlanta",
+  state: "GA",
+  postalCode: "30303",
+  category: "grocery",
+};
 
 beforeAll(async () => {
   const dir = join(__dirname, "..", "drizzle");
@@ -230,6 +241,7 @@ describe("sign-ups, logos and approval", () => {
         organizationName: "Corner Grocer",
         organizationType: "one_location",
         contactName: "Sam",
+        ...PLACE,
         source: "atlanta",
         logo: { type: "image/png", data: PNG },
       },
@@ -295,6 +307,7 @@ describe("sign-ups, logos and approval", () => {
         organizationName: "Someone Else",
         organizationType: "one_location",
         contactName: "Mallory",
+        ...PLACE,
         logo: { type: "image/jpeg", data: jpeg },
       },
     });
