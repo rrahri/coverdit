@@ -13,12 +13,14 @@ on:
     paths:
       - "apps/mobile/**"
       - "packages/shared/**"
+      - "packages/ui/**"
       - "pnpm-lock.yaml"
   push:
     branches: [main]
     paths:
       - "apps/mobile/**"
       - "packages/shared/**"
+      - "packages/ui/**"
       - "pnpm-lock.yaml"
   workflow_dispatch:
     inputs:
@@ -78,8 +80,19 @@ jobs:
           token: ${{ secrets.EXPO_TOKEN }}
       - if: env.EXPO_TOKEN != ''
         run: pnpm install --frozen-lockfile
-      - name: Publish update
+      # Until `eas init` has written a project ID, there is nowhere to publish to.
+      - name: Check that the app is linked to an Expo project
+        id: project
         if: env.EXPO_TOKEN != ''
+        run: |
+          if node -e 'process.exit(require("./app.json").expo.extra?.eas?.projectId ? 0 : 1)'; then
+            echo "linked=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "linked=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No over-the-air update was published. Run eas init in apps/mobile and commit app.json. See docs/mobile.md."
+          fi
+      - name: Publish update
+        if: steps.project.outputs.linked == 'true'
         env:
           # Passed through the environment so commit text is never run as shell.
           UPDATE_BRANCH: >-
@@ -87,9 +100,12 @@ jobs:
             || github.event_name == 'workflow_dispatch' && 'production'
             || 'preview' }}
           UPDATE_MESSAGE: ${{ github.event.pull_request.title || github.event.head_commit.message || 'Manual production update' }}
+          # Which set of EAS environment variables to use. Expo requires this. It must
+          # match the build profile, or the update can disagree with the binary.
+          UPDATE_ENVIRONMENT: ${{ github.event_name == 'workflow_dispatch' && 'production' || 'preview' }}
           # Baked into the update's JavaScript. Keep in step with the build profiles in eas.json.
           EXPO_PUBLIC_API_URL: https://api.coverdit.org
-        run: eas update --branch "$UPDATE_BRANCH" --message "$UPDATE_MESSAGE" --non-interactive
+        run: eas update --branch "$UPDATE_BRANCH" --environment "$UPDATE_ENVIRONMENT" --message "$UPDATE_MESSAGE" --non-interactive
 
   build:
     name: Cloud build

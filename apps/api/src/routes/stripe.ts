@@ -5,6 +5,7 @@ import { getDb } from "../db/client";
 import { stripeEvents } from "../db/schema";
 import type { Env } from "../env";
 import { logger } from "../lib/logger";
+import { markGiftPaid, markGiftRefunded } from "./gifts";
 
 // Stripe retries failed deliveries. Each event id is recorded in stripe_events and handled once.
 export async function stripeWebhook(c: Context<{ Bindings: Env }>) {
@@ -44,6 +45,12 @@ export async function stripeWebhook(c: Context<{ Bindings: Env }>) {
 
   try {
     switch (event.type) {
+      case "payment_intent.succeeded":
+        await markGiftPaid(c.env, event.data.object);
+        break;
+      case "charge.refunded":
+        await markGiftRefunded(c.env, event.data.object);
+        break;
       case "checkout.session.completed":
         // TODO: mark the order or subscription as paid
         break;

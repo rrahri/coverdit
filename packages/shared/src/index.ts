@@ -276,3 +276,156 @@ export const MerchantsResponseSchema = z.object({
   merchants: z.array(MerchantSchema),
 });
 export type MerchantsResponse = z.infer<typeof MerchantsResponseSchema>;
+
+// ---- The mobile app
+
+// What an admin can change in the mobile app without a store release or an
+// over-the-air update. Every field has a default, so settings saved by an older
+// version still load after a new field is added.
+const cents = z.number().int().min(0);
+export const PAYMENT_FLOOR_CENTS = 100;
+export const PAYMENT_CEILING_CENTS = 100_000;
+
+export const PaymentSettingsSchema = z
+  .object({
+    // Off until the Stripe account and Apple's nonprofit approval are in place.
+    enabled: z.boolean().default(false),
+    presetCents: z.array(cents).min(1).max(4).default([1000, 2500, 5000]),
+    minCents: cents.min(PAYMENT_FLOOR_CENTS).default(100),
+    maxCents: cents.max(PAYMENT_CEILING_CENTS).default(50_000),
+    tipPercents: z
+      .array(z.number().int().min(0).max(30))
+      .min(1)
+      .max(4)
+      .default([0, 5, 10, 15]),
+    defaultTipPercent: z.number().int().min(0).max(30).default(10),
+  })
+  .refine((p) => p.minCents <= p.maxCents, {
+    message: "The smallest gift must not be more than the largest.",
+    path: ["minCents"],
+  })
+  .refine(
+    (p) => p.presetCents.every((c) => c >= p.minCents && c <= p.maxCents),
+    {
+      message:
+        "Each suggested amount must be between the smallest and largest.",
+      path: ["presetCents"],
+    },
+  )
+  .refine((p) => p.tipPercents.includes(p.defaultTipPercent), {
+    message: "The tip chosen at first must be one of the choices.",
+    path: ["defaultTipPercent"],
+  });
+
+export const AppSettingsSchema = z.object({
+  payments: PaymentSettingsSchema.default({}),
+  welcome: z
+    .object({
+      videoEnabled: z.boolean().default(true),
+      // Empty plays the video that ships inside the app.
+      videoUrl: z
+        .union([
+          z.literal(""),
+          z
+            .string()
+            .trim()
+            .max(300)
+            .regex(/^https:\/\/\S+$/),
+        ])
+        .default(""),
+    })
+    .default({}),
+  loading: z
+    .object({
+      videoEnabled: z.boolean().default(true),
+      // The logo video never holds the app back longer than this.
+      maxMs: z.number().int().min(0).max(6000).default(2500),
+    })
+    .default({}),
+  motion: z
+    .object({
+      enabled: z.boolean().default(true),
+      // 1 is the designed speed; 2 takes twice as long.
+      speed: z.number().min(0.5).max(2).default(1),
+      haptics: z.boolean().default(true),
+    })
+    .default({}),
+});
+export type AppSettings = z.infer<typeof AppSettingsSchema>;
+export const DEFAULT_APP_SETTINGS: AppSettings = AppSettingsSchema.parse({});
+
+// What the app asks for at launch: the settings, and identifiers that are public by
+// design. A missing identifier switches off the feature that needs it.
+export const AppConfigSchema = z.object({
+  settings: AppSettingsSchema,
+  stripePublishableKey: z.string().nullable(),
+  googleWebClientId: z.string().nullable(),
+  googleIosClientId: z.string().nullable(),
+});
+export type AppConfig = z.infer<typeof AppConfigSchema>;
+
+// Sign-in. The app sends the signed token it got from Apple or Google, and gets back
+// a Coverdit session token to send as "Authorization: Bearer …".
+export const SignInRequestSchema = z.discriminatedUnion("provider", [
+  z.object({
+    provider: z.literal("apple"),
+    idToken: z.string().min(1).max(5000),
+    // Apple's token carries a hash of this value, which ties the token to this attempt.
+    nonce: z.string().min(16).max(200),
+    // Apple gives the name only the first time, and only to the app.
+    name: shortText.optional(),
+  }),
+  z.object({
+    provider: z.literal("google"),
+    idToken: z.string().min(1).max(5000),
+  }),
+]);
+export type SignInRequest = z.infer<typeof SignInRequestSchema>;
+
+export const AccountSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string(),
+  name: z.string().nullable(),
+});
+export type Account = z.infer<typeof AccountSchema>;
+
+export const SignInResponseSchema = z.object({
+  token: z.string(),
+  account: AccountSchema,
+});
+export type SignInResponse = z.infer<typeof SignInResponseSchema>;
+
+// Gifts. The app sends what the giver chose; the API works out the total and Stripe
+// charges that. The app shows the API's numbers on the Apple Pay sheet, never its own.
+export function giftTotals(giftCents: number, tipPercent: number) {
+  const tipCents = Math.round((giftCents * tipPercent) / 100);
+  return { giftCents, tipCents, totalCents: giftCents + tipCents };
+}
+
+export const CreateGiftRequestSchema = z.object({
+  // Made once per attempt, so a retry after a dropped connection is not a second gift.
+  requestId: z.string().uuid(),
+  giftCents: cents,
+  tipPercent: z.number().int().min(0).max(30),
+});
+export type CreateGiftRequest = z.infer<typeof CreateGiftRequestSchema>;
+
+export const CreateGiftResponseSchema = z.object({
+  giftId: z.string().uuid(),
+  clientSecret: z.string(),
+  giftCents: cents,
+  tipCents: cents,
+  totalCents: cents,
+});
+export type CreateGiftResponse = z.infer<typeof CreateGiftResponseSchema>;
+
+export const GiftSchema = z.object({
+  id: z.string().uuid(),
+  giftCents: cents,
+  tipCents: cents,
+  status: z.enum(["pending", "paid", "refunded"]),
+  createdAt: z.string(),
+});
+export type Gift = z.infer<typeof GiftSchema>;
+export const GiftsResponseSchema = z.object({ gifts: z.array(GiftSchema) });
+export type GiftsResponse = z.infer<typeof GiftsResponseSchema>;

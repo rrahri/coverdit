@@ -2,7 +2,7 @@
 
 Draft. Timings marked *proposed* are starting points to tune on a real device. Components will live in `packages/ui/loading/` unless noted. Every entry follows the template used in `transitions.md`.
 
-Status: specification only. Nothing here is built. `packages/ui` does not exist yet. Blur-up images, no white flash, and leave and get notified also need libraries the app does not have yet: `expo-image`, `expo-splash-screen`, and `expo-notifications`.
+Status: "No white flash" is built (`apps/mobile/components/LoadingScreen.tsx`). The rest is specification only. The libraries these entries need are in the binary.
 
 Global rules:
 - Nothing should flash. If a result arrives in under about 150ms, show nothing extra.
@@ -58,7 +58,7 @@ Global rules:
 - **When to use:** app start, screen transitions, and dark mode.
 - **Behavior:** set the root background to the theme color before the first render. Keep the splash screen until the theme and first screen are ready.
 - **States:** launch (theme color), first paint, settled.
-- **Component:** root layout setup in `apps/mobile/app/_layout.tsx` (not implemented yet; the layout sets no background and does not hold the splash screen)
+- **Component:** root layout setup in `apps/mobile/app/_layout.tsx` and `components/LoadingScreen.tsx`
 - **Anti-patterns:** a hard-coded white background in dark mode; a splash that hides too long.
 - **Accessibility:** none beyond contrast of the theme colors.
 - **Acceptance:** no frame of the wrong theme color appears in dark mode on cold launch.

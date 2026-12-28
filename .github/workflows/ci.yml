@@ -20,3 +20,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      # Catches imports Metro cannot resolve, which typecheck and lint miss.
+      - run: pnpm mobile:bundle

@@ -354,6 +354,29 @@ describe("site settings and the activity log", () => {
     expect(res.contactEmail).toBe("hello@coverdit.org");
   });
 
+  it("changes the app's settings, and names the fields it refuses", async () => {
+    const saved = (await (
+      await call("/admin/api/app-settings", { cookie })
+    ).json()) as { payments: Record<string, unknown> };
+    const put = (payments: Record<string, unknown>) =>
+      call("/admin/api/app-settings", {
+        method: "PUT",
+        cookie,
+        body: { ...saved, payments: { ...saved.payments, ...payments } },
+      });
+    const refused = await put({ maxCents: 2000 });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({
+      fields: ["payments.presetCents"],
+    });
+    expect((await put({ defaultTipPercent: 7 })).status).toBe(400);
+
+    expect((await put({ presetCents: [500, 1500] })).status).toBe(200);
+    expect(await (await call("/app-config")).json()).toMatchObject({
+      settings: { payments: { presetCents: [500, 1500], enabled: false } },
+    });
+  });
+
   it("will not switch on a trust signal that has no text", async () => {
     const res = await call("/admin/api/settings", {
       method: "PUT",

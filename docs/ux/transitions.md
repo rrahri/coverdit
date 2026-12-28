@@ -2,7 +2,7 @@
 
 Draft. Timings marked *proposed* are starting points to tune on a real device. Each entry follows the same template as the loading-state library. Components will live in `packages/ui/motion/` unless noted.
 
-Status: specification only. Nothing here is built. `packages/ui` does not exist yet, and the mobile app has no animation or gesture library installed. These entries need `react-native-reanimated` and `react-native-gesture-handler` first.
+Status: `ToggleSquash`, `HoldToConfirm`, `TapPillGlide`, `SkeletonHandoff`, `ButtonProgress` and `CrossfadeIcon` (without the blur) are built in `packages/ui/src/motion/`, with `PressScale`, `RiseIn` and `AmountRoll`, which have no entry here yet. The rest is specification only. An admin can switch all movement off or change its overall speed; settings per entry are not built.
 
 Global rules for every entry:
 - Respect reduced motion: when the OS asks for it, swap movement for a fade or an instant change.

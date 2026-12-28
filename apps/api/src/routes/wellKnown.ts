@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import type { Env } from "../env";
 
 // These must match `ios.bundleIdentifier` and `android.package` in apps/mobile/app.json.
-const IOS_BUNDLE_ID = "com.coverdit.app";
+export const IOS_BUNDLE_ID = "com.coverdit.app";
 const ANDROID_PACKAGE = "com.coverdit.app";
 
 // iOS fetches this from https://coverdit.org/.well-known/apple-app-site-association to

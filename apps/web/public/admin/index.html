@@ -89,6 +89,7 @@
           <div class="tabs" role="tablist" aria-label="Admin sections">
             <button role="tab" id="tab-signups" aria-controls="view-signups" aria-selected="true">Sign-ups</button>
             <button role="tab" id="tab-site" aria-controls="view-site" aria-selected="false">Website</button>
+            <button role="tab" id="tab-app" aria-controls="view-app" aria-selected="false">App</button>
             <button role="tab" id="tab-activity" aria-controls="view-activity" aria-selected="false">Activity</button>
           </div>
           <div id="notice" class="notice" role="status" hidden></div>
@@ -141,6 +142,68 @@
               </p>
               <div id="team-fields" class="trust-fields"></div>
               <button id="team-add" class="btn btn-outline" type="button">Add a person</button>
+
+              <div class="form-error" role="alert" hidden></div>
+              <button class="btn btn-navy" type="submit">Save changes</button>
+            </form>
+          </div>
+
+          <div id="view-app" role="tabpanel" aria-labelledby="tab-app" hidden>
+            <form id="app-form" novalidate>
+              <p class="note">
+                These change the mobile app on everyone's phone the next time it
+                is opened. No new version is needed.
+              </p>
+
+              <h2>Giving</h2>
+              <label class="switch"><input type="checkbox" id="app-pay-on" /> People can give in the app</label>
+              <p class="note">
+                Keep this off until Stripe is set up and Apple has approved
+                Coverdit to accept gifts in the app.
+              </p>
+              <div class="field">
+                <label for="app-presets">Suggested amounts, in dollars, with commas</label>
+                <input id="app-presets" type="text" maxlength="40" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-min">Smallest gift, in dollars</label>
+                <input id="app-min" type="text" inputmode="decimal" maxlength="8" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-max">Largest gift, in dollars</label>
+                <input id="app-max" type="text" inputmode="decimal" maxlength="8" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-tips">Choices for “Help run Coverdit”, in percent, with commas</label>
+                <input id="app-tips" type="text" maxlength="20" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-tip">Percent chosen at first</label>
+                <input id="app-tip" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
+              </div>
+
+              <h2>Sign-in screen video</h2>
+              <label class="switch"><input type="checkbox" id="app-video-on" /> Play a video behind the sign-in screen</label>
+              <div class="field">
+                <label for="app-video-url">Web address of another video (MP4)</label>
+                <input id="app-video-url" type="url" maxlength="300" autocomplete="off" />
+              </div>
+              <p class="note">Leave it empty to play the video that comes with the app.</p>
+
+              <h2>Loading screen</h2>
+              <label class="switch"><input type="checkbox" id="app-logo-on" /> Play the logo video when the app opens</label>
+              <div class="field">
+                <label for="app-logo-max">Longest wait, in seconds (0 to 6)</label>
+                <input id="app-logo-max" type="text" inputmode="decimal" maxlength="4" autocomplete="off" />
+              </div>
+
+              <h2>Movement</h2>
+              <label class="switch"><input type="checkbox" id="app-motion-on" /> Animate buttons, tabs and amounts</label>
+              <label class="switch"><input type="checkbox" id="app-haptics-on" /> Small vibrations on taps</label>
+              <div class="field">
+                <label for="app-speed">Length of animations (1 is normal, 0.5 to 2)</label>
+                <input id="app-speed" type="text" inputmode="decimal" maxlength="4" autocomplete="off" />
+              </div>
 
               <div class="form-error" role="alert" hidden></div>
               <button class="btn btn-navy" type="submit">Save changes</button>

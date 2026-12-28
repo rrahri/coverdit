@@ -37,6 +37,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name: config.name ?? "Coverdit",
     slug: config.slug ?? "coverdit",
     plugins,
+    // Lets the app hide what this binary was built without.
+    extra: {
+      ...config.extra,
+      googleSignInIos: Boolean(googleIosUrlScheme),
+      androidMaps: Boolean(process.env.GOOGLE_MAPS_ANDROID_API_KEY),
+    },
     updates: projectId
       ? { ...config.updates, url: `https://u.expo.dev/${projectId}` }
       : config.updates,
