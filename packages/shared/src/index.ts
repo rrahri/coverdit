@@ -210,10 +210,24 @@ export const TrustSignalSchema = z
   });
 export type TrustSignal = z.infer<typeof TrustSignalSchema>;
 
+// Someone shown on the Team page.
+export const TEAM_MAX = 12;
+export const TeamMemberSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  role: z.string().trim().max(80),
+  bio: z.string().trim().max(400),
+});
+export type TeamMember = z.infer<typeof TeamMemberSchema>;
+
 export const SiteSettingsSchema = z.object({
   trust: z.array(TrustSignalSchema).length(TRUST_SIGNAL_COUNT),
   // Empty hides the address everywhere on the website.
   contactEmail: z.union([z.literal(""), email]),
+  // The About page's text; a blank line starts a new paragraph. Empty leaves the
+  // text written into the page. Both default so settings saved earlier still load.
+  about: z.string().trim().max(3000).default(""),
+  // The Team page. Empty hides the page from the menu.
+  team: z.array(TeamMemberSchema).max(TEAM_MAX).default([]),
 });
 export type SiteSettings = z.infer<typeof SiteSettingsSchema>;
 
@@ -224,6 +238,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     { enabled: false, title: "Every dollar accounted for", text: "" },
   ],
   contactEmail: "hello@coverdit.org",
+  about: "",
+  team: [],
 };
 
 // An admin moving a pin by hand, or hiding a business from the map.

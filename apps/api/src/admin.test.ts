@@ -394,6 +394,49 @@ describe("site settings and the activity log", () => {
     expect(mine).toContain("Not confirmed yet.");
   });
 
+  it("keeps settings saved before About and Team existed", async () => {
+    const before = (await (await call("/site-settings")).json()) as {
+      about: string;
+      team: unknown[];
+      contactEmail: string;
+    };
+    expect(before).toMatchObject({
+      about: "",
+      team: [],
+      contactEmail: "team@example.org",
+    });
+  });
+
+  it("saves the About text and the team, and refuses a nameless person", async () => {
+    const current = await (
+      await call("/admin/api/settings", { cookie })
+    ).json();
+    const put = (extra: unknown) =>
+      call("/admin/api/settings", {
+        method: "PUT",
+        cookie,
+        body: { ...(current as object), ...(extra as object) },
+      });
+
+    expect(
+      (await put({ team: [{ name: "", role: "Founder", bio: "" }] })).status,
+    ).toBe(400);
+
+    const ok = await put({
+      about: "First paragraph.\n\nSecond paragraph.",
+      team: [{ name: "Ada Example", role: "Founder", bio: "Started it." }],
+    });
+    expect(ok.status).toBe(200);
+    const site = (await (await call("/site-settings")).json()) as {
+      about: string;
+      team: { name: string }[];
+    };
+    expect(site.about).toContain("Second paragraph.");
+    expect(site.team).toEqual([
+      { name: "Ada Example", role: "Founder", bio: "Started it." },
+    ]);
+  });
+
   it("records what admins did, without passwords", async () => {
     const res = (await (await call("/admin/api/audit", { cookie })).json()) as {
       entries: { action: string; adminEmail: string }[];

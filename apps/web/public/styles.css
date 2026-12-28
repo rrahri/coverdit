@@ -980,10 +980,6 @@ section {
     display: none;
   }
 
-  .site-nav {
-    display: none;
-  }
-
   .band {
     padding: 40px 0;
   }
@@ -1037,5 +1033,462 @@ section {
 
   .done .tick path {
     stroke-dashoffset: 0;
+  }
+}
+
+/* Menu. On narrow screens the header links move into a panel that slides in from
+   the right, under a strip of awning. site.js builds it. */
+.menu-btn {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 14px;
+  font: inherit;
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--navy);
+  background: var(--white);
+  border: 1.5px solid var(--navy);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.menu-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.site-nav a[aria-current="page"] {
+  background-size: 100% 3px;
+}
+
+.menu {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(360px, 100vw);
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--white);
+  color: var(--navy);
+  box-shadow: -12px 0 40px rgb(31 51 89 / 0.25);
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.menu[open] {
+  display: flex;
+  animation: menu-in 0.28s var(--ease);
+}
+
+.menu::backdrop {
+  background: rgb(31 51 89 / 0.45);
+  animation: menu-fade 0.28s ease-out;
+}
+
+@keyframes menu-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes menu-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.menu .roof,
+.menu .awning {
+  flex: none;
+}
+
+.menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px 6px;
+}
+
+.menu-head strong {
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.menu-close {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  font: inherit;
+  color: var(--navy);
+  background: var(--mist);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.menu-close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.menu nav {
+  flex: 1;
+}
+
+.menu-links {
+  list-style: none;
+  margin: 0;
+  padding: 4px 20px 12px;
+}
+
+.menu-links a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--navy);
+  text-decoration: none;
+  border-bottom: 1.5px solid var(--line);
+}
+
+.menu-links a::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-right: 2.5px solid var(--gold);
+  border-top: 2.5px solid var(--gold);
+  transform: rotate(45deg);
+  transition: transform 0.2s var(--ease);
+}
+
+.menu-links a:hover::after {
+  transform: translateX(4px) rotate(45deg);
+}
+
+.menu-links a[aria-current="page"] {
+  color: var(--teal-dark);
+}
+
+.menu[open] .menu-links li {
+  animation: menu-item 0.35s var(--ease) backwards;
+  animation-delay: calc(var(--i) * 35ms + 80ms);
+}
+
+@keyframes menu-item {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+.menu-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px 24px;
+  background: var(--mist);
+}
+
+.menu-foot a:not(.btn) {
+  color: var(--navy);
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
+.menu-btn:focus-visible,
+.menu-close:focus-visible,
+.menu a:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+@media (max-width: 860px) {
+  .js .site-nav {
+    display: none;
+  }
+
+  .js .menu-btn {
+    display: inline-flex;
+  }
+}
+
+/* On a phone there is not room for both buttons. The menu has the sign-up button. */
+@media (max-width: 480px) {
+  .js .site-header .btn {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .menu-btn span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* Plain pages: About, Team, Questions. */
+.page-main {
+  padding: 40px 0 72px;
+  min-height: 60vh;
+}
+
+.page-main h1 {
+  font-size: clamp(32px, 5vw, 44px);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  margin-bottom: 20px;
+}
+
+.prose {
+  max-width: 720px;
+}
+
+.prose p {
+  font-size: 18px;
+  line-height: 1.6;
+  color: var(--text);
+  margin-bottom: 16px;
+}
+
+.prose .actions {
+  margin-top: 28px;
+}
+
+.team-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 20px;
+}
+
+.team-card {
+  background: var(--white);
+  border: 1.5px solid var(--line);
+  border-radius: 4px 4px 16px 16px;
+  overflow: hidden;
+}
+
+.team-card .awning i {
+  height: 14px;
+  border-radius: 0 0 9px 9px;
+}
+
+.team-body {
+  padding: 18px;
+}
+
+.team-initials {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--navy);
+  color: var(--white);
+  font-weight: 800;
+  font-size: 20px;
+  margin-bottom: 12px;
+}
+
+.team-card h2 {
+  font-size: 20px;
+}
+
+.team-role {
+  font-weight: 700;
+  color: var(--teal-dark);
+}
+
+.team-card p {
+  color: var(--text);
+  margin-top: 6px;
+}
+
+.qa-list {
+  margin-bottom: 28px;
+  border-top: 1.5px solid var(--line);
+}
+
+.qa {
+  border-bottom: 1.5px solid var(--line);
+}
+
+.qa summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 60px;
+  padding: 12px 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--navy);
+  cursor: pointer;
+  list-style: none;
+}
+
+.qa summary::-webkit-details-marker {
+  display: none;
+}
+
+.qa summary::after {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-right: 2.5px solid var(--gold);
+  border-bottom: 2.5px solid var(--gold);
+  transform: rotate(45deg);
+  transition: transform 0.2s var(--ease);
+}
+
+.qa[open] summary::after {
+  transform: rotate(-135deg);
+}
+
+.qa summary:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.qa p {
+  margin: 0 0 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu[open],
+  .menu::backdrop,
+  .menu[open] .menu-links li {
+    animation: none;
+  }
+}
+
+/* Locations: one tab for each city. */
+.city-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 20px;
+  border-bottom: 1.5px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.city-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.city-tabs button {
+  flex: none;
+  font: inherit;
+  font-weight: 700;
+  font-size: 17px;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-bottom: 4px solid transparent;
+  padding: 14px 14px 10px;
+  margin-bottom: -1.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.2s var(--ease);
+}
+
+.city-tabs button:hover {
+  color: var(--navy);
+}
+
+.city-tabs button[aria-selected="true"] {
+  color: var(--navy);
+  border-bottom-color: var(--gold);
+}
+
+.city-tabs button:focus-visible,
+.city-panel:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.city-panel {
+  padding-top: 28px;
+}
+
+.city-panel.swap {
+  animation: city-in 0.3s var(--ease);
+}
+
+@keyframes city-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.city-panel h2 {
+  font-size: clamp(24px, 3.5vw, 32px);
+}
+
+.partner-cards {
+  list-style: none;
+  margin: 20px 0 28px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
+}
+
+.partner-cards:empty {
+  margin: 8px 0 20px;
+}
+
+.partner-cards li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: var(--white);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+
+.partner-cards img,
+.partner-cards .no-logo {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: 8px;
+  object-fit: contain;
+  background: var(--mist);
+}
+
+.partner-cards strong {
+  display: block;
+  color: var(--navy);
+  overflow-wrap: anywhere;
+}
+
+.partner-cards span span {
+  display: block;
+  font-size: 14px;
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .city-panel.swap {
+    animation: none;
   }
 }
