@@ -461,6 +461,33 @@ describe("site settings and the activity log", () => {
     ]);
   });
 
+  it("lets an admin choose how long the lists of places are reused", async () => {
+    const current = await (
+      await call("/admin/api/settings", { cookie })
+    ).json();
+    const put = (listCacheSeconds: number) =>
+      call("/admin/api/settings", {
+        method: "PUT",
+        cookie,
+        body: { ...(current as object), listCacheSeconds },
+      });
+    const rule = async (path: string) =>
+      (await call(path)).headers.get("cache-control");
+
+    // Nothing chosen yet: a change shows on the next load.
+    expect(await rule("/merchants")).toBe("no-store");
+    expect(await rule("/partners")).toBe("no-store");
+
+    expect((await put(-1)).status).toBe(400);
+    expect((await put(3601)).status).toBe(400);
+    expect((await put(300)).status).toBe(200);
+    expect(await rule("/merchants")).toBe("public, max-age=300");
+    expect(await rule("/partners")).toBe("public, max-age=300");
+
+    expect((await put(0)).status).toBe(200);
+    expect(await rule("/merchants")).toBe("no-store");
+  });
+
   it("records what admins did, without passwords", async () => {
     const res = (await (await call("/admin/api/audit", { cookie })).json()) as {
       entries: { action: string; adminEmail: string }[];

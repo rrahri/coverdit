@@ -137,6 +137,24 @@
                 <input id="contact-email" type="email" maxlength="254" autocomplete="off" />
               </div>
 
+              <h2>How soon changes show</h2>
+              <p class="note">
+                When you approve, hide or delete a business, how long a phone
+                or browser may keep showing the old map, list and logo strip.
+                "Right away" asks the database every time someone opens them;
+                choose a longer time as more people use Coverdit.
+              </p>
+              <div class="field">
+                <label for="list-cache">Changes to places show</label>
+                <select id="list-cache">
+                  <option value="0">Right away</option>
+                  <option value="60">Within 1 minute</option>
+                  <option value="300">Within 5 minutes</option>
+                  <option value="900">Within 15 minutes</option>
+                  <option value="3600">Within 1 hour</option>
+                </select>
+              </div>
+
               <h2>About page</h2>
               <p class="note">
                 The text on the About page. Leave a blank line between

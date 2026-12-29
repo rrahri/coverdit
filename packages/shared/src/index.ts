@@ -249,6 +249,7 @@ export const TeamMemberSchema = z.object({
 });
 export type TeamMember = z.infer<typeof TeamMemberSchema>;
 
+export const LIST_CACHE_MAX_SECONDS = 3600;
 export const SiteSettingsSchema = z.object({
   trust: z.array(TrustSignalSchema).length(TRUST_SIGNAL_COUNT),
   // Empty hides the address everywhere on the website.
@@ -258,6 +259,14 @@ export const SiteSettingsSchema = z.object({
   about: z.string().trim().max(3000).default(""),
   // The Team page. Empty hides the page from the menu.
   team: z.array(TeamMemberSchema).max(TEAM_MAX).default([]),
+  // How long a phone or browser may reuse the lists of places and partner logos
+  // before asking again. 0 means every approval, hide or delete shows at once.
+  listCacheSeconds: z
+    .number()
+    .int()
+    .min(0)
+    .max(LIST_CACHE_MAX_SECONDS)
+    .default(0),
 });
 export type SiteSettings = z.infer<typeof SiteSettingsSchema>;
 
@@ -270,6 +279,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   contactEmail: "hello@coverdit.org",
   about: "",
   team: [],
+  listCacheSeconds: 0,
 };
 
 // An admin moving a pin by hand, or hiding a business from the map.
