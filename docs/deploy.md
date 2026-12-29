@@ -87,6 +87,11 @@ it back later from the "Hidden" filter. A hidden organization is off the home pa
 the map but keeps its approval, logo and pin. A hidden app account is signed out
 everywhere and cannot sign in; its gifts and sign-in methods are kept.
 
+A business's wall is managed from the mobile app by the accounts an admin names under
+Sign-ups, "Who manages the wall". The person must have signed in to the app once so the
+account exists. A business cannot be deleted while an item a giver paid for is still
+waiting on its wall; hide it instead. `docs/mobile.md` describes walls and claiming.
+
 Admins can also delete a website sign-up, or a person's account in the mobile app
 (the "App accounts" tab). Both are for good: there is no undo and no archive. Deleting
 an app account removes every way the person signs in and signs out every phone, and

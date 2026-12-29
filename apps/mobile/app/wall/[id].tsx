@@ -1,0 +1,202 @@
+import type { WallItem, WallResponse } from "@coverdit/shared";
+import { PressScale, RiseIn, SkeletonHandoff } from "@coverdit/ui";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useState } from "react";
+import { View } from "react-native";
+import { Art } from "../../components/Art";
+import { BackLink } from "../../components/BackLink";
+import { Screen } from "../../components/Screen";
+import { Txt } from "../../components/Txt";
+import { ApiError, api } from "../../lib/api";
+import { useConfig } from "../../lib/config";
+import { usdShort } from "../../lib/format";
+import { categoryArt, openDirections } from "../../lib/places";
+import { useSession } from "../../lib/session";
+import { shared } from "../../lib/styles";
+
+const waiting = (count: number) =>
+  count === 0 ? "None waiting right now" : `${count} waiting`;
+
+function claimProblem(err: unknown): string {
+  switch (err instanceof ApiError ? err.code : "") {
+    case "none_left":
+      return "Someone just took the last one.";
+    case "holding_too_many":
+      return "You are already holding something. Pick it up or give it back first.";
+    case "daily_limit":
+      return "You have reached today's limit. Try again tomorrow.";
+    case "claims_off":
+      return "Claiming is switched off right now.";
+    case "unreachable":
+      return "We couldn't reach Coverdit. Check your connection and try again.";
+    default:
+      return "That did not work. Try again.";
+  }
+}
+
+// One place's wall: what it offers and how many of each are covered and waiting.
+export default function Wall() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { config } = useConfig();
+  const { account } = useSession();
+  const [wall, setWall] = useState<WallResponse | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const { payments, wall: rules } = config.settings;
+  const canGive = payments.enabled && config.stripePublishableKey !== null;
+
+  const load = useCallback(
+    () =>
+      api
+        .wall(id)
+        .then((body) => {
+          setWall(body);
+          setFailed(false);
+        })
+        .catch(() => setFailed(true)),
+    [id],
+  );
+  // Each visit, so the counts are right after a claim or a gift.
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  const claim = async (item: WallItem) => {
+    if (!account) return router.push("/welcome");
+    setProblem(null);
+    setBusy(item.id);
+    try {
+      await api.claim(item.id);
+      router.push("/tickets");
+    } catch (err) {
+      setProblem(claimProblem(err));
+      void load();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const place = wall?.merchant;
+  return (
+    <Screen>
+      <BackLink home="/map" />
+      {failed && !wall ? (
+        <>
+          <Txt>We couldn't load this wall. Check your connection.</Txt>
+          <PressScale onPress={() => void load()} style={shared.outline}>
+            <Txt kind="strong">Try again</Txt>
+          </PressScale>
+        </>
+      ) : null}
+      {place ? (
+        <RiseIn style={shared.row}>
+          <Art name={categoryArt(place)} size={56} />
+          <View style={shared.grow}>
+            <Txt kind="h1">{place.name}</Txt>
+            <Txt kind="soft">
+              {place.address}, {place.city}
+            </Txt>
+          </View>
+        </RiseIn>
+      ) : null}
+      {place?.description ? <Txt>{place.description}</Txt> : null}
+      {place ? (
+        <PressScale
+          accessibilityLabel={`Directions to ${place.name}`}
+          onPress={() => void openDirections(place).catch(() => {})}
+          style={shared.outline}
+        >
+          <Txt kind="strong">Directions</Txt>
+        </PressScale>
+      ) : null}
+
+      {failed && !wall ? null : (
+        <>
+          <Txt kind="h2">On the wall</Txt>
+          {problem ? (
+            <Txt style={shared.error} accessibilityLiveRegion="assertive">
+              {problem}
+            </Txt>
+          ) : null}
+          <SkeletonHandoff loading={wall === null} rows={3} rowHeight={120}>
+            {wall?.items.length ? (
+              <View style={{ gap: 12 }}>
+                {wall.items.map((item, i) => (
+                  <RiseIn key={item.id} order={i} style={shared.card}>
+                    <View style={shared.row}>
+                      <View style={shared.grow}>
+                        <Txt kind="strong">{item.name}</Txt>
+                        {item.description ? (
+                          <Txt kind="soft">{item.description}</Txt>
+                        ) : null}
+                        <Txt kind="soft">{waiting(item.available)}</Txt>
+                      </View>
+                      <Txt kind="h2">
+                        {item.priceCents ? usdShort(item.priceCents) : "Free"}
+                      </Txt>
+                    </View>
+                    <View style={shared.row}>
+                      {rules.claimsEnabled ? (
+                        <PressScale
+                          accessibilityLabel={`Claim ${item.name}`}
+                          disabled={item.available === 0 || busy !== null}
+                          onPress={() => void claim(item)}
+                          style={[
+                            shared.solid,
+                            shared.grow,
+                            item.available === 0 && shared.off,
+                          ]}
+                        >
+                          <Txt kind="strong" style={shared.white}>
+                            {busy === item.id ? "Holding it…" : "Claim one"}
+                          </Txt>
+                        </PressScale>
+                      ) : null}
+                      {canGive && item.active && item.priceCents > 0 ? (
+                        <PressScale
+                          accessibilityLabel={`Cover ${item.name} for someone`}
+                          onPress={() =>
+                            router.navigate({
+                              pathname: "/give",
+                              params: { item: item.id, place: id },
+                            })
+                          }
+                          style={[shared.gold, shared.grow]}
+                        >
+                          <Txt kind="strong">Cover one</Txt>
+                        </PressScale>
+                      ) : null}
+                    </View>
+                  </RiseIn>
+                ))}
+              </View>
+            ) : (
+              <Txt>
+                Nothing is on this wall yet. Items appear here when the place
+                adds them.
+              </Txt>
+            )}
+          </SkeletonHandoff>
+          {wall?.items.length && rules.claimsEnabled ? (
+            <Txt kind="soft">
+              Claiming holds one for you for {holdText(rules.holdMinutes)}. Show
+              the code on your ticket at the counter. Nobody asks why you need
+              it.
+            </Txt>
+          ) : null}
+        </>
+      )}
+    </Screen>
+  );
+}
+
+function holdText(minutes: number): string {
+  if (minutes < 60) return `${minutes} minutes`;
+  const hours = minutes / 60;
+  return Number.isInteger(hours)
+    ? `${hours} ${hours === 1 ? "hour" : "hours"}`
+    : `${minutes} minutes`;
+}

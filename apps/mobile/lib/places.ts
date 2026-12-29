@@ -33,7 +33,9 @@ export function milesBetween(a: Point, b: Point): number {
 }
 
 // Opens Apple Maps on iPhone, or whichever maps app the person uses on Android.
-export function openDirections(place: Merchant) {
+export function openDirections(
+  place: Pick<Merchant, "address" | "city" | "state" | "postalCode">,
+) {
   const address = encodeURIComponent(
     `${place.address}, ${place.city}, ${place.state} ${place.postalCode}`,
   );

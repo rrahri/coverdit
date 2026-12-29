@@ -1,4 +1,9 @@
-import { giftTotals } from "@coverdit/shared";
+import {
+  GIFT_QUANTITY_MAX,
+  type Merchant,
+  type WallItem,
+  giftTotals,
+} from "@coverdit/shared";
 import {
   AmountRoll,
   ButtonProgress,
@@ -11,8 +16,8 @@ import {
 } from "@coverdit/ui";
 import { PlatformPay, PlatformPayButton } from "@stripe/stripe-react-native";
 import * as Crypto from "expo-crypto";
-import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { Art } from "../../components/Art";
 import { Screen } from "../../components/Screen";
@@ -27,6 +32,7 @@ import {
   preparePayments,
 } from "../../lib/pay";
 import { useSession } from "../../lib/session";
+import { shared } from "../../lib/styles";
 
 export default function Give() {
   const { config } = useConfig();
@@ -86,7 +92,22 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
-  const [thanks, setThanks] = useState<number | null>(null);
+  const [thanks, setThanks] = useState<string | null>(null);
+  // An item on a place's wall, or money not tied to any wall.
+  const [mode, setMode] = useState<"item" | "amount">("item");
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [quantity, setQuantity] = useState(1);
+  const pick = useCallback((choice: Picked | null) => {
+    setPicked(choice);
+    setQuantity(1);
+    if (choice) setMode("item");
+  }, []);
+  const item = mode === "item" ? picked?.item : undefined;
+  // A wall's "Cover one" button sends an item here, whatever was showing before.
+  const sent = useLocalSearchParams<{ item?: string }>().item;
+  useEffect(() => {
+    if (sent) setMode("item");
+  }, [sent]);
 
   useEffect(() => {
     let current = true;
@@ -103,15 +124,30 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
     };
   }, [publishableKey]);
 
+  // The most of one item a single gift can cover, under the largest gift allowed.
+  const mostItems = item
+    ? Math.max(
+        1,
+        Math.min(
+          GIFT_QUANTITY_MAX,
+          Math.floor(payments.maxCents / item.priceCents),
+        ),
+      )
+    : 1;
+  const giftCents = item ? item.priceCents * quantity : cents;
   const allowed =
-    cents !== null && cents >= payments.minCents && cents <= payments.maxCents;
-  const totals = giftTotals(allowed ? cents : 0, tip);
+    mode === "item"
+      ? item !== undefined && item.priceCents * quantity <= payments.maxCents
+      : cents !== null &&
+        cents >= payments.minCents &&
+        cents <= payments.maxCents;
+  const totals = giftTotals(allowed && giftCents !== null ? giftCents : 0, tip);
 
   // The same choice keeps the same id, so trying again after a dropped connection or a
   // closed sheet carries on with one gift. A new choice, or a finished gift, gets a new id.
   const attempt = useRef({ choice: "", id: "" });
   const requestId = () => {
-    const choice = `${cents}/${tip}`;
+    const choice = `${item?.id ?? ""}/${quantity}/${giftCents}/${tip}`;
     if (attempt.current.choice !== choice) {
       attempt.current = { choice, id: Crypto.randomUUID() };
     }
@@ -119,15 +155,16 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
   };
 
   const pay = async (how: "wallet" | "card") => {
-    if (!allowed || state !== "idle") return;
+    if (!allowed || giftCents === null || state !== "idle") return;
     setError(null);
     setThanks(null);
     setState("busy");
     try {
       const gift = await api.createGift({
         requestId: requestId(),
-        giftCents: cents,
+        giftCents,
         tipPercent: tip,
+        ...(item ? { itemId: item.id, quantity } : {}),
       });
       const result: PayResult =
         how === "wallet"
@@ -136,12 +173,23 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
       if (result === "canceled") return setState("idle");
       attempt.current = { choice: "", id: "" };
       success();
-      setThanks(gift.totalCents);
+      setThanks(
+        item && picked
+          ? `Thank you. ${quantity} × ${item.name} will be on the wall at ${picked.place.name} in a moment.`
+          : `Thank you for giving ${usd(gift.totalCents)}. It shows under You in a moment.`,
+      );
       setState("done");
       setTimeout(() => setState("idle"), 2200);
     } catch (err) {
       setState("idle");
       setError(message(err));
+      // The price or the item changed under us: show the wall as it is now.
+      if (
+        err instanceof ApiError &&
+        (err.code === "price_changed" || err.code === "item_not_available")
+      ) {
+        pick(null);
+      }
     }
   };
 
@@ -152,44 +200,86 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
       <View style={styles.total}>
         <AmountRoll text={usd(totals.totalCents)} style={styles.big} />
         <Txt>
-          {totals.tipCents
-            ? `${usd(totals.giftCents)} gift and ${usd(totals.tipCents)} to help run Coverdit`
-            : "All of it goes to your gift"}
+          {item && picked
+            ? `${quantity} × ${item.name} at ${picked.place.name}${totals.tipCents ? `, and ${usd(totals.tipCents)} to help run Coverdit` : ""}`
+            : mode === "item"
+              ? "Choose something to cover"
+              : totals.tipCents
+                ? `${usd(totals.giftCents)} gift and ${usd(totals.tipCents)} to help run Coverdit`
+                : "All of it goes to your gift"}
         </Txt>
       </View>
 
-      <Txt kind="h2">How much?</Txt>
       <TapPillGlide
-        label="How much to give"
-        options={presets.map((c) => ({ value: c, label: usdShort(c) }))}
-        value={typed ? null : cents}
-        onChange={(value) => {
-          setTyped("");
-          setCents(value);
-        }}
-        height={56}
+        label="What to give"
+        options={MODES}
+        value={mode}
+        onChange={setMode}
+        height={48}
         style={styles.choices}
         pillStyle={styles.pill}
         renderOption={(option, on) => (
-          <Txt kind="h2" style={on && { color: colors.white }}>
+          <Txt kind="strong" style={on && { color: colors.white }}>
             {option.label}
           </Txt>
         )}
       />
-      <TextInput
-        value={typed}
-        onChangeText={(text) => {
-          setTyped(text);
-          setCents(text ? centsFromText(text) : (presets[0] ?? null));
-        }}
-        placeholder="Other amount, in dollars"
-        placeholderTextColor={colors.text}
-        accessibilityLabel="Other amount, in dollars"
-        keyboardType="decimal-pad"
-        maxLength={9}
-        style={[styles.input, !allowed && { borderColor: colors.error }]}
-      />
-      {allowed ? null : <Txt style={styles.error}>{limits}</Txt>}
+
+      {mode === "item" ? (
+        <>
+          <ItemPicker picked={picked} onPick={pick} />
+          {item ? (
+            <>
+              <Txt kind="h2">How many?</Txt>
+              <View style={shared.row}>
+                <PressScale
+                  accessibilityLabel="One fewer"
+                  disabled={quantity <= 1}
+                  onPress={() => setQuantity(quantity - 1)}
+                  style={[shared.outline, quantity <= 1 && shared.off]}
+                >
+                  <Txt kind="h2">−</Txt>
+                </PressScale>
+                <Txt kind="h2" accessibilityLabel={`${quantity}`}>
+                  {quantity}
+                </Txt>
+                <PressScale
+                  accessibilityLabel="One more"
+                  disabled={quantity >= mostItems}
+                  onPress={() => setQuantity(quantity + 1)}
+                  style={[shared.outline, quantity >= mostItems && shared.off]}
+                >
+                  <Txt kind="h2">+</Txt>
+                </PressScale>
+                <Txt kind="soft" style={shared.grow}>
+                  {usdShort(item.priceCents)} each
+                </Txt>
+              </View>
+              {allowed ? null : (
+                <Txt style={styles.error}>
+                  This item costs more than the largest gift allowed.
+                </Txt>
+              )}
+            </>
+          ) : null}
+        </>
+      ) : (
+        <AmountChooser
+          presets={presets}
+          cents={cents}
+          typed={typed}
+          allowed={allowed}
+          limits={limits}
+          onPreset={(value) => {
+            setTyped("");
+            setCents(value);
+          }}
+          onType={(text) => {
+            setTyped(text);
+            setCents(text ? centsFromText(text) : (presets[0] ?? null));
+          }}
+        />
+      )}
 
       <Txt kind="h2">Help run Coverdit</Txt>
       <Txt kind="soft">
@@ -222,7 +312,7 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
         <RiseIn style={styles.notice}>
           <Art name="heart" size={48} />
           <Txt style={styles.grow} accessibilityLiveRegion="polite">
-            Thank you for giving {usd(thanks)}. It shows under You in a moment.
+            {thanks}
           </Txt>
         </RiseIn>
       ) : null}
@@ -256,6 +346,197 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
   );
 }
 
+type Picked = { place: Merchant; item: WallItem };
+const MODES = [
+  { value: "item", label: "An item" },
+  { value: "amount", label: "Any amount" },
+] as const;
+
+// Any dollar amount, not tied to a wall.
+function AmountChooser({
+  presets,
+  cents,
+  typed,
+  allowed,
+  limits,
+  onPreset,
+  onType,
+}: {
+  presets: number[];
+  cents: number | null;
+  typed: string;
+  allowed: boolean;
+  limits: string;
+  onPreset: (cents: number) => void;
+  onType: (text: string) => void;
+}) {
+  return (
+    <>
+      <Txt kind="h2">How much?</Txt>
+      <TapPillGlide
+        label="How much to give"
+        options={presets.map((c) => ({ value: c, label: usdShort(c) }))}
+        value={typed ? null : cents}
+        onChange={onPreset}
+        height={56}
+        style={styles.choices}
+        pillStyle={styles.pill}
+        renderOption={(option, on) => (
+          <Txt kind="h2" style={on && { color: colors.white }}>
+            {option.label}
+          </Txt>
+        )}
+      />
+      <TextInput
+        value={typed}
+        onChangeText={onType}
+        placeholder="Other amount, in dollars"
+        placeholderTextColor={colors.text}
+        accessibilityLabel="Other amount, in dollars"
+        keyboardType="decimal-pad"
+        maxLength={9}
+        style={[styles.input, !allowed && { borderColor: colors.error }]}
+      />
+      {allowed ? null : <Txt style={styles.error}>{limits}</Txt>}
+    </>
+  );
+}
+
+// Choose a place, then one of the things on its wall that a giver can pay for.
+// Opened from a wall's "Cover one" button, it starts with that item chosen.
+function ItemPicker({
+  picked,
+  onPick,
+}: { picked: Picked | null; onPick: (choice: Picked | null) => void }) {
+  const params = useLocalSearchParams<{ item?: string; place?: string }>();
+  const [places, setPlaces] = useState<Merchant[] | null>(null);
+  const [place, setPlace] = useState<Merchant | null>(picked?.place ?? null);
+  const [items, setItems] = useState<WallItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    api
+      .merchants()
+      .then((body) => setPlaces(body.merchants))
+      .catch(() => setFailed(true));
+  }, []);
+
+  // A place to open: the one the wall screen sent, or the one tapped here.
+  const placeId = params.place ?? place?.id ?? null;
+  const wanted = params.item;
+  useEffect(() => {
+    if (!placeId) return;
+    let current = true;
+    setItems(null);
+    api
+      .wall(placeId)
+      .then((body) => {
+        if (!current) return;
+        const buyable = body.items.filter(
+          (item) => item.active && item.priceCents > 0,
+        );
+        setPlace(body.merchant);
+        setItems(buyable);
+        const sent = buyable.find((item) => item.id === wanted);
+        if (sent) onPick({ place: body.merchant, item: sent });
+      })
+      .catch(() => {
+        if (current) setFailed(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [placeId, wanted, onPick]);
+
+  if (failed) {
+    return <Txt>We couldn't load the places. Check your connection.</Txt>;
+  }
+  if (!placeId) {
+    return (
+      <>
+        <Txt kind="h2">Where?</Txt>
+        {places === null ? (
+          <Txt kind="soft">Loading places…</Txt>
+        ) : places.length === 0 ? (
+          <Txt kind="soft">No places yet. You can still give any amount.</Txt>
+        ) : (
+          places.map((option) => (
+            <PressScale
+              key={option.id}
+              accessibilityLabel={`Give at ${option.name}`}
+              onPress={() => setPlace(option)}
+              style={[shared.card, shared.row]}
+            >
+              <View style={shared.grow}>
+                <Txt kind="strong">{option.name}</Txt>
+                <Txt kind="soft">
+                  {option.city}, {option.state}
+                </Txt>
+              </View>
+              <Txt kind="h2">›</Txt>
+            </PressScale>
+          ))
+        )}
+      </>
+    );
+  }
+  return (
+    <>
+      <View style={shared.row}>
+        <Txt kind="h2" style={shared.grow}>
+          {place?.name ?? "Loading…"}
+        </Txt>
+        <PressScale
+          onPress={() => {
+            router.setParams({ item: undefined, place: undefined });
+            setPlace(null);
+            setItems(null);
+            onPick(null);
+          }}
+          style={shared.outline}
+        >
+          <Txt kind="strong">Change place</Txt>
+        </PressScale>
+      </View>
+      {items === null ? (
+        <Txt kind="soft">Loading the wall…</Txt>
+      ) : items.length === 0 ? (
+        <Txt kind="soft">
+          This place has nothing a giver can cover right now. Choose another
+          place, or give any amount.
+        </Txt>
+      ) : (
+        items.map((option) => {
+          const on = picked?.item.id === option.id;
+          return (
+            <PressScale
+              key={option.id}
+              accessibilityLabel={`${option.name}, ${usdShort(option.priceCents)}`}
+              accessibilityState={{ selected: on }}
+              onPress={() => place && onPick({ place, item: option })}
+              style={[
+                shared.card,
+                shared.row,
+                on && { borderColor: colors.navy, borderWidth: 2.5 },
+              ]}
+            >
+              <View style={shared.grow}>
+                <Txt kind="strong">{option.name}</Txt>
+                <Txt kind="soft">
+                  {option.available
+                    ? `${option.available} waiting on the wall`
+                    : "None waiting on the wall"}
+                </Txt>
+              </View>
+              <Txt kind="h2">{usdShort(option.priceCents)}</Txt>
+            </PressScale>
+          );
+        })
+      )}
+    </>
+  );
+}
+
 function message(err: unknown): string {
   if (!(err instanceof ApiError)) {
     // From Stripe, already written for the person paying.
@@ -270,6 +551,10 @@ function message(err: unknown): string {
       return "Please sign in again, then try once more.";
     case "payments_off":
       return "Giving is switched off right now. You have not been charged.";
+    case "price_changed":
+      return "The price of that item just changed. Choose it again to see the new price. You have not been charged.";
+    case "item_not_available":
+      return "That item is no longer on the wall. Choose another. You have not been charged.";
     case "amount_not_allowed":
       return "That amount is not allowed. Please choose another.";
     default:

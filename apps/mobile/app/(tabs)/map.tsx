@@ -9,7 +9,7 @@ import {
 } from "@coverdit/ui";
 import Constants from "expo-constants";
 import * as Location from "expo-location";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { FlatList, Linking, Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -35,14 +35,26 @@ const VIEWS = [
 function PlaceCard({ place, from }: { place: Merchant; from: Point | null }) {
   return (
     <View style={styles.card}>
-      <Art name={categoryArt(place)} size={52} />
-      <View style={styles.grow}>
-        <Txt kind="strong">{place.name}</Txt>
-        <Txt kind="soft">
-          {place.address}, {place.city}
-          {from ? `. ${milesBetween(from, place).toFixed(1)} miles` : ""}
-        </Txt>
-      </View>
+      <PressScale
+        accessibilityLabel={`${place.name}. See what is on the wall`}
+        accessibilityHint="Opens this place's wall"
+        onPress={() => router.push(`/wall/${place.id}`)}
+        style={styles.open}
+      >
+        <Art name={categoryArt(place)} size={52} />
+        <View style={styles.grow}>
+          <Txt kind="strong">{place.name}</Txt>
+          <Txt kind="soft">
+            {place.address}, {place.city}
+            {from ? `. ${milesBetween(from, place).toFixed(1)} miles` : ""}
+          </Txt>
+          <Txt kind="soft" style={styles.waiting}>
+            {place.available
+              ? `${place.available} waiting on the wall ›`
+              : "See the wall ›"}
+          </Txt>
+        </View>
+      </PressScale>
       <PressScale
         accessibilityLabel={`Directions to ${place.name}`}
         onPress={() => void openDirections(place).catch(() => {})}
@@ -237,6 +249,8 @@ const styles = StyleSheet.create({
   link: { color: colors.link, textDecorationLine: "underline" },
   message: { padding: 22, gap: 14 },
   grow: { flex: 1 },
+  open: { flex: 1, flexDirection: "row", alignItems: "center", gap: 14 },
+  waiting: { color: colors.link, fontFamily: "Bold" },
   list: { paddingHorizontal: 22, paddingBottom: 24, gap: 12 },
   over: { position: "absolute", left: 14, right: 14, bottom: 14 },
   card: {

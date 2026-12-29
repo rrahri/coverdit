@@ -7,6 +7,7 @@ import { suggestAddress } from "./routes/addresses";
 import { admin } from "./routes/admin";
 import { getAppConfig } from "./routes/appConfig";
 import { auth } from "./routes/auth";
+import { businessRoutes } from "./routes/business";
 import { giftRoutes } from "./routes/gifts";
 import { health } from "./routes/health";
 import { listMerchants } from "./routes/merchants";
@@ -14,6 +15,7 @@ import { getPartnerLogo, listPartners } from "./routes/partners";
 import { createSignup } from "./routes/signups";
 import { getSiteSettings } from "./routes/siteSettings";
 import { stripeWebhook } from "./routes/stripe";
+import { getWall, ticketRoutes, wallRoutes } from "./routes/wall";
 import { appleAppSiteAssociation, assetLinks } from "./routes/wellKnown";
 
 export const app = new Hono<{ Bindings: Env }>();
@@ -45,12 +47,16 @@ app.post("/signups", createSignup);
 app.get("/partners", listPartners);
 app.get("/partners/:id/logo", getPartnerLogo);
 app.get("/merchants", listMerchants);
+app.get("/merchants/:id/wall", getWall);
 app.get("/address-suggest", suggestAddress);
 app.get("/site-settings", getSiteSettings);
 // The mobile app.
 app.get("/app-config", getAppConfig);
 app.route("/auth", auth);
 app.route("/gifts", giftRoutes);
+app.route("/wall", wallRoutes);
+app.route("/tickets", ticketRoutes);
+app.route("/business", businessRoutes);
 // The admin portal's API. Its pages are files under apps/web/public/admin.
 app.route("/admin/api", admin);
 app.post("/webhooks/stripe", stripeWebhook);

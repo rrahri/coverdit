@@ -310,6 +310,8 @@ export const MerchantSchema = z.object({
   website: z.string().nullable(),
   description: z.string().nullable(),
   logoUrl: z.string().nullable(),
+  // How many covered items are waiting on this place's wall right now.
+  available: z.number().int().min(0).default(0),
 });
 export type Merchant = z.infer<typeof MerchantSchema>;
 export const MerchantsResponseSchema = z.object({
@@ -357,8 +359,26 @@ export const PaymentSettingsSchema = z
     path: ["defaultTipPercent"],
   });
 
+// Walls: what a business may put up, and how claiming works.
+export const WallSettingsSchema = z.object({
+  // Off shows walls and lets givers cover items, but nobody can claim one.
+  claimsEnabled: z.boolean().default(true),
+  // How long a claimed item is held for the person before it goes back on the wall.
+  holdMinutes: z.number().int().min(5).max(1440).default(60),
+  // Tickets one person may hold at the same time, and claims in any 24 hours.
+  maxActiveTickets: z.number().int().min(1).max(5).default(1),
+  maxClaimsPerDay: z.number().int().min(1).max(20).default(2),
+  // The most a business may charge for one item, items on one wall, and items of
+  // one kind a business may put up from its own stock.
+  maxItemCents: cents.max(PAYMENT_CEILING_CENTS).default(10_000),
+  maxItems: z.number().int().min(1).max(100).default(30),
+  maxOwnStock: z.number().int().min(1).max(500).default(50),
+});
+export type WallSettings = z.infer<typeof WallSettingsSchema>;
+
 export const AppSettingsSchema = z.object({
   payments: PaymentSettingsSchema.default({}),
+  wall: WallSettingsSchema.default({}),
   welcome: z
     .object({
       videoEnabled: z.boolean().default(true),
@@ -456,11 +476,16 @@ export function giftTotals(giftCents: number, tipPercent: number) {
   return { giftCents, tipCents, totalCents: giftCents + tipCents };
 }
 
+export const GIFT_QUANTITY_MAX = 10;
 export const CreateGiftRequestSchema = z.object({
   // Made once per attempt, so a retry after a dropped connection is not a second gift.
   requestId: z.string().uuid(),
   giftCents: cents,
   tipPercent: z.number().int().min(0).max(30),
+  // Set when the gift covers items on a wall. giftCents is then the price the giver
+  // was shown times the quantity, and the API refuses it if the price has changed.
+  itemId: z.string().uuid().optional(),
+  quantity: z.number().int().min(1).max(GIFT_QUANTITY_MAX).optional(),
 });
 export type CreateGiftRequest = z.infer<typeof CreateGiftRequestSchema>;
 
@@ -479,7 +504,113 @@ export const GiftSchema = z.object({
   tipCents: cents,
   status: z.enum(["pending", "paid", "refunded"]),
   createdAt: z.string(),
+  // What the gift covered, when it was for items on a wall.
+  itemName: z.string().nullable().default(null),
+  quantity: z.number().int().min(1).default(1),
 });
 export type Gift = z.infer<typeof GiftSchema>;
 export const GiftsResponseSchema = z.object({ gifts: z.array(GiftSchema) });
 export type GiftsResponse = z.infer<typeof GiftsResponseSchema>;
+
+// ---- Walls
+
+// One kind of thing on a business's wall. `available` is how many are covered and
+// waiting to be claimed. A price of 0 means the business gives it for free.
+export const WallItemSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  description: z.string().nullable(),
+  priceCents: cents,
+  // False when the business has paused it: it can still be claimed while some are
+  // waiting, but givers cannot cover more.
+  active: z.boolean(),
+  available: z.number().int().min(0),
+});
+export type WallItem = z.infer<typeof WallItemSchema>;
+
+export const WallResponseSchema = z.object({
+  merchant: MerchantSchema,
+  items: z.array(WallItemSchema),
+});
+export type WallResponse = z.infer<typeof WallResponseSchema>;
+
+// A claimed item, held for one person until `expiresAt`. They show `code` at the
+// counter and the business enters it.
+export const TICKET_CODE_LENGTH = 6;
+export const TicketSchema = z.object({
+  id: z.string().uuid(),
+  code: z.string(),
+  itemName: z.string(),
+  merchantId: z.string().uuid(),
+  merchantName: z.string(),
+  address: z.string(),
+  city: z.string(),
+  state: z.string(),
+  postalCode: z.string(),
+  expiresAt: z.string(),
+});
+export type Ticket = z.infer<typeof TicketSchema>;
+export const TicketsResponseSchema = z.object({
+  tickets: z.array(TicketSchema),
+});
+export type TicketsResponse = z.infer<typeof TicketsResponseSchema>;
+
+// What a business sends to add or change an item. The API also checks the price
+// against the admin's limit.
+export const WallItemInputSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(140).optional(),
+  priceCents: cents.max(PAYMENT_CEILING_CENTS),
+  active: z.boolean().default(true),
+});
+export type WallItemInput = z.infer<typeof WallItemInputSchema>;
+
+// How many of an item the business itself is putting up, free to the person.
+export const WallStockInputSchema = z.object({
+  count: z.number().int().min(0).max(500),
+});
+export const RedeemTicketInputSchema = z.object({
+  code: z.string().trim().toUpperCase().min(4).max(12),
+});
+export const RedeemTicketResponseSchema = z.object({ itemName: z.string() });
+
+// An item as the business that owns it sees it.
+export const ManagedItemSchema = WallItemSchema.extend({
+  // Of those waiting, how many the business put up itself.
+  ownStock: z.number().int().min(0),
+  held: z.number().int().min(0),
+  redeemed: z.number().int().min(0),
+});
+export type ManagedItem = z.infer<typeof ManagedItemSchema>;
+export const ManagedWallSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  // On the map and open to the public. False while waiting for approval or hidden.
+  live: z.boolean(),
+  items: z.array(ManagedItemSchema),
+  // Items being held for someone right now.
+  holds: z.array(
+    z.object({
+      id: z.string().uuid(),
+      itemName: z.string(),
+      expiresAt: z.string(),
+    }),
+  ),
+});
+export type ManagedWall = z.infer<typeof ManagedWallSchema>;
+export const ManagedWallsResponseSchema = z.object({
+  walls: z.array(ManagedWallSchema),
+});
+export type ManagedWallsResponse = z.infer<typeof ManagedWallsResponseSchema>;
+
+// An admin naming the app account that may manage a business's wall.
+export const WallManagerInputSchema = z.object({ email });
+export const WallManagerSchema = z.object({
+  userId: z.string().uuid(),
+  email: z.string(),
+  name: z.string().nullable(),
+  // True when Apple or Google vouches for the email. An account made with only a
+  // password could have been made by anyone who typed that address.
+  emailChecked: z.boolean(),
+});
+export type WallManager = z.infer<typeof WallManagerSchema>;

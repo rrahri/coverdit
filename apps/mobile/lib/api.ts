@@ -5,11 +5,17 @@ import {
   type CreateGiftRequest,
   CreateGiftResponseSchema,
   GiftsResponseSchema,
+  ManagedWallsResponseSchema,
   MerchantsResponseSchema,
+  RedeemTicketResponseSchema,
   type SignInInput,
   SignInResponseSchema,
   type SignupRequest,
   SignupResponseSchema,
+  TicketSchema,
+  TicketsResponseSchema,
+  type WallItemInput,
+  WallResponseSchema,
 } from "@coverdit/shared";
 
 // The part of a zod schema used here.
@@ -93,4 +99,28 @@ export const api = {
   createGift: (body: CreateGiftRequest) =>
     request(CreateGiftResponseSchema, "/gifts", { body }),
   gifts: () => request(GiftsResponseSchema, "/gifts"),
+  // Walls: what a place has waiting, claiming one, and the tickets a person holds.
+  wall: (id: string) => request(WallResponseSchema, `/merchants/${id}/wall`),
+  claim: (itemId: string) =>
+    request(TicketSchema, `/wall/items/${itemId}/claim`, { method: "POST" }),
+  tickets: () => request(TicketsResponseSchema, "/tickets"),
+  giveBack: (ticketId: string) =>
+    request<void>(null, `/tickets/${ticketId}`, { method: "DELETE" }),
+  // For an account an admin has let manage a business's wall.
+  myWalls: () => request(ManagedWallsResponseSchema, "/business"),
+  addItem: (wallId: string, body: WallItemInput) =>
+    request<void>(null, `/business/walls/${wallId}/items`, { body }),
+  saveItem: (itemId: string, body: WallItemInput) =>
+    request<void>(null, `/business/items/${itemId}`, { method: "PUT", body }),
+  removeItem: (itemId: string) =>
+    request<void>(null, `/business/items/${itemId}`, { method: "DELETE" }),
+  setStock: (itemId: string, count: number) =>
+    request<void>(null, `/business/items/${itemId}/stock`, {
+      method: "PUT",
+      body: { count },
+    }),
+  handOver: (wallId: string, code: string) =>
+    request(RedeemTicketResponseSchema, `/business/walls/${wallId}/redeem`, {
+      body: { code },
+    }),
 };

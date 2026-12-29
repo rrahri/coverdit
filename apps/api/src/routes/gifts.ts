@@ -5,15 +5,16 @@ import {
   type GiftsResponse,
   giftTotals,
 } from "@coverdit/shared";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import Stripe from "stripe";
 import { getDb } from "../db/client";
-import { gifts } from "../db/schema";
+import { gifts, signups, wallItems, wallUnits } from "../db/schema";
 import type { Env } from "../env";
 import { logger } from "../lib/logger";
 import { type UserEnv, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
+import { isPublicBusiness } from "./wall";
 
 export const giftRoutes = new Hono<UserEnv>();
 
@@ -33,14 +34,47 @@ giftRoutes.post("/", requireUser, async (c) => {
     await c.req.json().catch(() => null),
   );
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-  const { requestId, giftCents, tipPercent } = parsed.data;
+  const { requestId, giftCents, tipPercent, itemId } = parsed.data;
+  const quantity = parsed.data.quantity ?? 1;
 
   const { payments } = await readAppSettings(c.env.DATABASE_URL);
   if (!payments.enabled || !paymentsConfigured(c.env)) {
     return c.json({ error: "payments_off" }, 503);
   }
+  const db = getDb(c.env.DATABASE_URL);
+  // A gift for items on a wall costs what the business asks, so the smallest-gift
+  // limit does not apply. The largest still does.
+  let item: { id: string; name: string; priceCents: number } | undefined;
+  if (itemId) {
+    [item] = await db
+      .select({
+        id: wallItems.id,
+        name: wallItems.name,
+        priceCents: wallItems.priceCents,
+      })
+      .from(wallItems)
+      .innerJoin(signups, eq(signups.id, wallItems.signupId))
+      .where(
+        and(
+          eq(wallItems.id, itemId),
+          eq(wallItems.active, true),
+          isNull(wallItems.archivedAt),
+          isPublicBusiness,
+        ),
+      )
+      .limit(1);
+    if (!item || item.priceCents === 0) {
+      return c.json({ error: "item_not_available" }, 404);
+    }
+    if (giftCents !== item.priceCents * quantity) {
+      return c.json(
+        { error: "price_changed", priceCents: item.priceCents },
+        409,
+      );
+    }
+  }
   if (
-    giftCents < payments.minCents ||
+    (!item && giftCents < payments.minCents) ||
     giftCents > payments.maxCents ||
     !payments.tipPercents.includes(tipPercent)
   ) {
@@ -55,7 +89,6 @@ giftRoutes.post("/", requireUser, async (c) => {
   }
   const totals = giftTotals(giftCents, tipPercent);
 
-  const db = getDb(c.env.DATABASE_URL);
   await db
     .insert(gifts)
     .values({
@@ -63,6 +96,9 @@ giftRoutes.post("/", requireUser, async (c) => {
       userId: c.var.user.id,
       giftCents: totals.giftCents,
       tipCents: totals.tipCents,
+      itemId: item?.id ?? null,
+      itemName: item?.name ?? null,
+      quantity: item ? quantity : 1,
     })
     .onConflictDoNothing();
   const [gift] = await db
@@ -75,6 +111,7 @@ giftRoutes.post("/", requireUser, async (c) => {
     gift.userId !== c.var.user.id ||
     gift.giftCents !== totals.giftCents ||
     gift.tipCents !== totals.tipCents ||
+    gift.itemId !== (item?.id ?? null) ||
     gift.status !== "pending"
   ) {
     return c.json({ error: "request_id_used" }, 409);
@@ -91,7 +128,9 @@ giftRoutes.post("/", requireUser, async (c) => {
       currency: "usd",
       payment_method_types: ["card"],
       receipt_email: c.var.user.email,
-      description: "Coverdit gift",
+      description: item
+        ? `Coverdit gift: ${quantity} × ${item.name}`.slice(0, 200)
+        : "Coverdit gift",
       metadata: {
         giftId: gift.id,
         giftCents: String(totals.giftCents),
@@ -129,6 +168,8 @@ giftRoutes.get("/", requireUser, async (c) => {
       tipCents: row.tipCents,
       status: row.status as Gift["status"],
       createdAt: row.createdAt.toISOString(),
+      itemName: row.itemName,
+      quantity: row.quantity,
     })),
   };
   return c.json(body);
@@ -139,23 +180,43 @@ giftRoutes.get("/", requireUser, async (c) => {
 export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
   const giftId = intent.metadata.giftId;
   if (!giftId) return;
-  const updated = await getDb(env.DATABASE_URL)
-    .update(gifts)
-    .set({
-      status: "paid",
-      paidAt: new Date(),
-      stripePaymentIntentId: intent.id,
-    })
-    .where(and(eq(gifts.id, giftId), eq(gifts.status, "pending")))
-    .returning({ id: gifts.id });
-  if (updated.length === 0) logger.warn("gift_not_pending", { giftId });
+  // One statement marks the gift paid and puts what it covered on the wall, so a
+  // failure can never leave a paid gift with nothing to show for it.
+  const result = await getDb(env.DATABASE_URL).execute(sql`
+    with paid as (
+      update gifts
+      set status = 'paid', paid_at = now(), stripe_payment_intent_id = ${intent.id}
+      where id = ${giftId} and status = 'pending'
+      returning id, item_id, quantity
+    ), covered as (
+      insert into wall_units (item_id, gift_id)
+      select paid.item_id, paid.id
+      from paid, generate_series(1, paid.quantity)
+      where paid.item_id is not null
+      returning 1
+    )
+    select (select count(*) from paid)::int as paid
+  `);
+  const [row] = result.rows as { paid: number }[];
+  if (!row?.paid) logger.warn("gift_not_pending", { giftId });
 }
 
 export async function markGiftRefunded(env: Env, charge: Stripe.Charge) {
   // A partial refund also sends this event; only a full one changes the gift.
   if (!charge.refunded || typeof charge.payment_intent !== "string") return;
-  await getDb(env.DATABASE_URL)
+  const db = getDb(env.DATABASE_URL);
+  const refunded = await db
     .update(gifts)
     .set({ status: "refunded" })
-    .where(eq(gifts.stripePaymentIntentId, charge.payment_intent));
+    .where(eq(gifts.stripePaymentIntentId, charge.payment_intent))
+    .returning({ id: gifts.id });
+  // What the gift covered comes off the wall, unless someone already holds or has it.
+  for (const gift of refunded) {
+    await db
+      .update(wallUnits)
+      .set({ status: "void" })
+      .where(
+        and(eq(wallUnits.giftId, gift.id), eq(wallUnits.status, "available")),
+      );
+  }
 }

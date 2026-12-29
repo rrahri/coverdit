@@ -1,0 +1,163 @@
+import type { Ticket } from "@coverdit/shared";
+import { PressScale, RiseIn, SkeletonHandoff, colors } from "@coverdit/ui";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { StyleSheet, View } from "react-native";
+import { BackLink } from "../components/BackLink";
+import { Screen } from "../components/Screen";
+import { Txt } from "../components/Txt";
+import { api } from "../lib/api";
+import { openDirections } from "../lib/places";
+import { useSession } from "../lib/session";
+import { shared } from "../lib/styles";
+
+function timeLeft(expiresAt: string, now: number): string {
+  const minutes = Math.ceil((new Date(expiresAt).getTime() - now) / 60_000);
+  if (minutes <= 0) return "Time is up";
+  if (minutes < 60) return `Held for ${minutes} more min`;
+  return `Held for ${Math.floor(minutes / 60)} h ${minutes % 60} min more`;
+}
+
+// What the person is holding: a code to show at the counter, and how long it lasts.
+export default function Tickets() {
+  const { account } = useSession();
+  const [tickets, setTickets] = useState<Ticket[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+
+  const load = useCallback(() => {
+    if (!account) return;
+    api
+      .tickets()
+      .then((body) => {
+        setTickets(body.tickets);
+        setFailed(false);
+      })
+      .catch(() => setFailed(true));
+  }, [account]);
+  useFocusEffect(load);
+  // The countdown, and a fresh list when a hold may have run out or been handed over.
+  useEffect(() => {
+    const tick = setInterval(() => {
+      setNow(Date.now());
+      load();
+    }, 30_000);
+    return () => clearInterval(tick);
+  }, [load]);
+
+  const giveBack = async (ticket: Ticket) => {
+    setProblem(null);
+    try {
+      await api.giveBack(ticket.id);
+    } catch {
+      setProblem("That did not work. Try again.");
+    }
+    load();
+  };
+
+  if (!account) {
+    return (
+      <Screen>
+        <BackLink home="/account" />
+        <Txt kind="h1">Your tickets</Txt>
+        <Txt>Sign in to claim something and see your ticket here.</Txt>
+        <PressScale
+          onPress={() => router.push("/welcome")}
+          style={shared.solid}
+        >
+          <Txt kind="strong" style={shared.white}>
+            Sign in
+          </Txt>
+        </PressScale>
+      </Screen>
+    );
+  }
+  return (
+    <Screen>
+      <BackLink home="/account" />
+      <Txt kind="h1">Your tickets</Txt>
+      {problem ? <Txt style={shared.error}>{problem}</Txt> : null}
+      {failed && !tickets ? (
+        <Txt>We couldn't load your tickets. Check your connection.</Txt>
+      ) : (
+        <SkeletonHandoff loading={tickets === null} rows={1} rowHeight={220}>
+          {tickets?.length ? (
+            <View style={{ gap: 14 }}>
+              {tickets.map((ticket, i) => (
+                <RiseIn key={ticket.id} order={i} style={shared.card}>
+                  <Txt kind="h2">{ticket.itemName}</Txt>
+                  <Txt kind="soft">
+                    {ticket.merchantName}, {ticket.address}, {ticket.city}
+                  </Txt>
+                  <View
+                    style={styles.code}
+                    accessible
+                    accessibilityLabel={`Your code is ${ticket.code.split("").join(" ")}`}
+                  >
+                    <Txt style={styles.letters}>{ticket.code}</Txt>
+                  </View>
+                  <Txt kind="strong">{timeLeft(ticket.expiresAt, now)}</Txt>
+                  <Txt kind="soft">
+                    Show this code at the counter. After the time is up it goes
+                    back on the wall for someone else.
+                  </Txt>
+                  <View style={shared.row}>
+                    <PressScale
+                      onPress={() =>
+                        void openDirections(ticket).catch(() => {})
+                      }
+                      style={[shared.solid, shared.grow]}
+                    >
+                      <Txt kind="strong" style={shared.white}>
+                        Directions
+                      </Txt>
+                    </PressScale>
+                    <PressScale
+                      accessibilityLabel={`Give back ${ticket.itemName}`}
+                      onPress={() => void giveBack(ticket)}
+                      style={[shared.outline, shared.grow]}
+                    >
+                      <Txt kind="strong">Give it back</Txt>
+                    </PressScale>
+                  </View>
+                </RiseIn>
+              ))}
+            </View>
+          ) : (
+            <>
+              <Txt>
+                You are not holding anything. Find a place under Places and
+                claim what you need from its wall.
+              </Txt>
+              <PressScale
+                onPress={() => router.navigate("/map")}
+                style={shared.solid}
+              >
+                <Txt kind="strong" style={shared.white}>
+                  See places
+                </Txt>
+              </PressScale>
+            </>
+          )}
+        </SkeletonHandoff>
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  code: {
+    paddingVertical: 18,
+    borderRadius: 12,
+    alignItems: "center",
+    backgroundColor: colors.sky,
+  },
+  letters: {
+    fontFamily: "ExtraBold",
+    fontSize: 44,
+    lineHeight: 52,
+    letterSpacing: 8,
+    color: colors.navy,
+  },
+});

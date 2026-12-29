@@ -212,6 +212,29 @@
                 <input id="app-tip" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
               </div>
 
+              <h2>Walls and claiming</h2>
+              <label class="switch"><input type="checkbox" id="app-claims-on" /> People can claim items from a wall</label>
+              <p class="note">
+                Off still shows walls and lets givers cover items, but nobody
+                can claim one.
+              </p>
+              <div class="field">
+                <label for="app-hold">Minutes a claimed item is held before it goes back on the wall</label>
+                <input id="app-hold" type="text" inputmode="numeric" maxlength="4" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-holding">Items one person may hold at the same time</label>
+                <input id="app-holding" type="text" inputmode="numeric" maxlength="1" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-per-day">Claims one person may make in 24 hours</label>
+                <input id="app-per-day" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-item-max">Highest price a business may set for one item, in dollars</label>
+                <input id="app-item-max" type="text" inputmode="decimal" maxlength="8" autocomplete="off" />
+              </div>
+
               <h2>Sign-in screen video</h2>
               <label class="switch"><input type="checkbox" id="app-video-on" /> Play a video behind the sign-in screen</label>
               <div class="field">
