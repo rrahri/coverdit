@@ -50,6 +50,13 @@
       "when": 1798499257201,
       "tag": "0006_known_harrier",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798505272924,
+      "tag": "0007_loving_the_hunter",
+      "breakpoints": true
     }
   ]
 }

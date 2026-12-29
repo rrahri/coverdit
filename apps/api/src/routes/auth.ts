@@ -32,6 +32,17 @@ export const auth = new Hono<UserEnv>();
 
 const account = { id: users.id, email: users.email, name: users.name };
 
+// True when an admin has put this account away. Asked only after the person has
+// proved who they are, so it tells a stranger nothing.
+async function isHidden(env: Env, userId: string): Promise<boolean> {
+  const [row] = await getDb(env.DATABASE_URL)
+    .select({ hiddenAt: users.hiddenAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return Boolean(row?.hiddenAt);
+}
+
 async function findByIdentity(env: Env, identity: VerifiedIdentity) {
   const [row] = await getDb(env.DATABASE_URL)
     .select(account)
@@ -182,6 +193,9 @@ auth.post("/sign-in", async (c) => {
     if (found === "email_in_use") return c.json({ error: found }, 409);
     // One answer for a wrong password, an unknown email and a locked account.
     if (!found) return c.json({ error: "invalid_credentials" }, 401);
+    if (await isHidden(c.env, found.id)) {
+      return c.json({ error: "account_hidden" }, 403);
+    }
     const body: SignInResponse = {
       token: await startUserSession(c.env, found.id),
       account: found,
@@ -204,6 +218,9 @@ auth.post("/sign-in", async (c) => {
   const user = await findOrCreate(c.env, identity);
   if (user === "email_missing" || user === "email_in_use") {
     return c.json({ error: user }, 409);
+  }
+  if (await isHidden(c.env, user.id)) {
+    return c.json({ error: "account_hidden" }, 403);
   }
   const body: SignInResponse = {
     token: await startUserSession(c.env, user.id),

@@ -368,6 +368,28 @@ describe("email and password", () => {
   });
 });
 
+describe("an account an admin has hidden", () => {
+  it("cannot use its session or sign in again, with Apple or a password", async () => {
+    const token = await signIn();
+    await db.update(schema.users).set({ hiddenAt: new Date() });
+    expect((await call("/auth/me", { token })).status).toBe(401);
+    const again = await apple(await appleToken());
+    expect(again.status).toBe(403);
+    expect(await again.json()).toEqual({ error: "account_hidden" });
+
+    await db.delete(schema.users);
+    await withPassword({ create: true });
+    await db.update(schema.users).set({ hiddenAt: new Date() });
+    expect((await withPassword({})).status).toBe(403);
+    // A wrong password still gets the usual answer, so nothing leaks.
+    expect((await withPassword({ password: "wrong horse" })).status).toBe(401);
+    expect((await withPassword({ create: true })).status).toBe(409);
+
+    await db.update(schema.users).set({ hiddenAt: null });
+    expect((await withPassword({})).status).toBe(200);
+  });
+});
+
 describe("gifts", () => {
   const body = {
     requestId: "11111111-1111-4111-8111-111111111111",

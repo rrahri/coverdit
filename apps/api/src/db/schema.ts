@@ -16,6 +16,9 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   name: text("name"),
   stripeCustomerId: text("stripe_customer_id").unique(),
+  // Set by an admin to put the account away without deleting it. The person cannot
+  // sign in or use a session while it is set.
+  hiddenAt: timestamp("hidden_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -124,6 +127,9 @@ export const signups = pgTable(
     // Set by hand once someone has looked at the sign-up. Only approved
     // organizations with a logo are shown on the website.
     approvedAt: timestamp("approved_at", { withTimezone: true }),
+    // Set by an admin to put the sign-up away without deleting it. A hidden
+    // organization is off the home page and the map whatever else is set.
+    hiddenAt: timestamp("hidden_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "./db/schema";
@@ -580,6 +581,87 @@ describe("deleting people and sign-ups", () => {
         (e) => e.action === "user_deleted" && e.detail === "gone@example.org",
       ),
     ).toBe(true);
+  });
+
+  it("hides an approved business from the home page and the map, and brings it back", async () => {
+    await call("/signups", {
+      body: {
+        kind: "organization",
+        email: "hideme@example.org",
+        organizationName: "Hide Me Market",
+        organizationType: "one_location",
+        contactName: "Sam",
+        ...PLACE,
+        logo: { type: "image/png", data: PNG },
+      },
+    });
+    const [row] = await db
+      .update(schema.signups)
+      .set({ approvedAt: new Date(), latitude: 33.7, longitude: -84.4 })
+      .where(eq(schema.signups.email, "hideme@example.org"))
+      .returning();
+    if (!row) throw new Error("no sign-up");
+    const isPublic = async () => {
+      const partners = JSON.stringify(await (await call("/partners")).json());
+      const map = JSON.stringify(await (await call("/merchants")).json());
+      const logo = (await call(`/partners/${row.id}/logo`)).status;
+      return [
+        partners.includes("Hide Me Market"),
+        map.includes("Hide Me Market"),
+        logo === 200,
+      ];
+    };
+    expect(await isPublic()).toEqual([true, true, true]);
+
+    expect(
+      (await call(`/admin/api/signups/${row.id}/hide`, { method: "POST" }))
+        .status,
+    ).toBe(401);
+    expect(
+      (
+        await call(`/admin/api/signups/${row.id}/hide`, {
+          method: "POST",
+          cookie,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await isPublic()).toEqual([false, false, false]);
+    const listed = (
+      (await (await call("/admin/api/signups", { cookie })).json()) as {
+        signups: { id: string; hiddenAt: string | null; approvedAt: string }[];
+      }
+    ).signups.find((s) => s.id === row.id);
+    expect(listed?.hiddenAt).toBeTruthy();
+    expect(listed?.approvedAt).toBeTruthy();
+
+    await call(`/admin/api/signups/${row.id}/unhide`, {
+      method: "POST",
+      cookie,
+    });
+    expect(await isPublic()).toEqual([true, true, true]);
+  });
+
+  it("hides a person: signed out everywhere, kept, and brought back", async () => {
+    const id = await person("paused@example.org");
+    expect(
+      (await call(`/admin/api/users/${id}/hide`, { method: "POST" })).status,
+    ).toBe(401);
+    expect(
+      (await call(`/admin/api/users/${id}/hide`, { method: "POST", cookie }))
+        .status,
+    ).toBe(200);
+    const sessions = await db.select().from(schema.userSessions);
+    expect(sessions.filter((s) => s.userId === id)).toHaveLength(0);
+    const list = async () =>
+      (
+        (await (await call("/admin/api/users", { cookie })).json()) as {
+          users: { id: string; hiddenAt: string | null; gifts: number }[];
+        }
+      ).users.find((u) => u.id === id);
+    expect((await list())?.hiddenAt).toBeTruthy();
+    expect((await list())?.gifts).toBe(1);
+    await call(`/admin/api/users/${id}/unhide`, { method: "POST", cookie });
+    expect((await list())?.hiddenAt).toBeNull();
   });
 
   it("deletes a website sign-up, so the same email can sign up again", async () => {
