@@ -1,0 +1,38 @@
+[
+  {
+    "id": "hook",
+    "kind": "photo",
+    "headline": "A meal,\nalready covered.",
+    "subline": "Neighbors pay ahead. You pick it up."
+  },
+  {
+    "id": "places",
+    "kind": "screen",
+    "headline": "Find places\nnear you",
+    "subline": "Cafes, kitchens, pantries and more"
+  },
+  {
+    "id": "wall",
+    "kind": "screen",
+    "headline": "See what's\nwaiting",
+    "subline": "Every item is already paid for"
+  },
+  {
+    "id": "ticket",
+    "kind": "screen",
+    "headline": "Claim it.\nPick it up.",
+    "subline": "Show your code at the counter"
+  },
+  {
+    "id": "give",
+    "kind": "screen",
+    "headline": "Or cover one\nfor a neighbor",
+    "subline": "Choose an item, or give any amount"
+  },
+  {
+    "id": "manage",
+    "kind": "screen",
+    "headline": "Local places,\ngiving back",
+    "subline": "Businesses run their own wall"
+  }
+]
