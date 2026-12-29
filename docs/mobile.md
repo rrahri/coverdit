@@ -83,3 +83,16 @@ The Stripe plugin in `app.json` has `"disableSPM": true`. Stripe's newer way of 
 - A privacy policy page, and its address in both stores, does not exist yet.
 - The app icon and splash picture are stand-ins made from the website's icon.
 - Camera, photos, notifications and speech are in the binary with no screen using them yet. A reviewer may ask about camera and photos; ship the ticket scanner or take them out before submitting.
+
+## Business sign-up and address suggestions
+
+The app's "Sign up your business" screen (`app/business.tsx`, reached from the welcome
+screen and the You tab) sends the same sign-up the website does, to `POST /signups`.
+No account is needed. A logo is not asked for in the app yet.
+
+Both the app and the website offer matching addresses while someone types the street
+address. They ask our own API, `GET /address-suggest?q=`, which asks Photon, a free
+search service built on OpenStreetMap that needs no key (`lib/addressSuggest.ts`).
+It is a shared public service with fair-use limits and patchy house numbers, so the
+form always works by typing the whole address. To move to a paid service later, change
+that one file; the app and the website do not change.

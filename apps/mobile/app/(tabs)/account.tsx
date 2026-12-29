@@ -62,6 +62,13 @@ export default function AccountScreen() {
             Sign in
           </Txt>
         </PressScale>
+        <PressScale
+          onPress={() => router.push("/business")}
+          accessibilityRole="link"
+          style={styles.outline}
+        >
+          <Txt kind="strong">Sign up your business</Txt>
+        </PressScale>
         <AppVersion />
       </Screen>
     );
@@ -95,6 +102,13 @@ export default function AccountScreen() {
         </SkeletonHandoff>
       )}
 
+      <PressScale
+        onPress={() => router.push("/business")}
+        accessibilityRole="link"
+        style={styles.outline}
+      >
+        <Txt kind="strong">Sign up your business</Txt>
+      </PressScale>
       <PressScale onPress={() => void signOut()} style={styles.outline}>
         <Txt kind="strong">Sign out</Txt>
       </PressScale>
