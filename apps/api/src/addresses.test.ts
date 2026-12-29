@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./db/client", () => ({ getDb: () => ({}) }));
 const { app } = await import("./index");
-const { toSuggestions } = await import("./lib/addressSuggest");
+const { toSuggestions, fromCensus } = await import("./lib/addressSuggest");
 
 const env = {
   DATABASE_URL: "unused",
@@ -43,25 +43,93 @@ describe("address suggestions", () => {
     ]);
   });
 
-  it("uses the number the person typed when the map has only the street", () => {
+  it("matches a street from its first letters and adds the typed number", () => {
+    const street = (postcode: string) =>
+      feature({
+        type: "street",
+        countrycode: "US",
+        name: "Auburn Avenue Northeast",
+        city: "Atlanta",
+        state: "Georgia",
+        postcode,
+      });
+    // One ZIP known: keep it.
+    expect(
+      toSuggestions("230 Aub", null, { features: [street("30303")] }),
+    ).toEqual([
+      {
+        address: "230 Auburn Avenue Northeast",
+        city: "Atlanta",
+        state: "GA",
+        postalCode: "30303",
+      },
+    ]);
+    // The street crosses two ZIP codes: leave the ZIP for the person.
+    expect(
+      toSuggestions("230 Aub", null, {
+        features: [street("30303"), street("30312")],
+      }),
+    ).toEqual([
+      {
+        address: "230 Auburn Avenue Northeast",
+        city: "Atlanta",
+        state: "GA",
+        postalCode: "",
+      },
+    ]);
+    // No number typed yet: offer the street on its own.
+    expect(
+      toSuggestions("Aub", null, { features: [street("30303")] })[0]?.address,
+    ).toBe("Auburn Avenue Northeast");
+  });
+
+  it("puts a building the map knows first and drops other numbers", () => {
+    const other = feature({ ...CHICAGO.properties, housenumber: "3001" });
     const street = feature({
       type: "street",
       countrycode: "US",
-      name: "Evergreen Terrace",
-      city: "Norwalk",
-      state: "Connecticut",
-      postcode: "06854-1234",
+      name: "North Clark Street",
+      city: "Chicago",
+      state: "Illinois",
+      postcode: "60614",
     });
-    expect(toSuggestions("742 Evergreen", { features: [street] })).toEqual([
+    expect(
+      toSuggestions(
+        "3000 N Clark",
+        { features: [other, CHICAGO] },
+        { features: [street] },
+      ),
+    ).toEqual([
       {
-        address: "742 Evergreen Terrace",
-        city: "Norwalk",
-        state: "CT",
-        postalCode: "06854",
+        address: "3000 North Clark Street",
+        city: "Chicago",
+        state: "IL",
+        postalCode: "60657",
       },
     ]);
-    // No number typed and none on the map: not an address yet.
-    expect(toSuggestions("Evergreen Terr", { features: [street] })).toEqual([]);
+  });
+
+  it("reads the Census Bureau's matches as people write them", () => {
+    const body = {
+      result: {
+        addressMatches: [
+          {
+            matchedAddress: "230 AUBURN AVE NE, ATLANTA, GA, 30303",
+            addressComponents: { city: "ATLANTA", state: "GA", zip: "30303" },
+          },
+          { matchedAddress: "1 NOWHERE", addressComponents: {} },
+        ],
+      },
+    };
+    expect(fromCensus(body)).toEqual([
+      {
+        address: "230 Auburn Ave NE",
+        city: "Atlanta",
+        state: "GA",
+        postalCode: "30303",
+      },
+    ]);
+    expect(fromCensus(null)).toEqual([]);
   });
 
   it("copes with an answer that is not what we expect", () => {
@@ -73,6 +141,7 @@ describe("address suggestions", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const res = await app.request("/address-suggest?q=30", {}, env);
+    expect(res.headers.get("cache-control")).toContain("private");
     expect(await res.json()).toEqual({ suggestions: [] });
     expect(fetchMock).not.toHaveBeenCalled();
   });

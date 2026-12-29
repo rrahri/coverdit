@@ -7,7 +7,7 @@
   if (!input) return;
   const form = input.form;
   const WAIT_MS = 250;
-  const MIN_LETTERS = 4;
+  const MIN_LETTERS = 3;
 
   const list = document.createElement("ul");
   list.id = "address-options";
@@ -66,10 +66,14 @@
     close();
     status.textContent = `Filled in ${option.address}, ${option.city}, ${option.state}.`;
     // On to the first thing still empty, usually the ZIP or the next question.
-    const next = ["postalCode", "city", "state"]
-      .map((name) => form.elements[name])
-      .find((field) => field && !field.value);
+    // A street with no building number yet: stay here so they can add it.
+    const next = /^\d/.test(option.address)
+      ? ["postalCode", "city", "state"]
+          .map((name) => form.elements[name])
+          .find((field) => field && !field.value)
+      : null;
     (next ?? input).focus();
+    if (!next) input.setSelectionRange(0, 0);
   };
 
   const show = (found) => {

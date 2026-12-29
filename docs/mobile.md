@@ -124,8 +124,23 @@ screen and the You tab) sends the same sign-up the website does, to `POST /signu
 No account is needed. A logo is not asked for in the app yet.
 
 Both the app and the website offer matching addresses while someone types the street
-address. They ask our own API, `GET /address-suggest?q=`, which asks Photon, a free
-search service built on OpenStreetMap that needs no key (`lib/addressSuggest.ts`).
-It is a shared public service with fair-use limits and patchy house numbers, so the
-form always works by typing the whole address. To move to a paid service later, change
-that one file; the app and the website do not change.
+address. Where the answers come from:
+
+- **iPhone app:** Apple's own address lookup on the phone (`expo-location`, in
+  `components/AddressField.tsx`), the one Apple Maps uses. No key and no location
+  permission. Android asks for location permission before it allows this, so it is
+  skipped there.
+- **Our API, `GET /address-suggest?q=`** (website, Android, and beside Apple on
+  iPhone), in `lib/addressSuggest.ts`:
+  - the Census Bureau's address check, once a number and most of a street are typed.
+    It is asked as typed and again with the person's own city added;
+  - Photon, a free search built on OpenStreetMap, for buildings and for streets by
+    their first letters, nearest first. Photon is a shared public service and is
+    sometimes down; the others carry on without it.
+
+Cloudflare tells the API roughly which city a request comes from. That is used to put
+nearby addresses first and is not stored.
+
+The form always works by typing the whole address. For Apple Maps or Google quality on
+the website and Android too, add a paid or keyed service in `lib/addressSuggest.ts`;
+the app and the website do not change.
