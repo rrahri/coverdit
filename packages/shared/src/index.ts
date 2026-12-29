@@ -184,6 +184,18 @@ export const AdminSignupSchema = z.object({
 });
 export type AdminSignup = z.infer<typeof AdminSignupSchema>;
 
+// A person with an account in the mobile app, as the admin portal lists them.
+export const AdminUserSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string(),
+  name: z.string().nullable(),
+  // "apple", "google" or "password".
+  signInWith: z.array(z.string()),
+  gifts: z.number().int(),
+  createdAt: z.string(),
+});
+export type AdminUser = z.infer<typeof AdminUserSchema>;
+
 export const AuditEntrySchema = z.object({
   id: z.string().uuid(),
   adminEmail: z.string(),

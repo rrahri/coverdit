@@ -82,6 +82,13 @@ and it asks search engines not to list it. Admins can review sign-ups, approve a
 organization (which puts its logo on the home page), write and switch on the trust
 signals, change the contact email, and see a log of what admins did.
 
+Admins can also delete a website sign-up, or a person's account in the mobile app
+(the "App accounts" tab). Both are for good: there is no undo and no archive. Deleting
+an app account removes every way the person signs in and signs out every phone, and
+the same email can then sign up again. Their gifts stay, with no link to them, because
+money records must be kept; their customer record in Stripe is not removed. The
+activity log keeps the email or name of what was deleted and who deleted it.
+
 Two Worker secrets control who gets in. Set both in the Cloudflare dashboard under
 Workers & Pages → `coverdit-api` → Settings → Variables and Secrets, as type Secret:
 

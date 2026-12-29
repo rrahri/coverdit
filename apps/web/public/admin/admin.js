@@ -95,9 +95,10 @@ $("sign-out").addEventListener("click", async () => {
 
 // ---- Signed in
 
-const TABS = ["signups", "site", "app", "activity"];
+const TABS = ["signups", "people", "site", "app", "activity"];
 const loaders = {
   signups: loadSignups,
+  people: loadPeople,
   site: loadSite,
   app: loadApp,
   activity: loadActivity,
@@ -125,6 +126,50 @@ function showPortal(email) {
 }
 
 // ---- Sign-ups
+
+// A delete button that asks once more before doing it. `run` returns true when the
+// thing is gone.
+function deleteButton(label, question, run) {
+  const wrap = el("div", { className: "row-actions" });
+  const ask = el(
+    "button",
+    { type: "button", className: "btn btn-danger" },
+    label,
+  );
+  const sure = el(
+    "button",
+    { type: "button", className: "btn btn-danger is-sure", hidden: true },
+    "Yes, delete for good",
+  );
+  const cancel = el(
+    "button",
+    { type: "button", className: "btn btn-outline", hidden: true },
+    "Cancel",
+  );
+  const text = el(
+    "span",
+    { className: "confirm-text", hidden: true },
+    question,
+  );
+  const asking = (on) => {
+    ask.hidden = on;
+    for (const node of [text, sure, cancel]) node.hidden = !on;
+    (on ? cancel : ask).focus();
+  };
+  ask.addEventListener("click", () => asking(true));
+  cancel.addEventListener("click", () => asking(false));
+  sure.addEventListener("click", async () => {
+    sure.disabled = true;
+    cancel.disabled = true;
+    if (!(await run())) {
+      sure.disabled = false;
+      cancel.disabled = false;
+      notify("That was not deleted. Try again.", true);
+    }
+  });
+  wrap.append(ask, text, sure, cancel);
+  return wrap;
+}
 
 const KIND = {
   organization: "Business or group",
@@ -430,6 +475,22 @@ function signupRow(signup) {
     row.append(button);
     if (signup.address) row.append(...mapControls(signup));
   }
+  const who = signup.organizationName ?? signup.name ?? signup.email;
+  row.append(
+    deleteButton(
+      "Delete sign-up",
+      isOrg
+        ? `Delete ${who}? Its logo and map pin go too. This cannot be undone.`
+        : `Delete the sign-up from ${who}? This cannot be undone.`,
+      async () => {
+        const result = await api(`/signups/${signup.id}`, { method: "DELETE" });
+        if (!result.ok) return false;
+        notify(`The sign-up from ${who} is deleted.`);
+        await loadSignups();
+        return true;
+      },
+    ),
+  );
   return row;
 }
 
@@ -440,6 +501,70 @@ function renderSignups() {
       ? "Nothing here yet."
       : `Showing ${shown.length} of ${signups.length}.`;
   $("signups").replaceChildren(...shown.map(signupRow));
+}
+
+// ---- App accounts
+
+const SIGN_IN = {
+  apple: "Apple",
+  google: "Google",
+  password: "Email and password",
+};
+
+async function loadPeople() {
+  const result = await api("/users");
+  if (!result.ok) return;
+  const people = result.data.users;
+  $("people-count").textContent =
+    people.length === 0
+      ? "Nobody has made an account in the app yet."
+      : people.length === 1
+        ? "1 account."
+        : `${people.length} accounts.`;
+  $("people").replaceChildren(
+    ...people.map((person) => {
+      const tags = el("div", { className: "tags" });
+      for (const way of person.signInWith) {
+        tags.append(el("span", { className: "tag" }, SIGN_IN[way] ?? way));
+      }
+      if (person.gifts > 0) {
+        tags.append(
+          el(
+            "span",
+            { className: "tag is-approved" },
+            person.gifts === 1 ? "1 gift" : `${person.gifts} gifts`,
+          ),
+        );
+      }
+      return el(
+        "li",
+        { className: "row" },
+        el(
+          "div",
+          { className: "row-main" },
+          el("strong", {}, person.name ?? person.email),
+          person.name ? el("span", {}, person.email) : "",
+          el("span", {}, `Joined ${dateText(person.createdAt)}`),
+          tags,
+        ),
+        deleteButton(
+          "Delete account",
+          person.gifts > 0
+            ? `Delete ${person.email}? Their gifts stay in the records with no name. This cannot be undone.`
+            : `Delete ${person.email}? This cannot be undone.`,
+          async () => {
+            const result = await api(`/users/${person.id}`, {
+              method: "DELETE",
+            });
+            if (!result.ok) return false;
+            notify(`${person.email} is deleted. That email can sign up again.`);
+            await loadPeople();
+            return true;
+          },
+        ),
+      );
+    }),
+  );
 }
 
 // ---- Website settings
@@ -694,6 +819,8 @@ const ACTIONS = {
   map_hidden: "hid from the map",
   map_pin_moved: "moved the map pin for",
   map_pin_found: "looked up the address of",
+  signup_deleted: "deleted the sign-up from",
+  user_deleted: "deleted the app account of",
 };
 
 async function loadActivity() {

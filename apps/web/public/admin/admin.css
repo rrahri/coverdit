@@ -333,3 +333,20 @@
 #app-form .switch {
   margin-top: 14px;
 }
+
+.btn-danger {
+  background: var(--white);
+  color: var(--error);
+  border: 1.5px solid var(--error);
+}
+
+.btn-danger.is-sure {
+  background: var(--error);
+  color: var(--white);
+}
+
+.confirm-text {
+  flex: 1 1 100%;
+  font-weight: 700;
+  color: var(--error);
+}

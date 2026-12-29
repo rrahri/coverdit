@@ -3,6 +3,7 @@ import {
   AdminMapUpdateSchema,
   AdminSetupSchema,
   type AdminSignup,
+  type AdminUser,
   AppSettingsSchema,
   type AuditEntry,
   SiteSettingsSchema,
@@ -10,7 +11,16 @@ import {
 import { desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb } from "../db/client";
-import { admins, auditLog, settings, signups } from "../db/schema";
+import {
+  admins,
+  auditLog,
+  gifts,
+  settings,
+  signups,
+  userIdentities,
+  userPasswords,
+  users,
+} from "../db/schema";
 import {
   type AdminEnv,
   allowedAdminEmails,
@@ -294,6 +304,87 @@ admin.post("/signups/:id/geocode", requireAdmin, async (c) => {
   await db.update(signups).set(pin).where(eq(signups.id, id));
   await recordAudit(c, c.var.admin.email, "map_pin_found", id, row.name ?? "");
   return c.json({ ok: true, ...pin });
+});
+
+// Removes a website sign-up for good, logo and map pin included.
+admin.delete("/signups/:id", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const [row] = await getDb(c.env.DATABASE_URL)
+    .delete(signups)
+    .where(eq(signups.id, id))
+    .returning({
+      email: signups.email,
+      organizationName: signups.organizationName,
+    });
+  if (!row) return c.json({ error: "not_found" }, 404);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "signup_deleted",
+    id,
+    row.organizationName ?? row.email,
+  );
+  return c.json({ ok: true });
+});
+
+// People with an account in the mobile app.
+admin.get("/users", requireAdmin, async (c) => {
+  const db = getDb(c.env.DATABASE_URL);
+  const [rows, identities, passwords, giftCounts] = await Promise.all([
+    db
+      .select({
+        id: users.id,
+        email: users.email,
+        name: users.name,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .orderBy(desc(users.createdAt))
+      .limit(500),
+    db
+      .select({
+        userId: userIdentities.userId,
+        provider: userIdentities.provider,
+      })
+      .from(userIdentities),
+    db.select({ userId: userPasswords.userId }).from(userPasswords),
+    db
+      .select({ userId: gifts.userId, count: sql<number>`count(*)::int` })
+      .from(gifts)
+      .groupBy(gifts.userId),
+  ]);
+
+  const ways = new Map<string, Set<string>>();
+  const add = (userId: string, way: string) =>
+    ways.set(userId, (ways.get(userId) ?? new Set()).add(way));
+  for (const row of identities) add(row.userId, row.provider);
+  for (const row of passwords) add(row.userId, "password");
+  const counts = new Map(giftCounts.map((row) => [row.userId, row.count]));
+
+  const body: { users: AdminUser[] } = {
+    users: rows.map((row) => ({
+      ...row,
+      signInWith: [...(ways.get(row.id) ?? [])].sort(),
+      gifts: counts.get(row.id) ?? 0,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
+  return c.json(body);
+});
+
+// Removes the person, every way they sign in and every phone they are signed in on.
+// Their gifts stay for the books, with no link to them. Cannot be undone.
+admin.delete("/users/:id", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const [row] = await getDb(c.env.DATABASE_URL)
+    .delete(users)
+    .where(eq(users.id, id))
+    .returning({ email: users.email });
+  if (!row) return c.json({ error: "not_found" }, 404);
+  await recordAudit(c, c.var.admin.email, "user_deleted", id, row.email);
+  return c.json({ ok: true });
 });
 
 admin.get("/settings", requireAdmin, async (c) =>
