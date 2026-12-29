@@ -63,11 +63,12 @@ export default function Places() {
   const [near, setNear] = useState<Point | null>(null);
   const [notice, setNotice] = useState<"denied" | "failed" | null>(null);
 
+  const [refreshing, setRefreshing] = useState(false);
   const loaded = useRef(false);
   const load = useCallback(() => {
     // Once there is a list, a refresh keeps it on screen and swaps it quietly.
     if (!loaded.current) setState("loading");
-    api
+    return api
       .merchants()
       .then(({ merchants }) => {
         loaded.current = true;
@@ -81,7 +82,16 @@ export default function Places() {
   }, []);
   // Every time the tab is opened, so a place an admin just approved, hid or
   // deleted is right without restarting the app.
-  useFocusEffect(load);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+  // Pulling the list down asks again, and the spinner stays until the answer is in.
+  const refresh = () => {
+    setRefreshing(true);
+    void load().finally(() => setRefreshing(false));
+  };
 
   // Asked for only when the person taps the button, and never sent anywhere.
   const findMe = async () => {
@@ -153,7 +163,7 @@ export default function Places() {
       {state === "failed" ? (
         <View style={styles.message}>
           <Txt>We couldn't load the places. Check your connection.</Txt>
-          <PressScale onPress={load} style={styles.near}>
+          <PressScale onPress={() => void load()} style={styles.near}>
             <Txt kind="strong">Try again</Txt>
           </PressScale>
         </View>
@@ -182,6 +192,8 @@ export default function Places() {
           data={state === "loading" ? [] : sorted}
           keyExtractor={(place) => place.id}
           contentContainerStyle={styles.list}
+          refreshing={refreshing}
+          onRefresh={refresh}
           renderItem={({ item, index }) => (
             <RiseIn order={index}>
               <PlaceCard place={item} from={near} />
