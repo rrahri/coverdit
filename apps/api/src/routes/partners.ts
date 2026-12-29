@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import { getDb } from "../db/client";
 import { signups } from "../db/schema";
 import type { Env } from "../env";
+import { listCacheControl } from "./siteSettings";
 
 // Only organizations that someone has approved, and that sent a logo, are public.
 const isPublicPartner = and(
@@ -28,7 +29,7 @@ export async function listPartners(c: Context<{ Bindings: Env }>) {
       logoUrl: `/partners/${row.id}/logo`,
     })),
   };
-  c.header("Cache-Control", "public, max-age=300");
+  c.header("Cache-Control", await listCacheControl(c.env.DATABASE_URL));
   return c.json(body);
 }
 

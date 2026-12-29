@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import { getDb } from "../db/client";
 import { signups } from "../db/schema";
 import type { Env } from "../env";
+import { listCacheControl } from "./siteSettings";
 
 // Approved partners that have a pin and have not been hidden, for the public map.
 // A pin says the business is a Coverdit partner. It says nothing about what is on
@@ -56,6 +57,6 @@ export async function listMerchants(c: Context<{ Bindings: Env }>) {
       logoUrl: row.logoType ? `/partners/${row.id}/logo` : null,
     })),
   };
-  c.header("Cache-Control", "public, max-age=300");
+  c.header("Cache-Control", await listCacheControl(c.env.DATABASE_URL));
   return c.json(body);
 }

@@ -128,8 +128,8 @@ update signups set approved_at = now()
 where kind = 'organization' and email = 'owner@example.org';
 ```
 
-To take one down again, set `approved_at` to `null`. The home page caches the list for
-five minutes and each logo for an hour. Once approved, a repeat sign-up cannot replace
+To take one down again, set `approved_at` to `null`. Each logo picture is cached for an
+hour; how long the lists are reused is the setting described under the partner map. Once approved, a repeat sign-up cannot replace
 the logo.
 
 Sign-ups from the Atlanta section carry `source = 'atlanta'`.
@@ -164,6 +164,12 @@ In the admin portal, under Sign-ups, each business has:
 - **Hide from map / Show on map**: keeps the approval but takes the pin off.
 - **Move pin / Place pin by hand**: drag the pin on a small map and save.
 - **Look up address again**: shown when the first lookup found nothing.
+
+An approval, hide or delete shows on the website and in the app the next time the map,
+list or logo strip is loaded. The app reloads its list each time the Places tab is
+opened. To have phones and browsers reuse a list for a while instead, which saves a
+database query per visit, choose a time in the admin portal under Website, "How soon
+changes show" (up to one hour).
 
 None of this needs an account or a key. The services it relies on:
 

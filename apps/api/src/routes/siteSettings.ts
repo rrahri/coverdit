@@ -24,6 +24,15 @@ export async function readSiteSettings(
   return parsed.success ? parsed.data : DEFAULT_SITE_SETTINGS;
 }
 
+// The caching rule for the public lists of places and partners, from the admin's
+// setting. With 0 nothing is kept, so a change an admin makes shows on the next load.
+export async function listCacheControl(databaseUrl: string): Promise<string> {
+  const { listCacheSeconds } = await readSiteSettings(databaseUrl);
+  return listCacheSeconds > 0
+    ? `public, max-age=${listCacheSeconds}`
+    : "no-store";
+}
+
 // What the public website may see. A trust signal that is switched off is sent
 // empty, so a draft an admin is still writing never leaves the admin portal.
 export async function getSiteSettings(c: Context<{ Bindings: Env }>) {
@@ -32,6 +41,7 @@ export async function getSiteSettings(c: Context<{ Bindings: Env }>) {
     contactEmail: saved.contactEmail,
     about: saved.about,
     team: saved.team,
+    listCacheSeconds: saved.listCacheSeconds,
     trust: saved.trust.map((signal) =>
       signal.enabled ? signal : { enabled: false, title: "", text: "" },
     ),

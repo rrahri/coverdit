@@ -9,7 +9,8 @@ import {
 } from "@coverdit/ui";
 import Constants from "expo-constants";
 import * as Location from "expo-location";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { FlatList, Linking, Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Art } from "../../components/Art";
@@ -62,17 +63,25 @@ export default function Places() {
   const [near, setNear] = useState<Point | null>(null);
   const [notice, setNotice] = useState<"denied" | "failed" | null>(null);
 
+  const loaded = useRef(false);
   const load = useCallback(() => {
-    setState("loading");
+    // Once there is a list, a refresh keeps it on screen and swaps it quietly.
+    if (!loaded.current) setState("loading");
     api
       .merchants()
       .then(({ merchants }) => {
+        loaded.current = true;
         setPlaces(merchants);
+        setSelected((was) => merchants.find((m) => m.id === was?.id) ?? null);
         setState("ok");
       })
-      .catch(() => setState("failed"));
+      .catch(() => {
+        if (!loaded.current) setState("failed");
+      });
   }, []);
-  useEffect(() => load(), [load]);
+  // Every time the tab is opened, so a place an admin just approved, hid or
+  // deleted is right without restarting the app.
+  useFocusEffect(load);
 
   // Asked for only when the person taps the button, and never sent anywhere.
   const findMe = async () => {

@@ -657,11 +657,24 @@ function renderPeople() {
 
 // ---- Website settings
 
+// Shows the saved time even if it is not one of the choices offered.
+function setListCache(seconds) {
+  const select = $("list-cache");
+  const value = String(seconds);
+  if (![...select.options].some((option) => option.value === value)) {
+    select.append(
+      el("option", { value, textContent: `Within ${value} seconds` }),
+    );
+  }
+  select.value = value;
+}
+
 async function loadSite() {
   const result = await api("/settings");
   if (!result.ok) return;
-  const { trust, contactEmail, about, team } = result.data;
+  const { trust, contactEmail, about, team, listCacheSeconds } = result.data;
   $("contact-email").value = contactEmail;
+  setListCache(listCacheSeconds);
   $("about-text").value = about;
   $("team-fields").replaceChildren(...team.map(teamItem));
   syncTeamAdd();
@@ -770,6 +783,7 @@ $("site-form").addEventListener("submit", async (event) => {
   const body = {
     contactEmail: $("contact-email").value.trim(),
     about: $("about-text").value,
+    listCacheSeconds: Number($("list-cache").value),
     // A card left with no name is dropped, so an accidental "Add a person" is harmless.
     team: [...$("team-fields").children]
       .map((item) => ({
