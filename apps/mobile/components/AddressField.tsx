@@ -1,12 +1,64 @@
 import type { AddressSuggestion } from "@coverdit/shared";
 import { PressScale, colors, radius } from "@coverdit/ui";
+import * as Location from "expo-location";
 import { useEffect, useRef, useState } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { Platform, StyleSheet, TextInput, View } from "react-native";
 import { api } from "../lib/api";
 import { Txt } from "./Txt";
 
-const WAIT_MS = 300;
-const MIN_LETTERS = 4;
+// Apple limits how often a phone may ask, so wait for a real pause in typing.
+const WAIT_MS = 450;
+const MIN_LETTERS = 3;
+
+const keyOf = (s: AddressSuggestion) =>
+  `${s.address}|${s.city}|${s.state}`.toLowerCase();
+
+// On an iPhone, Apple's own address lookup, the one Apple Maps uses. It runs on the
+// phone, needs no key and no location permission, and knows far more building
+// numbers than the free map data behind our own API. Android asks for location
+// permission before it will do this, so there the API's answers are used alone.
+async function fromApple(query: string): Promise<AddressSuggestion[]> {
+  if (Platform.OS !== "ios") return [];
+  const typedNumber = /^\s*(\d+[A-Za-z]?)\s/.exec(query)?.[1];
+  const points = await Location.geocodeAsync(query);
+  const out: AddressSuggestion[] = [];
+  for (const point of points.slice(0, 3)) {
+    const [place] = await Location.reverseGeocodeAsync(point);
+    if (!place || place.isoCountryCode !== "US") continue;
+    const state = place.region?.trim().toUpperCase() ?? "";
+    // Turning a point back into an address can land next door, so the number the
+    // person typed wins over the one Apple gives back.
+    const number = typedNumber ?? place.streetNumber;
+    if (!place.street || !place.city || !/^[A-Z]{2}$/.test(state)) continue;
+    out.push({
+      address: (number ? `${number} ${place.street}` : place.street).slice(
+        0,
+        120,
+      ),
+      city: place.city.slice(0, 80),
+      state,
+      postalCode: /^\d{5}/.exec(place.postalCode ?? "")?.[0] ?? "",
+    });
+  }
+  return out;
+}
+
+// Apple's answers first, then our API's, without repeats. Either may fail on its
+// own; the other still shows.
+async function lookUp(query: string): Promise<AddressSuggestion[]> {
+  const [apple, ours] = await Promise.allSettled([
+    fromApple(query),
+    api.suggestAddress(query).then((body) => body.suggestions),
+  ]);
+  const out = new Map<string, AddressSuggestion>();
+  for (const result of [apple, ours]) {
+    if (result.status !== "fulfilled") continue;
+    for (const suggestion of result.value) {
+      if (!out.has(keyOf(suggestion))) out.set(keyOf(suggestion), suggestion);
+    }
+  }
+  return [...out.values()].slice(0, 5);
+}
 
 // A street address field that offers matches while the person types. Picking one
 // hands the whole address to `onPick`. Typing it all by hand works too: when the
@@ -34,14 +86,9 @@ export function AddressField({
     }
     let current = true;
     const timer = setTimeout(() => {
-      api
-        .suggestAddress(query)
-        .then((body) => {
-          if (current) setFound(body.suggestions);
-        })
-        .catch(() => {
-          if (current) setFound([]);
-        });
+      void lookUp(query).then((suggestions) => {
+        if (current) setFound(suggestions);
+      });
     }, WAIT_MS);
     return () => {
       current = false;
@@ -72,7 +119,7 @@ export function AddressField({
         <View style={styles.list} accessibilityRole="list">
           {found.map((suggestion) => (
             <PressScale
-              key={`${suggestion.address}|${suggestion.city}|${suggestion.state}`}
+              key={keyOf(suggestion)}
               accessibilityRole="button"
               accessibilityLabel={`Use ${suggestion.address}, ${suggestion.city}, ${suggestion.state}`}
               onPress={() => {
