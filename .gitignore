@@ -15,3 +15,6 @@ apps/api/.dev.vars
 
 # Personal Claude Code overrides
 .claude/settings.local.json
+
+# App Store screenshots made by tools/store-screenshots/make.mjs
+tools/store-screenshots/out/

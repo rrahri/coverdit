@@ -23,6 +23,7 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
 - `.github/workflows/`: CI, mobile OTA updates and builds, API deploys. `docs/deploy.md` explains what runs when and which secrets they need.
 - `.claude/skills/native-capability-audit/`: skill that compares the app's features with the native capabilities in its binary. Run it before a store build and when a feature spec changes.
 - `docs/mobile.md`: setting up the mobile app, its videos, payments and updates.
+- `docs/store-assets.md` and `tools/store-screenshots/`: the App Store screenshots, made by `node tools/store-screenshots/make.mjs`. `EXPO_PUBLIC_DEMO=1` starts the app with the made-up sample content in `apps/mobile/lib/demo.ts`, for captures only; when an API call is added to `lib/api.ts`, add its stand-in there too.
 - `docs/ux/`: draft UX specs for transitions and loading states. The ones already built are in `packages/ui`.
 
 ## Commands

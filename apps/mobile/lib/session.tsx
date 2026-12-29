@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { ApiError, api, setSessionToken } from "./api";
+import { DEMO, demoAccount } from "./demo";
 
 const TOKEN = "session-token";
 const ACCOUNT = "session-account";
@@ -44,6 +45,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    // Screenshots start signed in as the sample person, past the welcome screen.
+    if (DEMO) {
+      setAccount(demoAccount);
+      setWelcomed(true);
+      setReady(true);
+      return;
+    }
     (async () => {
       const [token, saved, seen] = await Promise.all([
         SecureStore.getItemAsync(TOKEN),

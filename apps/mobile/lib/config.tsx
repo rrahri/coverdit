@@ -13,6 +13,7 @@ import {
 } from "react";
 import { AppState } from "react-native";
 import { api } from "./api";
+import { DEMO } from "./demo";
 
 const KEY = "app-config";
 const DEFAULTS: AppConfig = {
@@ -35,7 +36,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let fresh = false;
-    AsyncStorage.getItem(KEY)
+    // Screenshots never show what an earlier run saved.
+    (DEMO ? Promise.resolve(null) : AsyncStorage.getItem(KEY))
       .then((text) => {
         const saved = AppConfigSchema.safeParse(text ? JSON.parse(text) : null);
         if (saved.success && !fresh) setConfig(saved.data);
@@ -49,6 +51,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         .then((next) => {
           fresh = true;
           setConfig(next);
+          if (DEMO) return;
           return AsyncStorage.setItem(KEY, JSON.stringify(next));
         })
         // Offline is fine: the saved copy or the defaults still work.
