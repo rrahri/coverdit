@@ -15,7 +15,7 @@ import { getPartnerLogo, listPartners } from "./routes/partners";
 import { createSignup } from "./routes/signups";
 import { getSiteSettings } from "./routes/siteSettings";
 import { stripeWebhook } from "./routes/stripe";
-import { getWall, ticketRoutes, wallRoutes } from "./routes/wall";
+import { getWall, getWallMedia, ticketRoutes, wallRoutes } from "./routes/wall";
 import { appleAppSiteAssociation, assetLinks } from "./routes/wellKnown";
 
 export const app = new Hono<{ Bindings: Env }>();
@@ -54,6 +54,7 @@ app.get("/site-settings", getSiteSettings);
 app.get("/app-config", getAppConfig);
 app.route("/auth", auth);
 app.route("/gifts", giftRoutes);
+app.get("/wall/media/:key", getWallMedia);
 app.route("/wall", wallRoutes);
 app.route("/tickets", ticketRoutes);
 app.route("/business", businessRoutes);

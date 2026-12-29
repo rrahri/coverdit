@@ -92,6 +92,15 @@ price or "Free", and how many are covered and waiting.
   pause and remove items, set how many it has put up itself, and enter a code. It cannot
   remove an item, or take away units, that a giver paid for and that are still waiting;
   it pauses the item and it leaves the wall when the last one is claimed.
+- **A photo or video of each item.** Under "Your wall" a business can take a photo, or
+  choose a photo or a short video from the phone, for each item. It shows large on the
+  wall, so someone who does not read well can see what is offered. Videos are silent
+  until the person turns the sound on, and do not start by themselves unless an admin
+  switches that on. Recording a video inside the app is not offered, because the app
+  does not ask for the microphone. Files live in the private R2 bucket `coverdit-media`
+  (binding `MEDIA` in `wrangler.jsonc`) and the API serves them at `/wall/media/…` only
+  while the item is on the wall of an approved, unhidden business. Limits, in
+  `WallSettingsSchema`: photo 10 MB, video 50 MB and 30 seconds.
 - **Who may manage a wall.** An admin names the app accounts, in the admin portal under
   Sign-ups, "Who manages the wall". Nothing is linked by matching emails, because an
   email on a password account is unchecked.
@@ -101,7 +110,8 @@ price or "Free", and how many are covered and waiting.
   `WallSettingsSchema` with defaults and no box in the portal yet.
 
 Not built: paying the business what givers covered (Stripe bank onboarding), walls on
-the website, scanning a code with the camera, and notifying anyone when a hold is
+the website, scanning a code with the camera, a way for an admin to look through or remove item
+photos (hide the business, or remove its manager, until there is one), and notifying anyone when a hold is
 about to run out. Refunding a gift takes its unclaimed items off the wall; one already
 claimed or handed over stays as it is.
 

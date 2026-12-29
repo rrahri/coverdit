@@ -27,6 +27,43 @@ const API_URL =
   process.env.EXPO_PUBLIC_API_URL ??
   (__DEV__ ? "http://localhost:8787" : "https://api.coverdit.org");
 const TIMEOUT_MS = 15_000;
+// A video on a slow connection needs far longer than a normal request.
+const UPLOAD_TIMEOUT_MS = 180_000;
+
+// The full address of a photo or video the API names by path.
+export const mediaUrl = (path: string) => `${API_URL}${path}`;
+
+// Sends a file from the phone as an item's photo or video.
+async function uploadItemMedia(itemId: string, uri: string, type: string) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+  let response: Response;
+  let data: unknown;
+  try {
+    const file = await (await fetch(uri)).blob();
+    response = await fetch(`${API_URL}/business/items/${itemId}/media`, {
+      method: "PUT",
+      headers: {
+        "content-type": type,
+        ...(sessionToken ? { authorization: `Bearer ${sessionToken}` } : {}),
+      },
+      body: file,
+      signal: controller.signal,
+    });
+    data = await response.json().catch(() => null);
+  } catch {
+    throw new ApiError(0, "unreachable");
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!response.ok) {
+    const code = (data as { error?: unknown } | null)?.error;
+    throw new ApiError(
+      response.status,
+      typeof code === "string" ? code : "failed",
+    );
+  }
+}
 
 export class ApiError extends Error {
   constructor(
@@ -114,6 +151,11 @@ export const api = {
     request<void>(null, `/business/items/${itemId}`, { method: "PUT", body }),
   removeItem: (itemId: string) =>
     request<void>(null, `/business/items/${itemId}`, { method: "DELETE" }),
+  uploadItemMedia,
+  removeItemMedia: (itemId: string) =>
+    request<void>(null, `/business/items/${itemId}/media`, {
+      method: "DELETE",
+    }),
   setStock: (itemId: string, count: number) =>
     request<void>(null, `/business/items/${itemId}/stock`, {
       method: "PUT",

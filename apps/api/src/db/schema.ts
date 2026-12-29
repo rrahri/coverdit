@@ -210,6 +210,10 @@ export const wallItems = pgTable(
     name: text("name").notNull(),
     description: text("description"),
     priceCents: integer("price_cents").notNull(),
+    // A photo or short video of the item: its key in the MEDIA bucket and its MIME
+    // type. Each upload gets a new key, so an address never shows a different file.
+    mediaKey: text("media_key"),
+    mediaType: text("media_type"),
     // False while the business has paused it: givers cannot cover more.
     active: boolean("active").notNull().default(true),
     archivedAt: timestamp("archived_at", { withTimezone: true }),

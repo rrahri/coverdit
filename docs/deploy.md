@@ -28,6 +28,10 @@ Until these secrets exist, the mobile and API workflows skip their work and repo
 | `CLOUDFLARE_ACCOUNT_ID` | `api.yml` | Cloudflare dashboard, Workers overview |
 | `DATABASE_URL` | `api.yml` | Neon project, connection string for the production branch |
 
+The Worker also needs the R2 bucket `coverdit-media` to exist on the Cloudflare account
+(R2, Create bucket; keep it private). It holds the photos and videos businesses add to
+wall items, and a deploy fails without it.
+
 The Worker's own runtime secrets (`DATABASE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SENTRY_DSN`) are separate. Set them once with `wrangler secret put`, as described in the README.
 
 `docs/mobile.md` lists everything the mobile app needs, in order. Updates and builds are skipped or stopped until these are done:

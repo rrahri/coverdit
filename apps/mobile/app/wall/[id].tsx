@@ -5,6 +5,7 @@ import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { Art } from "../../components/Art";
 import { BackLink } from "../../components/BackLink";
+import { ItemMedia } from "../../components/ItemMedia";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
 import { ApiError, api } from "../../lib/api";
@@ -126,6 +127,7 @@ export default function Wall() {
               <View style={{ gap: 12 }}>
                 {wall.items.map((item, i) => (
                   <RiseIn key={item.id} order={i} style={shared.card}>
+                    <ItemMedia media={item.media} name={item.name} />
                     <View style={shared.row}>
                       <View style={shared.grow}>
                         <Txt kind="strong">{item.name}</Txt>

@@ -26,12 +26,37 @@ vi.mock("stripe", () => ({
 
 const { app } = await import("./index");
 
+// Stands in for the R2 bucket: enough of put, get (whole or a byte range) and delete.
+const files = new Map<string, Uint8Array>();
+const MEDIA = {
+  put: async (key: string, bytes: Uint8Array) => {
+    files.set(key, bytes);
+  },
+  delete: async (key: string) => {
+    files.delete(key);
+  },
+  get: async (key: string, options?: { range?: Headers }) => {
+    const all = files.get(key);
+    if (!all) return null;
+    const match = /bytes=(\d+)-(\d*)/.exec(options?.range?.get("range") ?? "");
+    const offset = match ? Number(match[1]) : 0;
+    const end = match?.[2] ? Number(match[2]) : all.length - 1;
+    const part = all.slice(offset, end + 1);
+    return {
+      body: part,
+      size: all.length,
+      range: { offset, length: part.length },
+    };
+  },
+};
+
 const ADMIN = "ada@example.org";
 const env = {
   DATABASE_URL: "unused",
   STRIPE_SECRET_KEY: "sk_test_x",
   STRIPE_PUBLISHABLE_KEY: "pk_test_x",
   STRIPE_WEBHOOK_SECRET: "unused",
+  MEDIA,
   ADMIN_EMAILS: ADMIN,
   ADMIN_SETUP_CODE: "correct-horse-battery-staple",
   ASSETS: { fetch: async () => new Response("no file", { status: 404 }) },
@@ -124,6 +149,7 @@ type Wall = {
     priceCents: number;
     active: boolean;
     available: number;
+    media: { kind: string; url: string } | null;
   }[];
 };
 const wallOf = (id: string) => json<Wall>(call(`/merchants/${id}/wall`));
@@ -193,6 +219,7 @@ beforeEach(async () => {
   await db.delete(schema.users);
   await db.delete(schema.settings);
   await db.delete(schema.stripeEvents);
+  files.clear();
   createIntent.mockReset();
   createIntent.mockResolvedValue({ id: "pi_1", client_secret: "pi_1_secret" });
 });
@@ -292,6 +319,144 @@ describe("managing a wall", () => {
       .where(eq(schema.signups.id, wallId));
     expect((await call(`/merchants/${wallId}/wall`)).status).toBe(404);
     expect((await call("/merchants/nonsense/wall")).status).toBe(404);
+  });
+});
+
+describe("a photo or video of an item", () => {
+  const JPEG = new Uint8Array([
+    0xff,
+    0xd8,
+    0xff,
+    0xe0,
+    ...new Array(60).fill(7),
+  ]);
+  const MP4 = new Uint8Array([
+    0,
+    0,
+    0,
+    24,
+    0x66,
+    0x74,
+    0x79,
+    0x70,
+    ...new Array(92).fill(9),
+  ]);
+  const upload = (
+    itemId: string,
+    token: string | undefined,
+    bytes: Uint8Array,
+    type: string,
+  ) =>
+    app.request(
+      `/business/items/${itemId}/media`,
+      {
+        method: "PUT",
+        headers: {
+          "content-type": type,
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: new Blob([bytes as BlobPart]),
+      },
+      env,
+    );
+  const mediaOf = async (wallId: string) =>
+    (await wallOf(wallId)).items[0]?.media;
+
+  it("is added by the business, shown on the wall, replaced and removed", async () => {
+    const { wallId, owner, addItem } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 0 });
+    expect(await mediaOf(wallId)).toBeNull();
+
+    const stranger = await person("stranger@example.org");
+    expect((await upload(soup, undefined, JPEG, "image/jpeg")).status).toBe(
+      401,
+    );
+    expect(
+      (await upload(soup, stranger.token, JPEG, "image/jpeg")).status,
+    ).toBe(404);
+    // Not a kind we take, and a file that is not what it says it is.
+    expect(
+      (await upload(soup, owner.token, JPEG, "image/svg+xml")).status,
+    ).toBe(415);
+    expect((await upload(soup, owner.token, MP4, "image/jpeg")).status).toBe(
+      415,
+    );
+    expect(files.size).toBe(0);
+
+    expect((await upload(soup, owner.token, JPEG, "image/jpeg")).status).toBe(
+      200,
+    );
+    const photo = await mediaOf(wallId);
+    expect(photo).toMatchObject({ kind: "photo" });
+    const served = await call(photo?.url ?? "");
+    expect(served.status).toBe(200);
+    expect(served.headers.get("content-type")).toBe("image/jpeg");
+    expect(served.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(JPEG);
+    expect(
+      (await json<Managed>(call("/business", { token: owner.token }))).walls[0]
+        ?.items[0],
+    ).toMatchObject({ media: photo });
+
+    // A video takes its place; the old file is gone and its address stops working.
+    expect(
+      (await upload(soup, owner.token, MP4, "video/mp4; codecs=avc1")).status,
+    ).toBe(200);
+    const video = await mediaOf(wallId);
+    expect(video).toMatchObject({ kind: "video" });
+    expect(files.size).toBe(1);
+    expect((await call(photo?.url ?? "")).status).toBe(404);
+    // iPhones ask for a video in pieces.
+    const piece = await call(video?.url ?? "", {
+      headers: { range: "bytes=10-19" },
+    });
+    expect(piece.status).toBe(206);
+    expect(piece.headers.get("content-range")).toBe("bytes 10-19/100");
+    expect((await piece.arrayBuffer()).byteLength).toBe(10);
+
+    // Hiding the business hides its pictures too.
+    await db
+      .update(schema.signups)
+      .set({ hiddenAt: new Date() })
+      .where(eq(schema.signups.id, wallId));
+    expect((await call(video?.url ?? "")).status).toBe(404);
+    await db
+      .update(schema.signups)
+      .set({ hiddenAt: null })
+      .where(eq(schema.signups.id, wallId));
+
+    const removed = await call(`/business/items/${soup}/media`, {
+      method: "DELETE",
+      token: owner.token,
+    });
+    expect(removed.status).toBe(204);
+    expect(await mediaOf(wallId)).toBeNull();
+    expect(files.size).toBe(0);
+  });
+
+  it("keeps to the admin's size limits and switch, and cleans up with the item", async () => {
+    await saveSettings({ maxPhotoMb: 1 });
+    const { owner, addItem } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 0 });
+    const big = new Uint8Array(1024 * 1024 + 1);
+    big.set([0xff, 0xd8, 0xff]);
+    const refused = await upload(soup, owner.token, big, "image/jpeg");
+    expect(refused.status).toBe(413);
+    expect(await refused.json()).toMatchObject({ kind: "photo" });
+
+    await upload(soup, owner.token, JPEG, "image/jpeg");
+    expect(files.size).toBe(1);
+    await call(`/business/items/${soup}`, {
+      method: "DELETE",
+      token: owner.token,
+    });
+    expect(files.size).toBe(0);
+
+    await saveSettings({ mediaEnabled: false });
+    const bread = await addItem({ name: "Bread", priceCents: 0 });
+    expect((await upload(bread, owner.token, JPEG, "image/jpeg")).status).toBe(
+      503,
+    );
   });
 });
 

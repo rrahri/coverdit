@@ -20,6 +20,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { Art } from "../../components/Art";
+import { ItemMedia } from "../../components/ItemMedia";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
 import { ApiError, api } from "../../lib/api";
@@ -520,6 +521,7 @@ function ItemPicker({
                 on && { borderColor: colors.navy, borderWidth: 2.5 },
               ]}
             >
+              <ItemMedia media={option.media} name={option.name} small />
               <View style={shared.grow}>
                 <Txt kind="strong">{option.name}</Txt>
                 <Txt kind="soft">
