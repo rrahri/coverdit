@@ -6,7 +6,7 @@ import type { ArtName } from "../lib/art";
 import { Art } from "./Art";
 import { Txt } from "./Txt";
 
-const PICTURES: Record<string, ArtName> = {
+const MAIN: Record<string, ArtName> = {
   index: "house",
   map: "map",
   give: "gives",
@@ -19,7 +19,13 @@ export function TabBar({
   descriptors,
   emitter,
   navigateToTab,
-}: BottomTabBarProps) {
+  pictures = MAIN,
+  label = "Main",
+}: BottomTabBarProps & {
+  // A picture for each route name.
+  pictures?: Record<string, ArtName>;
+  label?: string;
+}) {
   const insets = useSafeAreaInsets();
   const options = state.routes.map((route) => ({
     value: route.name,
@@ -29,7 +35,7 @@ export function TabBar({
     <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
       <TapPillGlide
         role="tab"
-        label="Main"
+        label={label}
         height={58}
         options={options}
         value={state.routes[state.index]?.name ?? null}
@@ -46,7 +52,7 @@ export function TabBar({
         pillStyle={styles.pill}
         renderOption={(option, selected) => (
           <View style={styles.tab}>
-            <Art name={PICTURES[option.value] ?? "house"} size={30} />
+            <Art name={pictures[option.value] ?? "house"} size={30} />
             <Txt
               // Fixed height bar: let the text grow a little, not without limit.
               maxFontSizeMultiplier={1.3}

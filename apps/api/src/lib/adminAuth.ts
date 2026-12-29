@@ -5,6 +5,7 @@ import { getDb } from "../db/client";
 import { adminSessions, admins, auditLog } from "../db/schema";
 import type { Env } from "../env";
 import { randomToken, sha256Hex } from "./passwords";
+import { bearerToken } from "./userAuth";
 
 export type AdminEnv = {
   Bindings: Env;
@@ -23,7 +24,24 @@ export function allowedAdminEmails(env: Env): string[] {
     .filter(Boolean);
 }
 
-export async function startSession(c: Context<AdminEnv>, adminId: string) {
+// The mobile app says so in a header. Browsers always add Sec-Fetch-Site and pages
+// cannot remove it, so a script in the portal cannot pretend to be the app to get hold
+// of a token.
+const isMobileApp = (c: Context<AdminEnv>) =>
+  c.req.header("x-coverdit-client") === "app" &&
+  !c.req.header("sec-fetch-site") &&
+  !c.req.header("origin");
+
+// The app sends its token in a header; a browser has the cookie.
+const sessionToken = (c: Context<AdminEnv>) =>
+  bearerToken(c) ?? getCookie(c, COOKIE);
+
+// Starts a session. Browsers get it as a cookie scripts cannot read. The mobile app
+// gets the token itself, returned here for the route to send.
+export async function startSession(
+  c: Context<AdminEnv>,
+  adminId: string,
+): Promise<{ token?: string }> {
   const token = randomToken();
   await getDb(c.env.DATABASE_URL)
     .insert(adminSessions)
@@ -32,6 +50,7 @@ export async function startSession(c: Context<AdminEnv>, adminId: string) {
       tokenHash: await sha256Hex(token),
       expiresAt: new Date(Date.now() + SESSION_HOURS * 3_600_000),
     });
+  if (isMobileApp(c)) return { token };
   setCookie(c, COOKIE, token, {
     httpOnly: true,
     secure: true,
@@ -39,10 +58,11 @@ export async function startSession(c: Context<AdminEnv>, adminId: string) {
     path: "/",
     maxAge: SESSION_HOURS * 3600,
   });
+  return {};
 }
 
 export async function endSession(c: Context<AdminEnv>) {
-  const token = getCookie(c, COOKIE);
+  const token = sessionToken(c);
   if (token) {
     await getDb(c.env.DATABASE_URL)
       .delete(adminSessions)
@@ -54,7 +74,7 @@ export async function endSession(c: Context<AdminEnv>) {
 // Lets a request through only with a live session whose admin is still on the
 // ADMIN_EMAILS list, so taking an email off the list locks that person out at once.
 export const requireAdmin: MiddlewareHandler<AdminEnv> = async (c, next) => {
-  const token = getCookie(c, COOKIE);
+  const token = sessionToken(c);
   if (!token) return c.json({ error: "signed_out" }, 401);
 
   const [row] = await getDb(c.env.DATABASE_URL)

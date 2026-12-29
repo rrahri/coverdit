@@ -156,6 +156,12 @@ export const AdminSetupSchema = z.object({
 export type AdminSetup = z.infer<typeof AdminSetupSchema>;
 
 export const AdminMeSchema = z.object({ email: z.string() });
+// What the mobile app gets when an admin signs in. Browsers get a cookie instead and
+// never see the token.
+export const AdminAppSessionSchema = AdminMeSchema.extend({
+  token: z.string(),
+});
+export type AdminAppSession = z.infer<typeof AdminAppSessionSchema>;
 export type AdminMe = z.infer<typeof AdminMeSchema>;
 
 // A sign-up as the admin portal lists it. The logo itself is fetched separately.
@@ -183,6 +189,9 @@ export const AdminSignupSchema = z.object({
   createdAt: z.string(),
 });
 export type AdminSignup = z.infer<typeof AdminSignupSchema>;
+export const AdminSignupsResponseSchema = z.object({
+  signups: z.array(AdminSignupSchema),
+});
 
 export const AuditEntrySchema = z.object({
   id: z.string().uuid(),
@@ -193,6 +202,9 @@ export const AuditEntrySchema = z.object({
   createdAt: z.string(),
 });
 export type AuditEntry = z.infer<typeof AuditEntrySchema>;
+export const AuditResponseSchema = z.object({
+  entries: z.array(AuditEntrySchema),
+});
 
 // What an admin can change on the website. A trust signal can only be switched on
 // once it has both a heading and a sentence, so a half-written one is never public.

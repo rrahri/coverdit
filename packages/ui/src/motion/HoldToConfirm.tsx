@@ -85,5 +85,5 @@ const styles = StyleSheet.create({
     backgroundColor: "#f3d3cb",
     transformOrigin: "left",
   },
-  label: { color: colors.error, fontWeight: "700", fontSize: 16 },
+  label: { color: colors.error, fontFamily: "Bold", fontSize: 16 },
 });

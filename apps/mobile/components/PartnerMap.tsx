@@ -6,7 +6,7 @@ import MapView, { Marker, type Region } from "react-native-maps";
 import { categoryArt } from "../lib/places";
 import { Art } from "./Art";
 
-const WHOLE_COUNTRY: Region = {
+export const WHOLE_COUNTRY: Region = {
   latitude: 38.5,
   longitude: -96,
   latitudeDelta: 40,

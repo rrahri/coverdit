@@ -7,10 +7,9 @@ import {
   colors,
   radius,
 } from "@coverdit/ui";
-import Constants from "expo-constants";
 import * as Location from "expo-location";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FlatList, Linking, Platform, StyleSheet, View } from "react-native";
+import { FlatList, Linking, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Art } from "../../components/Art";
 import { PartnerMap } from "../../components/PartnerMap";
@@ -19,13 +18,11 @@ import { api } from "../../lib/api";
 import {
   type Point,
   categoryArt,
+  mapReady,
   milesBetween,
   openDirections,
 } from "../../lib/places";
 
-// Google Maps on Android shows an empty grey box without a key, so offer only the list.
-const HAS_MAP =
-  Platform.OS === "ios" || Boolean(Constants.expoConfig?.extra?.androidMaps);
 const VIEWS = [
   { value: "map", label: "Map" },
   { value: "list", label: "List" },
@@ -57,7 +54,7 @@ export default function Places() {
   const insets = useSafeAreaInsets();
   const [places, setPlaces] = useState<Merchant[]>([]);
   const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
-  const [view, setView] = useState<"map" | "list">(HAS_MAP ? "map" : "list");
+  const [view, setView] = useState<"map" | "list">(mapReady ? "map" : "list");
   const [selected, setSelected] = useState<Merchant | null>(null);
   const [near, setNear] = useState<Point | null>(null);
   const [notice, setNotice] = useState<"denied" | "failed" | null>(null);
@@ -108,7 +105,7 @@ export default function Places() {
             <Art name="here" size={28} />
             <Txt kind="strong">Near me</Txt>
           </PressScale>
-          {HAS_MAP ? (
+          {mapReady ? (
             <TapPillGlide
               label="Show places as"
               options={VIEWS}

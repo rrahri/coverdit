@@ -142,6 +142,15 @@ function AppVersion() {
           ? `, update ${currentlyRunning.updateId.slice(0, 8)}`
           : ""}
       </Txt>
+      <PressScale
+        onPress={() => router.push("/admin")}
+        accessibilityRole="link"
+        style={styles.admin}
+      >
+        <Txt kind="soft" style={styles.link}>
+          For Coverdit admins
+        </Txt>
+      </PressScale>
     </View>
   );
 }
@@ -174,4 +183,6 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   apart: { marginTop: 20 },
   version: { marginTop: 20, gap: 12 },
+  admin: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
+  link: { color: colors.link },
 });

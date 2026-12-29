@@ -72,9 +72,9 @@ admin.post("/setup", async (c) => {
     .returning({ id: admins.id });
   if (!created) return c.json({ error: "already_set_up" }, 409);
 
-  await startSession(c, created.id);
+  const session = await startSession(c, created.id);
   await recordAudit(c, email, "admin_account_created");
-  return c.json({ email });
+  return c.json({ email, ...session });
 });
 
 admin.post("/login", async (c) => {
@@ -119,9 +119,9 @@ admin.post("/login", async (c) => {
     .update(admins)
     .set({ failedAttempts: 0, lockedUntil: null })
     .where(eq(admins.id, row.id));
-  await startSession(c, row.id);
+  const session = await startSession(c, row.id);
   await recordAudit(c, email, "admin_signed_in");
-  return c.json({ email });
+  return c.json({ email, ...session });
 });
 
 admin.post("/logout", async (c) => {

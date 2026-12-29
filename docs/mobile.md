@@ -36,6 +36,15 @@ An update is downloaded in the background and takes effect the next time the app
 
 An update only reaches binaries with the same `version`. The Google and Maps variables are part of the binary too: raise `version` and build again after adding or changing one.
 
+## Admin screens
+
+You tab, "For Coverdit admins". They use the same email and password as the admin website, and do the same things: approve sign-ups, place pins, and change the website's and the app's settings. The link is visible to everyone; the API decides who gets in, using `ADMIN_EMAILS`.
+
+- A session lasts 12 hours and is kept in the phone's secure storage. Taking an email off `ADMIN_EMAILS` locks that phone out at once.
+- Having an ordinary account with an admin's email gives no admin access.
+- Unsaved changes are kept until the app closes or the admin signs out.
+- On Android, placing a pin needs the Google Maps key. Without it, use the admin website.
+
 ## The videos
 
 | File in `apps/mobile/assets/` | Shown | Make it |

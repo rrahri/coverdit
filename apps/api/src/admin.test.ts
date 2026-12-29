@@ -170,6 +170,51 @@ describe("admin sign-in", () => {
     expect((await call("/admin/api/me", { cookie })).status).toBe(401);
   });
 
+  it("gives the mobile app a token, and never gives one to a browser", async () => {
+    const login = (headers: Record<string, string>) =>
+      call("/admin/api/login", {
+        body: { email: ADA, password: PASSWORD },
+        headers,
+      });
+    const app = await login({ "x-coverdit-client": "app" });
+    expect(app.headers.get("set-cookie")).toBeNull();
+    const { token } = (await app.json()) as { token: string };
+    const headers = { authorization: `Bearer ${token}` };
+    expect((await call("/admin/api/me", { headers })).status).toBe(200);
+    // Taking the email off the list locks the phone out too.
+    expect(
+      (await call("/admin/api/me", { headers }, { ADMIN_EMAILS: GRACE }))
+        .status,
+    ).toBe(401);
+
+    const browser = await login({
+      "x-coverdit-client": "app",
+      "sec-fetch-site": "same-origin",
+    });
+    expect(await browser.json()).toEqual({ email: ADA });
+    expect(cookieFrom(browser)).not.toBe("");
+
+    await call("/admin/api/logout", { method: "POST", headers });
+    expect((await call("/admin/api/me", { headers })).status).toBe(401);
+  });
+
+  it("does not take an app account's token as an admin's, even with an admin's email", async () => {
+    const res = await call("/auth/sign-in", {
+      body: {
+        provider: "password",
+        email: ADA,
+        password: "anyone can type this",
+        create: true,
+      },
+    });
+    const { token } = (await res.json()) as { token: string };
+    expect(token).toBeTruthy();
+    const headers = { authorization: `Bearer ${token}` };
+    expect((await call("/auth/me", { headers })).status).toBe(200);
+    expect((await call("/admin/api/me", { headers })).status).toBe(401);
+    expect((await call("/admin/api/signups", { headers })).status).toBe(401);
+  });
+
   it("gives the same answer for a wrong password and an unknown email", async () => {
     const wrong = await call("/admin/api/login", {
       body: { email: ADA, password: "not the password" },

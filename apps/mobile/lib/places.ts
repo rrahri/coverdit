@@ -1,4 +1,5 @@
 import type { Merchant } from "@coverdit/shared";
+import Constants from "expo-constants";
 import { Linking, Platform } from "react-native";
 import type { ArtName } from "./art";
 
@@ -15,6 +16,10 @@ const PICTURES: Record<string, ArtName> = {
 };
 export const categoryArt = (place: Merchant): ArtName =>
   PICTURES[place.category] ?? (place.givesForFree ? "box" : "shop");
+
+// Google Maps on Android shows an empty grey box without a key.
+export const mapReady =
+  Platform.OS === "ios" || Boolean(Constants.expoConfig?.extra?.androidMaps);
 
 export interface Point {
   latitude: number;
@@ -33,7 +38,9 @@ export function milesBetween(a: Point, b: Point): number {
 }
 
 // Opens Apple Maps on iPhone, or whichever maps app the person uses on Android.
-export function openDirections(place: Merchant) {
+export function openDirections(
+  place: Pick<Merchant, "address" | "city" | "state" | "postalCode">,
+) {
   const address = encodeURIComponent(
     `${place.address}, ${place.city}, ${place.state} ${place.postalCode}`,
   );

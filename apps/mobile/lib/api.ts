@@ -14,7 +14,7 @@ interface Schema<T> {
   safeParse: (data: unknown) => { success: true; data: T } | { success: false };
 }
 
-const API_URL =
+export const API_URL =
   process.env.EXPO_PUBLIC_API_URL ??
   (__DEV__ ? "http://localhost:8787" : "https://api.coverdit.org");
 const TIMEOUT_MS = 15_000;
@@ -24,6 +24,8 @@ export class ApiError extends Error {
     // 0 means the request never got an answer.
     readonly status: number,
     readonly code: string,
+    // Which fields the API refused, such as "payments.minCents".
+    readonly fields: string[] = [],
   ) {
     super(code);
   }
@@ -34,11 +36,18 @@ export function setSessionToken(token: string | null) {
   sessionToken = token;
 }
 
-async function request<T>(
+export async function request<T>(
   schema: Schema<T> | null,
   path: string,
-  options: { method?: string; body?: unknown } = {},
+  options: {
+    method?: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+    // Leave out to use the signed-in person's own session. Null sends none.
+    token?: string | null;
+  } = {},
 ): Promise<T> {
+  const token = options.token === undefined ? sessionToken : options.token;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   let response: Response;
@@ -48,7 +57,8 @@ async function request<T>(
       method: options.method ?? (options.body ? "POST" : "GET"),
       headers: {
         ...(options.body ? { "content-type": "application/json" } : {}),
-        ...(sessionToken ? { authorization: `Bearer ${sessionToken}` } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...options.headers,
       },
       body: options.body ? JSON.stringify(options.body) : undefined,
       signal: controller.signal,
@@ -60,10 +70,14 @@ async function request<T>(
     clearTimeout(timer);
   }
   if (!response.ok) {
-    const code = (data as { error?: unknown } | null)?.error;
+    const { error: code, fields } = (data ?? {}) as {
+      error?: unknown;
+      fields?: unknown;
+    };
     throw new ApiError(
       response.status,
       typeof code === "string" ? code : "failed",
+      Array.isArray(fields) ? fields.map(String) : [],
     );
   }
   if (!schema) return undefined as T;
