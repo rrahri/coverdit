@@ -101,6 +101,105 @@ const tidy = (text: string) =>
     )
     .join(" ");
 
+// The two services spell the same street differently ("Main St", "Main Street";
+// "5th Ave", "Fifth Avenue"), so addresses are compared in one short spelling.
+const SHORT: Record<string, string> = {
+  street: "st",
+  avenue: "ave",
+  av: "ave",
+  boulevard: "blvd",
+  drive: "dr",
+  road: "rd",
+  lane: "ln",
+  court: "ct",
+  place: "pl",
+  circle: "cir",
+  terrace: "ter",
+  parkway: "pkwy",
+  highway: "hwy",
+  square: "sq",
+  trail: "trl",
+  north: "n",
+  south: "s",
+  east: "e",
+  west: "w",
+  northeast: "ne",
+  northwest: "nw",
+  southeast: "se",
+  southwest: "sw",
+  first: "1st",
+  second: "2nd",
+  third: "3rd",
+  fourth: "4th",
+  fifth: "5th",
+  sixth: "6th",
+  seventh: "7th",
+  eighth: "8th",
+  ninth: "9th",
+  tenth: "10th",
+  saint: "st",
+  mount: "mt",
+  fort: "ft",
+};
+const words = (text: string): string[] =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .split(" ")
+    .filter(Boolean)
+    .map((word) => SHORT[word] ?? word);
+
+const sameKey = (s: AddressSuggestion) =>
+  `${words(s.address).join(" ")}|${words(s.city).join(" ")}|${s.state}`;
+
+const STATE_NAMES = Object.entries(STATE_CODES).map(
+  ([name, code]) => [code, words(name).join(" ")] as const,
+);
+
+// Drops repeats of one place and puts first the addresses in the city, state or ZIP
+// the person typed. Otherwise the order given is kept. A ZIP is filled in from a
+// repeat when the first copy had none.
+export function mergeSuggestions(
+  query: string,
+  suggestions: AddressSuggestion[],
+): AddressSuggestion[] {
+  const out = new Map<string, AddressSuggestion>();
+  for (const suggestion of suggestions) {
+    const key = sameKey(suggestion);
+    const earlier = out.get(key);
+    if (!earlier) out.set(key, { ...suggestion });
+    else if (!earlier.postalCode) earlier.postalCode = suggestion.postalCode;
+  }
+
+  const typed = words(query);
+  // Skip the building number, so "30303 Main" is not read as a ZIP.
+  const rest = ` ${typed.slice(1).join(" ")} `;
+  const zip = typed.slice(1).find((word) => /^\d{5}$/.test(word));
+  const place = typed.filter((word) => word !== zip);
+  // A state's two letters count only at the end, where people put them; "or", "in"
+  // and "me" are also ordinary words.
+  const lastWord = place.length > 2 ? place[place.length - 1] : undefined;
+  const states = new Set(
+    STATE_NAMES.filter(
+      ([code, name]) =>
+        code.toLowerCase() === lastWord || rest.includes(` ${name} `),
+    ).map(([code]) => code),
+  );
+  const score = (s: AddressSuggestion) =>
+    (rest.includes(` ${words(s.city).join(" ")} `) ? 2 : 0) +
+    (states.has(s.state) ? 2 : 0) +
+    (zip && s.postalCode === zip ? 1 : 0);
+  return [...out.values()]
+    .map((suggestion, order) => ({
+      suggestion,
+      order,
+      score: score(suggestion),
+    }))
+    .sort((a, b) => b.score - a.score || a.order - b.order)
+    .slice(0, 5)
+    .map(({ suggestion }) => suggestion);
+}
+
 // Real addresses the Census Bureau matched to the typed text.
 export function fromCensus(body: unknown): AddressSuggestion[] {
   const matches = (
@@ -248,15 +347,9 @@ export async function suggestAddresses(
   ]);
 
   // Checked addresses first, then what the map knows.
-  const out = new Map<string, AddressSuggestion>();
-  for (const suggestion of [
+  return mergeSuggestions(query, [
     ...nearby,
     ...asTyped,
     ...toSuggestions(query, houses, streets),
-  ]) {
-    const key =
-      `${suggestion.address}|${suggestion.city}|${suggestion.state}`.toLowerCase();
-    if (!out.has(key)) out.set(key, suggestion);
-  }
-  return [...out.values()].slice(0, 5);
+  ]);
 }
