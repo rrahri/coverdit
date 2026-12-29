@@ -24,6 +24,9 @@ function message(err: unknown, mode: Mode): string {
   if (code === "invalid_credentials") {
     return "That email and password do not match. After five wrong tries, wait 15 minutes.";
   }
+  if (code === "account_hidden") {
+    return "This account is paused. Write to hello@coverdit.org if you think that is a mistake.";
+  }
   if (code === "unreachable") {
     return "We couldn't reach Coverdit. Check your connection.";
   }

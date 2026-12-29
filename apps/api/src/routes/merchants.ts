@@ -1,5 +1,5 @@
 import type { MerchantsResponse } from "@coverdit/shared";
-import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { Context } from "hono";
 import { getDb } from "../db/client";
 import { signups } from "../db/schema";
@@ -31,6 +31,7 @@ export async function listMerchants(c: Context<{ Bindings: Env }>) {
         eq(signups.kind, "organization"),
         isNotNull(signups.approvedAt),
         eq(signups.showOnMap, true),
+        isNull(signups.hiddenAt),
         isNotNull(signups.latitude),
         isNotNull(signups.longitude),
       ),

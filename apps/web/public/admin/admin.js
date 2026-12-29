@@ -129,7 +129,7 @@ function showPortal(email) {
 
 // A delete button that asks once more before doing it. `run` returns true when the
 // thing is gone.
-function deleteButton(label, question, run) {
+function deleteButton(label, question, run, before = []) {
   const wrap = el("div", { className: "row-actions" });
   const ask = el(
     "button",
@@ -152,7 +152,7 @@ function deleteButton(label, question, run) {
     question,
   );
   const asking = (on) => {
-    ask.hidden = on;
+    for (const node of [...before, ask]) node.hidden = on;
     for (const node of [text, sure, cancel]) node.hidden = !on;
     (on ? cancel : ask).focus();
   };
@@ -167,8 +167,31 @@ function deleteButton(label, question, run) {
       notify("That was not deleted. Try again.", true);
     }
   });
-  wrap.append(ask, text, sure, cancel);
+  wrap.append(...before, ask, text, sure, cancel);
   return wrap;
+}
+
+// A button that puts something away, or brings it back. Nothing is lost either way.
+function hideButton(hidden, path, messages, reload) {
+  const button = el(
+    "button",
+    { type: "button", className: "btn btn-outline" },
+    hidden ? "Bring back" : "Hide",
+  );
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    const result = await api(`${path}/${hidden ? "unhide" : "hide"}`, {
+      method: "POST",
+    });
+    if (result.ok) {
+      notify(hidden ? messages.shown : messages.hidden);
+      await reload();
+    } else {
+      button.disabled = false;
+      notify("That did not save. Try again.", true);
+    }
+  });
+  return button;
 }
 
 const KIND = {
@@ -338,6 +361,7 @@ function mapControls(signup) {
 }
 
 const FILTERS = {
+  hidden: () => true,
   all: () => true,
   organization: (s) => s.kind === "organization",
   pending: (s) => s.kind === "organization" && !s.approvedAt,
@@ -402,10 +426,15 @@ function signupRow(signup) {
         ? el("span", { className: "tag is-pending" }, "No pin yet")
         : !signup.showOnMap
           ? el("span", { className: "tag" }, "Hidden from map")
-          : signup.approvedAt
-            ? el("span", { className: "tag is-approved" }, "On the map")
-            : el("span", { className: "tag" }, "Pin ready"),
+          : signup.hiddenAt
+            ? el("span", { className: "tag" }, "Off the map while hidden")
+            : signup.approvedAt
+              ? el("span", { className: "tag is-approved" }, "On the map")
+              : el("span", { className: "tag" }, "Pin ready"),
     );
+  }
+  if (signup.hiddenAt) {
+    tags.append(el("span", { className: "tag is-hidden" }, "Hidden"));
   }
   if (isOrg) {
     tags.append(
@@ -489,17 +518,39 @@ function signupRow(signup) {
         await loadSignups();
         return true;
       },
+      [
+        hideButton(
+          Boolean(signup.hiddenAt),
+          `/signups/${signup.id}`,
+          {
+            hidden: isOrg
+              ? `${who} is hidden. It is off the home page and the map, and listed under Hidden.`
+              : `The sign-up from ${who} is hidden. It is listed under Hidden.`,
+            shown: `${who} is back in the list.`,
+          },
+          loadSignups,
+        ),
+      ],
     ),
   );
   return row;
 }
 
 function renderSignups() {
-  const shown = signups.filter(FILTERS[filter]);
+  // Hidden sign-ups are put away: they show under "Hidden" and nowhere else.
+  const wantHidden = filter === "hidden";
+  const shown = signups.filter(
+    (s) => Boolean(s.hiddenAt) === wantHidden && FILTERS[filter](s),
+  );
+  const total = signups.filter((s) => !s.hiddenAt).length;
   $("signups-count").textContent =
     shown.length === 0
-      ? "Nothing here yet."
-      : `Showing ${shown.length} of ${signups.length}.`;
+      ? wantHidden
+        ? "Nothing is hidden."
+        : "Nothing here yet."
+      : wantHidden
+        ? `${shown.length} hidden.`
+        : `Showing ${shown.length} of ${total}.`;
   $("signups").replaceChildren(...shown.map(signupRow));
 }
 
@@ -511,60 +562,97 @@ const SIGN_IN = {
   password: "Email and password",
 };
 
+let people = [];
+let peopleFilter = "active";
+
+for (const button of $("people-filters").querySelectorAll("button")) {
+  button.addEventListener("click", () => {
+    peopleFilter = button.dataset.people;
+    for (const other of $("people-filters").querySelectorAll("button")) {
+      other.setAttribute("aria-pressed", String(other === button));
+    }
+    renderPeople();
+  });
+}
+
 async function loadPeople() {
   const result = await api("/users");
   if (!result.ok) return;
-  const people = result.data.users;
-  $("people-count").textContent =
-    people.length === 0
-      ? "Nobody has made an account in the app yet."
-      : people.length === 1
-        ? "1 account."
-        : `${people.length} accounts.`;
-  $("people").replaceChildren(
-    ...people.map((person) => {
-      const tags = el("div", { className: "tags" });
-      for (const way of person.signInWith) {
-        tags.append(el("span", { className: "tag" }, SIGN_IN[way] ?? way));
-      }
-      if (person.gifts > 0) {
-        tags.append(
-          el(
-            "span",
-            { className: "tag is-approved" },
-            person.gifts === 1 ? "1 gift" : `${person.gifts} gifts`,
-          ),
-        );
-      }
-      return el(
-        "li",
-        { className: "row" },
-        el(
-          "div",
-          { className: "row-main" },
-          el("strong", {}, person.name ?? person.email),
-          person.name ? el("span", {}, person.email) : "",
-          el("span", {}, `Joined ${dateText(person.createdAt)}`),
-          tags,
-        ),
-        deleteButton(
-          "Delete account",
-          person.gifts > 0
-            ? `Delete ${person.email}? Their gifts stay in the records with no name. This cannot be undone.`
-            : `Delete ${person.email}? This cannot be undone.`,
-          async () => {
-            const result = await api(`/users/${person.id}`, {
-              method: "DELETE",
-            });
-            if (!result.ok) return false;
-            notify(`${person.email} is deleted. That email can sign up again.`);
-            await loadPeople();
-            return true;
+  people = result.data.users;
+  renderPeople();
+}
+
+function personRow(person) {
+  const tags = el("div", { className: "tags" });
+  if (person.hiddenAt) {
+    tags.append(el("span", { className: "tag is-hidden" }, "Hidden"));
+  }
+  for (const way of person.signInWith) {
+    tags.append(el("span", { className: "tag" }, SIGN_IN[way] ?? way));
+  }
+  if (person.gifts > 0) {
+    tags.append(
+      el(
+        "span",
+        { className: "tag is-approved" },
+        person.gifts === 1 ? "1 gift" : `${person.gifts} gifts`,
+      ),
+    );
+  }
+  return el(
+    "li",
+    { className: "row" },
+    el(
+      "div",
+      { className: "row-main" },
+      el("strong", {}, person.name ?? person.email),
+      person.name ? el("span", {}, person.email) : "",
+      el("span", {}, `Joined ${dateText(person.createdAt)}`),
+      tags,
+    ),
+    deleteButton(
+      "Delete account",
+      person.gifts > 0
+        ? `Delete ${person.email}? Their gifts stay in the records with no name. This cannot be undone.`
+        : `Delete ${person.email}? This cannot be undone.`,
+      async () => {
+        const result = await api(`/users/${person.id}`, { method: "DELETE" });
+        if (!result.ok) return false;
+        notify(`${person.email} is deleted. That email can sign up again.`);
+        await loadPeople();
+        return true;
+      },
+      [
+        hideButton(
+          Boolean(person.hiddenAt),
+          `/users/${person.id}`,
+          {
+            hidden: `${person.email} is hidden. They are signed out and cannot sign in.`,
+            shown: `${person.email} is back and can sign in again.`,
           },
+          loadPeople,
         ),
-      );
-    }),
+      ],
+    ),
   );
+}
+
+function renderPeople() {
+  const wantHidden = peopleFilter === "hidden";
+  const shown = people.filter((p) => Boolean(p.hiddenAt) === wantHidden);
+  $("people-count").textContent =
+    shown.length === 0
+      ? wantHidden
+        ? "No account is hidden."
+        : "Nobody has made an account in the app yet."
+      : shown.length === 1
+        ? wantHidden
+          ? "1 hidden account."
+          : "1 account."
+        : wantHidden
+          ? `${shown.length} hidden accounts.`
+          : `${shown.length} accounts.`;
+  $("people").replaceChildren(...shown.map(personRow));
 }
 
 // ---- Website settings
@@ -807,42 +895,88 @@ $("app-form").addEventListener("submit", async (event) => {
 
 // ---- Activity
 
+// What happened, in a few words, and its kind: "add", "remove", "change" or "sign".
 const ACTIONS = {
-  admin_account_created: "set up their admin account",
-  admin_signed_in: "signed in",
-  admin_locked_out: "was locked out after five wrong passwords",
-  signup_approved: "approved",
-  signup_approval_removed: "removed approval from",
-  site_settings_changed: "changed the website settings",
-  app_settings_changed: "changed the mobile app settings",
-  map_shown: "put back on the map",
-  map_hidden: "hid from the map",
-  map_pin_moved: "moved the map pin for",
-  map_pin_found: "looked up the address of",
-  signup_deleted: "deleted the sign-up from",
-  user_deleted: "deleted the app account of",
+  admin_account_created: ["Set up an admin account", "sign"],
+  admin_signed_in: ["Signed in", "sign"],
+  admin_locked_out: ["Locked out after five wrong passwords", "remove"],
+  signup_approved: ["Approved", "add"],
+  signup_approval_removed: ["Removed approval from", "remove"],
+  site_settings_changed: ["Changed the website settings", "change"],
+  app_settings_changed: ["Changed the mobile app settings", "change"],
+  map_shown: ["Put back on the map:", "add"],
+  map_hidden: ["Hid from the map:", "remove"],
+  map_pin_moved: ["Moved the map pin for", "change"],
+  map_pin_found: ["Looked up the address of", "change"],
+  signup_deleted: ["Deleted the sign-up from", "remove"],
+  user_deleted: ["Deleted the app account of", "remove"],
+  signup_hidden: ["Hid the sign-up from", "remove"],
+  signup_shown: ["Brought back the sign-up from", "add"],
+  user_hidden: ["Hid the app account of", "remove"],
+  user_shown: ["Brought back the app account of", "add"],
 };
 
+const dayKey = (date) =>
+  `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+
+function dayLabel(date) {
+  const today = new Date();
+  const yesterday = new Date(today.getTime() - 86_400_000);
+  if (dayKey(date) === dayKey(today)) return "Today";
+  if (dayKey(date) === dayKey(yesterday)) return "Yesterday";
+  return date.toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+}
+
+function activityItem(entry, me) {
+  const [words, kind] = ACTIONS[entry.action] ?? [entry.action, "change"];
+  const what = el("p", { className: "activity-what" }, words);
+  if (entry.detail) what.append(" ", el("strong", {}, entry.detail));
+  const time = new Date(entry.createdAt).toLocaleTimeString(undefined, {
+    timeStyle: "short",
+  });
+  return el(
+    "li",
+    { className: `activity-item is-${kind}` },
+    el("span", { className: "activity-dot", ariaHidden: "true" }),
+    el(
+      "div",
+      { className: "activity-text" },
+      what,
+      el(
+        "p",
+        { className: "activity-who" },
+        `${entry.adminEmail === me ? "You" : entry.adminEmail} · ${time}`,
+      ),
+    ),
+  );
+}
+
+// One short list per day, so the page reads as a timeline on a phone.
 async function loadActivity() {
   const result = await api("/audit");
   if (!result.ok) return;
+  const me = $("who-email").textContent;
+  const days = [];
+  for (const entry of result.data.entries) {
+    const label = dayLabel(new Date(entry.createdAt));
+    if (days.at(-1)?.label !== label) days.push({ label, entries: [] });
+    days.at(-1).entries.push(entry);
+  }
   $("activity").replaceChildren(
-    ...result.data.entries.map((entry) =>
-      el(
-        "li",
-        { className: "row" },
-        el(
-          "div",
-          { className: "row-main" },
+    ...(days.length === 0
+      ? [el("p", { className: "note" }, "Nothing yet.")]
+      : days.flatMap((day) => [
+          el("h2", { className: "activity-day" }, day.label),
           el(
-            "strong",
-            {},
-            `${entry.adminEmail} ${ACTIONS[entry.action] ?? entry.action}${entry.detail ? ` ${entry.detail}` : ""}`,
+            "ul",
+            { className: "activity-list" },
+            ...day.entries.map((entry) => activityItem(entry, me)),
           ),
-          el("span", {}, dateText(entry.createdAt)),
-        ),
-      ),
-    ),
+        ])),
   );
 }
 

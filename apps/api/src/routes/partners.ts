@@ -1,5 +1,5 @@
 import type { PartnersResponse } from "@coverdit/shared";
-import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { Context } from "hono";
 import { getDb } from "../db/client";
 import { signups } from "../db/schema";
@@ -10,6 +10,7 @@ const isPublicPartner = and(
   eq(signups.kind, "organization"),
   isNotNull(signups.approvedAt),
   isNotNull(signups.logoData),
+  isNull(signups.hiddenAt),
 );
 
 // Names and logo addresses for the logo strip on the home page.

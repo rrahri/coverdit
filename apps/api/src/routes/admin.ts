@@ -19,6 +19,7 @@ import {
   signups,
   userIdentities,
   userPasswords,
+  userSessions,
   users,
 } from "../db/schema";
 import {
@@ -164,6 +165,7 @@ admin.get("/signups", requireAdmin, async (c) => {
       showOnMap: signups.showOnMap,
       hasLogo: sql<boolean>`${signups.logoData} is not null`,
       approvedAt: signups.approvedAt,
+      hiddenAt: signups.hiddenAt,
       createdAt: signups.createdAt,
     })
     .from(signups)
@@ -175,6 +177,7 @@ admin.get("/signups", requireAdmin, async (c) => {
       ...row,
       kind: row.kind as AdminSignup["kind"],
       approvedAt: row.approvedAt?.toISOString() ?? null,
+      hiddenAt: row.hiddenAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
     })),
   };
@@ -306,6 +309,57 @@ admin.post("/signups/:id/geocode", requireAdmin, async (c) => {
   return c.json({ ok: true, ...pin });
 });
 
+// Puts a sign-up away, or brings it back. Hidden organizations leave the home page
+// and the map but keep their approval, logo and pin for when they return.
+for (const action of ["hide", "unhide"] as const) {
+  admin.post(`/signups/:id/${action}`, requireAdmin, async (c) => {
+    const id = c.req.param("id");
+    if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+    const [row] = await getDb(c.env.DATABASE_URL)
+      .update(signups)
+      .set({ hiddenAt: action === "hide" ? new Date() : null })
+      .where(eq(signups.id, id))
+      .returning({
+        email: signups.email,
+        organizationName: signups.organizationName,
+      });
+    if (!row) return c.json({ error: "not_found" }, 404);
+    await recordAudit(
+      c,
+      c.var.admin.email,
+      action === "hide" ? "signup_hidden" : "signup_shown",
+      id,
+      row.organizationName ?? row.email,
+    );
+    return c.json({ ok: true });
+  });
+
+  // The same for a person's app account. Hiding signs them out everywhere, and they
+  // cannot sign in until an admin brings the account back.
+  admin.post(`/users/:id/${action}`, requireAdmin, async (c) => {
+    const id = c.req.param("id");
+    if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+    const db = getDb(c.env.DATABASE_URL);
+    const [row] = await db
+      .update(users)
+      .set({ hiddenAt: action === "hide" ? new Date() : null })
+      .where(eq(users.id, id))
+      .returning({ email: users.email });
+    if (!row) return c.json({ error: "not_found" }, 404);
+    if (action === "hide") {
+      await db.delete(userSessions).where(eq(userSessions.userId, id));
+    }
+    await recordAudit(
+      c,
+      c.var.admin.email,
+      action === "hide" ? "user_hidden" : "user_shown",
+      id,
+      row.email,
+    );
+    return c.json({ ok: true });
+  });
+}
+
 // Removes a website sign-up for good, logo and map pin included.
 admin.delete("/signups/:id", requireAdmin, async (c) => {
   const id = c.req.param("id");
@@ -337,6 +391,7 @@ admin.get("/users", requireAdmin, async (c) => {
         id: users.id,
         email: users.email,
         name: users.name,
+        hiddenAt: users.hiddenAt,
         createdAt: users.createdAt,
       })
       .from(users)
@@ -367,6 +422,7 @@ admin.get("/users", requireAdmin, async (c) => {
       ...row,
       signInWith: [...(ways.get(row.id) ?? [])].sort(),
       gifts: counts.get(row.id) ?? 0,
+      hiddenAt: row.hiddenAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
     })),
   };

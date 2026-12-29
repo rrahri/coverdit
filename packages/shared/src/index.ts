@@ -180,6 +180,7 @@ export const AdminSignupSchema = z.object({
   source: z.string().nullable(),
   hasLogo: z.boolean(),
   approvedAt: z.string().nullable(),
+  hiddenAt: z.string().nullable(),
   createdAt: z.string(),
 });
 export type AdminSignup = z.infer<typeof AdminSignupSchema>;
@@ -192,6 +193,7 @@ export const AdminUserSchema = z.object({
   // "apple", "google" or "password".
   signInWith: z.array(z.string()),
   gifts: z.number().int(),
+  hiddenAt: z.string().nullable(),
   createdAt: z.string(),
 });
 export type AdminUser = z.infer<typeof AdminUserSchema>;

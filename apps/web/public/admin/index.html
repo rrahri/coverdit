@@ -104,13 +104,18 @@
               <button type="button" data-filter="atlanta" aria-pressed="false">Atlanta</button>
               <button type="button" data-filter="donor" aria-pressed="false">Givers</button>
               <button type="button" data-filter="user" aria-pressed="false">People who need something</button>
+              <button type="button" data-filter="hidden" aria-pressed="false">Hidden</button>
             </div>
             <p id="signups-count" class="note"></p>
             <ul id="signups" class="rows"></ul>
           </div>
 
           <div id="view-people" role="tabpanel" aria-labelledby="tab-people" hidden>
-            <p class="note">People who made an account in the mobile app. Deleting one removes the person, every way they sign in and every phone they are signed in on. Their gifts stay in the records with no name attached. It cannot be undone.</p>
+            <p class="note">People who made an account in the mobile app. Hide an account to sign the person out and stop them signing in, and bring it back whenever you like. Delete removes the person for good; their gifts stay in the records with no name attached.</p>
+            <div class="chips" id="people-filters" role="group" aria-label="Show">
+              <button type="button" data-people="active" aria-pressed="true">Active</button>
+              <button type="button" data-people="hidden" aria-pressed="false">Hidden</button>
+            </div>
             <p id="people-count" class="note"></p>
             <ul id="people" class="rows"></ul>
           </div>
@@ -218,8 +223,8 @@
           </div>
 
           <div id="view-activity" role="tabpanel" aria-labelledby="tab-activity" hidden>
-            <p class="note">The last 100 things admins did.</p>
-            <ul id="activity" class="rows"></ul>
+            <p class="note">The last 100 things admins did, newest first.</p>
+            <div id="activity" class="activity"></div>
           </div>
         </div>
       </section>

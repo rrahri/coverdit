@@ -1,5 +1,5 @@
 import type { Account } from "@coverdit/shared";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import type { Context, MiddlewareHandler } from "hono";
 import { getDb } from "../db/client";
 import { userSessions, users } from "../db/schema";
@@ -45,6 +45,7 @@ export const requireUser: MiddlewareHandler<UserEnv> = async (c, next) => {
       and(
         eq(userSessions.tokenHash, await sha256Hex(token)),
         gt(userSessions.expiresAt, new Date()),
+        isNull(users.hiddenAt),
       ),
     )
     .limit(1);

@@ -44,9 +44,11 @@ export default function Welcome() {
       setError(
         err instanceof ApiError && err.code === "email_in_use"
           ? "That email already has an account. Sign in the way you did before."
-          : err instanceof ApiError && err.code === "unreachable"
-            ? "We couldn't reach Coverdit. Check your connection."
-            : "Signing in did not work. Please try again.",
+          : err instanceof ApiError && err.code === "account_hidden"
+            ? "This account is paused. Write to hello@coverdit.org if you think that is a mistake."
+            : err instanceof ApiError && err.code === "unreachable"
+              ? "We couldn't reach Coverdit. Check your connection."
+              : "Signing in did not work. Please try again.",
       );
     } finally {
       setBusy(false);

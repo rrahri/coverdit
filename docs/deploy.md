@@ -82,6 +82,11 @@ and it asks search engines not to list it. Admins can review sign-ups, approve a
 organization (which puts its logo on the home page), write and switch on the trust
 signals, change the contact email, and see a log of what admins did.
 
+Admins can hide a website sign-up or an app account instead of deleting it, and bring
+it back later from the "Hidden" filter. A hidden organization is off the home page and
+the map but keeps its approval, logo and pin. A hidden app account is signed out
+everywhere and cannot sign in; its gifts and sign-in methods are kept.
+
 Admins can also delete a website sign-up, or a person's account in the mobile app
 (the "App accounts" tab). Both are for good: there is no undo and no archive. Deleting
 an app account removes every way the person signs in and signs out every phone, and
