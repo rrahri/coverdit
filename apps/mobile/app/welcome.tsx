@@ -125,6 +125,16 @@ export default function Welcome() {
             <Txt kind="soft" style={styles.center}>
               You never need an account to get help, and no one will ask why.
             </Txt>
+            <PressScale
+              disabled={busy}
+              onPress={() => router.push("/business")}
+              accessibilityRole="link"
+              style={styles.business}
+            >
+              <Txt kind="strong" style={styles.businessText}>
+                Own a business? Sign it up
+              </Txt>
+            </PressScale>
           </RiseIn>
         </ScrollView>
       </WelcomeVideo>
@@ -166,6 +176,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   emailText: { color: colors.white },
+  business: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  businessText: { color: colors.link },
   guest: {
     minHeight: 54,
     borderRadius: radius,

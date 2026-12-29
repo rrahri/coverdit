@@ -1,5 +1,6 @@
 import {
   AccountSchema,
+  AddressSuggestResponseSchema,
   AppConfigSchema,
   type CreateGiftRequest,
   CreateGiftResponseSchema,
@@ -7,6 +8,8 @@ import {
   MerchantsResponseSchema,
   type SignInInput,
   SignInResponseSchema,
+  type SignupRequest,
+  SignupResponseSchema,
 } from "@coverdit/shared";
 
 // The part of a zod schema used here.
@@ -75,6 +78,13 @@ async function request<T>(
 export const api = {
   config: () => request(AppConfigSchema, "/app-config"),
   merchants: () => request(MerchantsResponseSchema, "/merchants"),
+  suggestAddress: (query: string) =>
+    request(
+      AddressSuggestResponseSchema,
+      `/address-suggest?q=${encodeURIComponent(query)}`,
+    ),
+  signup: (body: SignupRequest) =>
+    request(SignupResponseSchema, "/signups", { body }),
   signIn: (body: SignInInput) =>
     request(SignInResponseSchema, "/auth/sign-in", { body }),
   me: () => request(AccountSchema, "/auth/me"),

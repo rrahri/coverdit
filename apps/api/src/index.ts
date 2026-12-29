@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Env } from "./env";
 import { logger } from "./lib/logger";
+import { suggestAddress } from "./routes/addresses";
 import { admin } from "./routes/admin";
 import { getAppConfig } from "./routes/appConfig";
 import { auth } from "./routes/auth";
@@ -44,6 +45,7 @@ app.post("/signups", createSignup);
 app.get("/partners", listPartners);
 app.get("/partners/:id/logo", getPartnerLogo);
 app.get("/merchants", listMerchants);
+app.get("/address-suggest", suggestAddress);
 app.get("/site-settings", getSiteSettings);
 // The mobile app.
 app.get("/app-config", getAppConfig);

@@ -126,6 +126,22 @@ export const SignupRequestSchema = z.discriminatedUnion("kind", [
 export type SignupRequest = z.infer<typeof SignupRequestSchema>;
 export type SignupKind = SignupRequest["kind"];
 
+// One address offered while someone types theirs. The ZIP can be empty when the map
+// does not know it.
+export const AddressSuggestionSchema = z.object({
+  address: z.string(),
+  city: z.string(),
+  state: z.string(),
+  postalCode: z.string(),
+});
+export type AddressSuggestion = z.infer<typeof AddressSuggestionSchema>;
+export const AddressSuggestResponseSchema = z.object({
+  suggestions: z.array(AddressSuggestionSchema),
+});
+export type AddressSuggestResponse = z.infer<
+  typeof AddressSuggestResponseSchema
+>;
+
 export const SignupResponseSchema = z.object({ ok: z.literal(true) });
 export type SignupResponse = z.infer<typeof SignupResponseSchema>;
 
