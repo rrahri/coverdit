@@ -88,6 +88,7 @@
         <div class="wrap">
           <div class="tabs" role="tablist" aria-label="Admin sections">
             <button role="tab" id="tab-signups" aria-controls="view-signups" aria-selected="true">Sign-ups</button>
+            <button role="tab" id="tab-people" aria-controls="view-people" aria-selected="false">App accounts</button>
             <button role="tab" id="tab-site" aria-controls="view-site" aria-selected="false">Website</button>
             <button role="tab" id="tab-app" aria-controls="view-app" aria-selected="false">App</button>
             <button role="tab" id="tab-activity" aria-controls="view-activity" aria-selected="false">Activity</button>
@@ -106,6 +107,12 @@
             </div>
             <p id="signups-count" class="note"></p>
             <ul id="signups" class="rows"></ul>
+          </div>
+
+          <div id="view-people" role="tabpanel" aria-labelledby="tab-people" hidden>
+            <p class="note">People who made an account in the mobile app. Deleting one removes the person, every way they sign in and every phone they are signed in on. Their gifts stay in the records with no name attached. It cannot be undone.</p>
+            <p id="people-count" class="note"></p>
+            <ul id="people" class="rows"></ul>
           </div>
 
           <div id="view-site" role="tabpanel" aria-labelledby="tab-site" hidden>

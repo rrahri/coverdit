@@ -478,3 +478,130 @@ describe("site settings and the activity log", () => {
     expect(JSON.stringify(res)).not.toContain(PASSWORD);
   });
 });
+
+describe("deleting people and sign-ups", () => {
+  let cookie = "";
+
+  beforeAll(async () => {
+    cookie = cookieFrom(
+      await call("/admin/api/login", {
+        body: { email: ADA, password: PASSWORD },
+      }),
+    );
+  });
+
+  async function person(email: string) {
+    const [user] = await db
+      .insert(schema.users)
+      .values({ email, name: "Pat" })
+      .returning();
+    if (!user) throw new Error("no user");
+    await db.insert(schema.userIdentities).values({
+      provider: "apple",
+      subject: `apple-${email}`,
+      userId: user.id,
+    });
+    await db.insert(schema.userPasswords).values({
+      userId: user.id,
+      passwordHash: "h",
+      passwordSalt: "s",
+    });
+    await db.insert(schema.userSessions).values({
+      userId: user.id,
+      tokenHash: `hash-${email}`,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    await db.insert(schema.gifts).values({
+      requestId: crypto.randomUUID(),
+      userId: user.id,
+      giftCents: 1000,
+      tipCents: 0,
+    });
+    return user.id;
+  }
+
+  it("is closed to anyone signed out", async () => {
+    const id = await person("closed@example.org");
+    expect((await call("/admin/api/users")).status).toBe(401);
+    expect(
+      (await call(`/admin/api/users/${id}`, { method: "DELETE" })).status,
+    ).toBe(401);
+    expect(await db.select().from(schema.users)).not.toHaveLength(0);
+  });
+
+  it("lists people with how they sign in, and never a password", async () => {
+    const id = await person("listed@example.org");
+    const res = await call("/admin/api/users", { cookie });
+    const body = (await res.json()) as {
+      users: { id: string; signInWith: string[]; gifts: number }[];
+    };
+    const listed = body.users.find((u) => u.id === id);
+    expect(listed?.signInWith).toEqual(["apple", "password"]);
+    expect(listed?.gifts).toBe(1);
+    expect(JSON.stringify(body)).not.toContain("passwordHash");
+  });
+
+  it("deletes a person and their sign-ins, keeps the gift, and frees the email", async () => {
+    const id = await person("gone@example.org");
+    const res = await call(`/admin/api/users/${id}`, {
+      method: "DELETE",
+      cookie,
+    });
+    expect(res.status).toBe(200);
+
+    const left = async (
+      table:
+        | typeof schema.userIdentities
+        | typeof schema.userPasswords
+        | typeof schema.userSessions,
+    ) => {
+      const rows: { userId: string }[] = await db.select().from(table);
+      return rows.filter((row) => row.userId === id).length;
+    };
+    expect(await left(schema.userIdentities)).toBe(0);
+    expect(await left(schema.userPasswords)).toBe(0);
+    expect(await left(schema.userSessions)).toBe(0);
+    const gifts = await db.select().from(schema.gifts);
+    expect(gifts.filter((g) => g.userId === id)).toHaveLength(0);
+    expect(gifts.some((g) => g.userId === null)).toBe(true);
+
+    // The same email can sign up again.
+    await person("gone@example.org");
+
+    expect(
+      (await call(`/admin/api/users/${id}`, { method: "DELETE", cookie }))
+        .status,
+    ).toBe(404);
+    const audit = (await (
+      await call("/admin/api/audit", { cookie })
+    ).json()) as { entries: { action: string; detail: string }[] };
+    expect(
+      audit.entries.some(
+        (e) => e.action === "user_deleted" && e.detail === "gone@example.org",
+      ),
+    ).toBe(true);
+  });
+
+  it("deletes a website sign-up, so the same email can sign up again", async () => {
+    const send = () =>
+      call("/signups", {
+        body: { kind: "donor", email: "giver@example.org", name: "Gil" },
+      });
+    expect((await send()).status).toBeLessThan(300);
+    const list = async () =>
+      (
+        (await (await call("/admin/api/signups", { cookie })).json()) as {
+          signups: { id: string; email: string }[];
+        }
+      ).signups.filter((s) => s.email === "giver@example.org");
+    const [row] = await list();
+    if (!row) throw new Error("no sign-up");
+    expect(
+      (await call(`/admin/api/signups/${row.id}`, { method: "DELETE", cookie }))
+        .status,
+    ).toBe(200);
+    expect(await list()).toHaveLength(0);
+    expect((await send()).status).toBeLessThan(300);
+    expect(await list()).toHaveLength(1);
+  });
+});
