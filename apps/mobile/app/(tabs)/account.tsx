@@ -24,12 +24,23 @@ export default function AccountScreen() {
   const [gifts, setGifts] = useState<Gift[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // Whether an admin has let this account manage a business's wall.
+  const [manages, setManages] = useState(false);
 
   // Each visit, so a gift just made shows up once Stripe confirms it.
   useFocusEffect(
     useCallback(() => {
-      if (!account) return setGifts(null);
+      if (!account) {
+        setManages(false);
+        return setGifts(null);
+      }
       let current = true;
+      api
+        .myWalls()
+        .then((body) => {
+          if (current) setManages(body.walls.length > 0);
+        })
+        .catch(() => {});
       api
         .gifts()
         .then((body) => {
@@ -78,6 +89,25 @@ export default function AccountScreen() {
       <Txt kind="h1">{account.name ?? "You"}</Txt>
       <Txt kind="soft">{account.email}</Txt>
 
+      {manages ? (
+        <PressScale
+          onPress={() => router.push("/manage")}
+          accessibilityRole="link"
+          style={styles.button}
+        >
+          <Txt kind="strong" style={{ color: colors.white }}>
+            Manage your wall
+          </Txt>
+        </PressScale>
+      ) : null}
+      <PressScale
+        onPress={() => router.push("/tickets")}
+        accessibilityRole="link"
+        style={styles.outline}
+      >
+        <Txt kind="strong">Your tickets</Txt>
+      </PressScale>
+
       <Txt kind="h2">Your gifts</Txt>
       {failed && !gifts ? (
         <Txt>We couldn't load your gifts. Check your connection.</Txt>
@@ -88,7 +118,11 @@ export default function AccountScreen() {
               <RiseIn key={gift.id} order={i} style={styles.gift}>
                 <Art name="gift" size={38} />
                 <View style={styles.grow}>
-                  <Txt kind="strong">{usd(gift.giftCents)}</Txt>
+                  <Txt kind="strong">
+                    {gift.itemName
+                      ? `${gift.quantity} × ${gift.itemName}, ${usd(gift.giftCents)}`
+                      : usd(gift.giftCents)}
+                  </Txt>
                   <Txt kind="soft">
                     {new Date(gift.createdAt).toLocaleDateString()}
                     {gift.status === "refunded" ? ", refunded" : ""}

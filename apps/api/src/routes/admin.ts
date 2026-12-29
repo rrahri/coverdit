@@ -7,8 +7,10 @@ import {
   AppSettingsSchema,
   type AuditEntry,
   SiteSettingsSchema,
+  type WallManager,
+  WallManagerInputSchema,
 } from "@coverdit/shared";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb } from "../db/client";
 import {
@@ -21,6 +23,9 @@ import {
   userPasswords,
   userSessions,
   users,
+  wallItems,
+  wallManagers,
+  wallUnits,
 } from "../db/schema";
 import {
   type AdminEnv,
@@ -360,10 +365,115 @@ for (const action of ["hide", "unhide"] as const) {
   });
 }
 
-// Removes a website sign-up for good, logo and map pin included.
+// Who may manage a business's wall from the app.
+async function managersOf(databaseUrl: string, signupId: string) {
+  const db = getDb(databaseUrl);
+  const rows = await db
+    .select({ userId: users.id, email: users.email, name: users.name })
+    .from(wallManagers)
+    .innerJoin(users, eq(users.id, wallManagers.userId))
+    .where(eq(wallManagers.signupId, signupId))
+    .orderBy(asc(users.email));
+  const checked = new Set(
+    (
+      await db.select({ userId: userIdentities.userId }).from(userIdentities)
+    ).map((row) => row.userId),
+  );
+  const managers: WallManager[] = rows.map((row) => ({
+    ...row,
+    emailChecked: checked.has(row.userId),
+  }));
+  return managers;
+}
+
+admin.get("/signups/:id/managers", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  return c.json({ managers: await managersOf(c.env.DATABASE_URL, id) });
+});
+
+// Lets an existing app account manage the wall. The admin vouches that the account
+// belongs to the business; a matching email alone proves nothing.
+admin.post("/signups/:id/managers", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const parsed = WallManagerInputSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const db = getDb(c.env.DATABASE_URL);
+  const [place] = await db
+    .select({ name: signups.organizationName })
+    .from(signups)
+    .where(and(eq(signups.id, id), eq(signups.kind, "organization")))
+    .limit(1);
+  if (!place) return c.json({ error: "not_found" }, 404);
+  const [user] = await db
+    .select({ id: users.id, email: users.email })
+    .from(users)
+    .where(eq(users.email, parsed.data.email))
+    .limit(1);
+  if (!user) return c.json({ error: "no_account" }, 404);
+  await db
+    .insert(wallManagers)
+    .values({ signupId: id, userId: user.id })
+    .onConflictDoNothing();
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "wall_manager_added",
+    id,
+    `${user.email} for ${place.name ?? "a business"}`,
+  );
+  return c.json({ managers: await managersOf(c.env.DATABASE_URL, id) });
+});
+
+admin.delete("/signups/:id/managers/:userId", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  const userId = c.req.param("userId");
+  if (!UUID.test(id) || !UUID.test(userId)) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const db = getDb(c.env.DATABASE_URL);
+  const [gone] = await db
+    .delete(wallManagers)
+    .where(and(eq(wallManagers.signupId, id), eq(wallManagers.userId, userId)))
+    .returning({ userId: wallManagers.userId });
+  if (!gone) return c.json({ error: "not_found" }, 404);
+  const [user] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "wall_manager_removed",
+    id,
+    user?.email,
+  );
+  return c.json({ managers: await managersOf(c.env.DATABASE_URL, id) });
+});
+
+// Removes a website sign-up for good, logo and map pin included. Refused while
+// something a giver paid for is still waiting on its wall, because deleting the
+// business would make that money's purpose disappear.
 admin.delete("/signups/:id", requireAdmin, async (c) => {
   const id = c.req.param("id");
   if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const [paid] = await getDb(c.env.DATABASE_URL)
+    .select({ id: wallUnits.id })
+    .from(wallUnits)
+    .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
+    .where(
+      and(
+        eq(wallItems.signupId, id),
+        isNotNull(wallUnits.giftId),
+        inArray(wallUnits.status, ["available", "held"]),
+      ),
+    )
+    .limit(1);
+  if (paid) return c.json({ error: "has_covered_items" }, 409);
   const [row] = await getDb(c.env.DATABASE_URL)
     .delete(signups)
     .where(eq(signups.id, id))

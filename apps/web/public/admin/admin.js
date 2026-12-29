@@ -360,6 +360,116 @@ function mapControls(signup) {
   return [actions, editor];
 }
 
+// Who may manage this business's wall from the app. Opens on demand, so the list of
+// sign-ups does not ask the server about every business.
+function managerControls(signup) {
+  const wrap = el("div", { className: "managers" });
+  const open = el(
+    "button",
+    { type: "button", className: "btn btn-outline" },
+    "Who manages the wall",
+  );
+  const panel = el("div", { className: "managers-panel", hidden: true });
+  const list = el("ul", { className: "managers-list" });
+  const email = el("input", {
+    type: "email",
+    maxLength: 254,
+    autocomplete: "off",
+    placeholder: "Email of their app account",
+  });
+  email.setAttribute("aria-label", "Email of the app account to add");
+  const add = el(
+    "button",
+    { type: "button", className: "btn btn-navy" },
+    "Add",
+  );
+
+  const show = (managers) => {
+    list.replaceChildren(
+      ...(managers.length
+        ? managers.map((person) => {
+            const remove = el(
+              "button",
+              { type: "button", className: "btn btn-outline" },
+              "Remove",
+            );
+            remove.addEventListener("click", async () => {
+              remove.disabled = true;
+              const result = await api(
+                `/signups/${signup.id}/managers/${person.userId}`,
+                { method: "DELETE" },
+              );
+              if (result.ok) {
+                show(result.data.managers);
+                notify(`${person.email} no longer manages this wall.`);
+              } else {
+                remove.disabled = false;
+                notify("That did not save. Try again.", true);
+              }
+            });
+            return el(
+              "li",
+              {},
+              el(
+                "span",
+                {},
+                person.email,
+                person.emailChecked
+                  ? ""
+                  : " (signs in with a password; nobody has checked this email)",
+              ),
+              remove,
+            );
+          })
+        : [el("li", {}, "Nobody yet.")]),
+    );
+  };
+
+  open.addEventListener("click", async () => {
+    if (!panel.hidden) {
+      panel.hidden = true;
+      return;
+    }
+    const result = await api(`/signups/${signup.id}/managers`);
+    if (!result.ok) return notify("That did not load. Try again.", true);
+    show(result.data.managers);
+    panel.hidden = false;
+  });
+  add.addEventListener("click", async () => {
+    const value = email.value.trim();
+    if (!value) return email.focus();
+    add.disabled = true;
+    const result = await api(`/signups/${signup.id}/managers`, {
+      body: { email: value },
+    });
+    add.disabled = false;
+    if (result.ok) {
+      email.value = "";
+      show(result.data.managers);
+      notify(`${value} can now manage this wall in the app, under You.`);
+    } else {
+      notify(
+        result.status === 404
+          ? "No app account has that email. Ask them to sign in to the app first."
+          : "That did not save. Check the email and try again.",
+        true,
+      );
+    }
+  });
+
+  panel.append(
+    el(
+      "p",
+      { className: "note" },
+      "These app accounts can add items and prices, put up their own, and hand over what people claim. Add only an account you know belongs to the business.",
+    ),
+    list,
+    el("div", { className: "managers-add" }, email, add),
+  );
+  wrap.append(open, panel);
+  return wrap;
+}
+
 const FILTERS = {
   hidden: () => true,
   all: () => true,
@@ -503,6 +613,7 @@ function signupRow(signup) {
     });
     row.append(button);
     if (signup.address) row.append(...mapControls(signup));
+    row.append(managerControls(signup));
   }
   const who = signup.organizationName ?? signup.name ?? signup.email;
   row.append(
@@ -513,6 +624,14 @@ function signupRow(signup) {
         : `Delete the sign-up from ${who}? This cannot be undone.`,
       async () => {
         const result = await api(`/signups/${signup.id}`, { method: "DELETE" });
+        if (result.status === 409) {
+          notify(
+            `${who} cannot be deleted yet: items a giver paid for are still waiting on its wall. Hide it instead.`,
+            true,
+          );
+          await loadSignups();
+          return true;
+        }
         if (!result.ok) return false;
         notify(`The sign-up from ${who} is deleted.`);
         await loadSignups();
@@ -841,15 +960,28 @@ const APP_FIELDS = [
     "payments.defaultTipPercent",
     "the percent chosen at first (it must be one of the choices)",
   ],
+  ["wall.holdMinutes", "how long a claim is held (5 to 1440 minutes)"],
+  ["wall.maxActiveTickets", "how many a person may hold at once (1 to 5)"],
+  ["wall.maxClaimsPerDay", "the claims a person may make in a day (1 to 20)"],
+  ["wall.maxItemCents", "the highest price for one item (up to $1,000)"],
   ["welcome.videoUrl", "the video address (it must start with https://)"],
   ["loading.maxMs", "the longest wait (0 to 6 seconds)"],
   ["motion.speed", "the length of animations (0.5 to 2)"],
 ];
 
+let savedWall = {};
+
 async function loadApp() {
   const result = await api("/app-settings");
   if (!result.ok) return;
-  const { payments, welcome, loading, motion } = result.data;
+  const { payments, wall, welcome, loading, motion } = result.data;
+  // Kept whole, so wall settings this form does not show are saved back unchanged.
+  savedWall = wall;
+  $("app-claims-on").checked = wall.claimsEnabled;
+  $("app-hold").value = wall.holdMinutes;
+  $("app-holding").value = wall.maxActiveTickets;
+  $("app-per-day").value = wall.maxClaimsPerDay;
+  $("app-item-max").value = dollars(wall.maxItemCents);
   $("app-pay-on").checked = payments.enabled;
   $("app-presets").value = payments.presetCents.map(dollars).join(", ");
   $("app-min").value = dollars(payments.minCents);
@@ -878,6 +1010,14 @@ $("app-form").addEventListener("submit", async (event) => {
       maxCents: toCents($("app-max").value),
       tipPercents: list($("app-tips").value).map(Number),
       defaultTipPercent: number($("app-tip").value),
+    },
+    wall: {
+      ...savedWall,
+      claimsEnabled: $("app-claims-on").checked,
+      holdMinutes: number($("app-hold").value),
+      maxActiveTickets: number($("app-holding").value),
+      maxClaimsPerDay: number($("app-per-day").value),
+      maxItemCents: toCents($("app-item-max").value),
     },
     welcome: {
       videoEnabled: $("app-video-on").checked,
@@ -928,6 +1068,8 @@ const ACTIONS = {
   signup_shown: ["Brought back the sign-up from", "add"],
   user_hidden: ["Hid the app account of", "remove"],
   user_shown: ["Brought back the app account of", "add"],
+  wall_manager_added: ["Let an app account manage a wall:", "add"],
+  wall_manager_removed: ["Stopped an app account managing a wall:", "remove"],
 };
 
 const dayKey = (date) =>

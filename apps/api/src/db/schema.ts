@@ -1,6 +1,8 @@
 import {
+  type AnyPgColumn,
   boolean,
   doublePrecision,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -79,6 +81,13 @@ export const gifts = pgTable("gifts", {
   userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
   giftCents: integer("gift_cents").notNull(),
   tipCents: integer("tip_cents").notNull(),
+  // Set when the gift covers items on a wall. The name is kept for the receipt in
+  // case the item is later renamed or removed.
+  itemId: uuid("item_id").references((): AnyPgColumn => wallItems.id, {
+    onDelete: "set null",
+  }),
+  itemName: text("item_name"),
+  quantity: integer("quantity").notNull().default(1),
   status: text("status").notNull().default("pending"), // "pending" | "paid" | "refunded"
   stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
   paidAt: timestamp("paid_at", { withTimezone: true }),
@@ -187,3 +196,76 @@ export const settings = pgTable("settings", {
     .notNull()
     .defaultNow(),
 });
+
+// One kind of thing a business offers on its wall. A price of 0 is something the
+// business gives for free. Removing an item sets archivedAt; the row stays for the
+// gifts and units that point at it.
+export const wallItems = pgTable(
+  "wall_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    signupId: uuid("signup_id")
+      .notNull()
+      .references(() => signups.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    priceCents: integer("price_cents").notNull(),
+    // False while the business has paused it: givers cannot cover more.
+    active: boolean("active").notNull().default(true),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("wall_items_signup_idx").on(t.signupId)],
+);
+
+// One covered item waiting on a wall. A giver's paid gift makes one per item bought
+// (giftId set); a business putting up its own stock makes them with no gift.
+// "held" with heldUntil in the past counts as available again; nothing sweeps it.
+export const wallUnits = pgTable(
+  "wall_units",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => wallItems.id, { onDelete: "cascade" }),
+    giftId: uuid("gift_id").references(() => gifts.id, {
+      onDelete: "set null",
+    }),
+    status: text("status").notNull().default("available"), // "available" | "held" | "redeemed" | "void"
+    heldBy: uuid("held_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    heldUntil: timestamp("held_until", { withTimezone: true }),
+    // Shown on the person's phone and typed in by the business. Not a secret worth
+    // hashing: it is useless once redeemed or expired.
+    code: text("code"),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    redeemedAt: timestamp("redeemed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("wall_units_item_status_idx").on(t.itemId, t.status),
+    index("wall_units_held_by_idx").on(t.heldBy),
+  ],
+);
+
+// App accounts an admin has allowed to manage a business's wall.
+export const wallManagers = pgTable(
+  "wall_managers",
+  {
+    signupId: uuid("signup_id")
+      .notNull()
+      .references(() => signups.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.signupId, t.userId] })],
+);

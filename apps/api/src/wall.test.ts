@@ -1,0 +1,684 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { DEFAULT_APP_SETTINGS } from "@coverdit/shared";
+import { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as schema from "./db/schema";
+
+// An in-memory Postgres with the real migrations, as in the other API tests.
+const pg = new PGlite();
+const db = drizzle(pg, { schema });
+vi.mock("./db/client", () => ({ getDb: () => db }));
+vi.mock("./lib/geocode", () => ({ geocode: async () => null }));
+
+const createIntent = vi.fn();
+let webhookEvent: unknown;
+vi.mock("stripe", () => ({
+  default: class {
+    static createFetchHttpClient() {}
+    static createSubtleCryptoProvider() {}
+    paymentIntents = { create: createIntent };
+    webhooks = { constructEventAsync: async () => webhookEvent };
+  },
+}));
+
+const { app } = await import("./index");
+
+const ADMIN = "ada@example.org";
+const env = {
+  DATABASE_URL: "unused",
+  STRIPE_SECRET_KEY: "sk_test_x",
+  STRIPE_PUBLISHABLE_KEY: "pk_test_x",
+  STRIPE_WEBHOOK_SECRET: "unused",
+  ADMIN_EMAILS: ADMIN,
+  ADMIN_SETUP_CODE: "correct-horse-battery-staple",
+  ASSETS: { fetch: async () => new Response("no file", { status: 404 }) },
+};
+
+function call(
+  path: string,
+  options: {
+    method?: string;
+    body?: unknown;
+    token?: string;
+    cookie?: string;
+    headers?: Record<string, string>;
+  } = {},
+) {
+  return app.request(
+    path,
+    {
+      method: options.method ?? (options.body ? "POST" : "GET"),
+      headers: {
+        "content-type": "application/json",
+        ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+        ...(options.cookie ? { cookie: options.cookie } : {}),
+        ...options.headers,
+      },
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    },
+    env,
+  );
+}
+const json = async <T>(response: Response | Promise<Response>) =>
+  (await (await response).json()) as T;
+
+// A new app account, signed in with an email and a password.
+async function person(email: string) {
+  const { token, account } = await json<{
+    token: string;
+    account: { id: string };
+  }>(
+    call("/auth/sign-in", {
+      body: {
+        provider: "password",
+        email,
+        password: "correct horse",
+        create: true,
+      },
+    }),
+  );
+  return { token, id: account.id };
+}
+
+async function business(name: string, approved = true) {
+  const [row] = await db
+    .insert(schema.signups)
+    .values({
+      kind: "organization",
+      email: `${name.toLowerCase().replace(/\W+/g, "-")}@example.org`,
+      organizationName: name,
+      organizationType: "one_location",
+      address: "230 Auburn Ave NE",
+      city: "Atlanta",
+      state: "GA",
+      postalCode: "30303",
+      category: "cafe",
+      latitude: 33.755,
+      longitude: -84.38,
+      approvedAt: approved ? new Date() : null,
+    })
+    .returning({ id: schema.signups.id });
+  return row?.id as string;
+}
+
+async function saveSettings(wall: object = {}, paymentsOn = true) {
+  const value = {
+    ...DEFAULT_APP_SETTINGS,
+    payments: { ...DEFAULT_APP_SETTINGS.payments, enabled: paymentsOn },
+    wall: { ...DEFAULT_APP_SETTINGS.wall, ...wall },
+  };
+  await db
+    .insert(schema.settings)
+    .values({ key: "app", value })
+    .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+}
+
+type Wall = {
+  merchant: { name: string; available: number };
+  items: {
+    id: string;
+    name: string;
+    priceCents: number;
+    active: boolean;
+    available: number;
+  }[];
+};
+const wallOf = (id: string) => json<Wall>(call(`/merchants/${id}/wall`));
+type Managed = {
+  walls: {
+    id: string;
+    live: boolean;
+    items: {
+      id: string;
+      name: string;
+      available: number;
+      ownStock: number;
+      held: number;
+      redeemed: number;
+    }[];
+    holds: { itemName: string }[];
+  }[];
+};
+type Ticket = { id: string; code: string; itemName: string; expiresAt: string };
+
+// A business with one manager, ready for items.
+async function managedWall(name = "Corner Cafe") {
+  const wallId = await business(name);
+  const owner = await person(`owner-${Math.random()}@example.org`);
+  await db
+    .insert(schema.wallManagers)
+    .values({ signupId: wallId, userId: owner.id });
+  const addItem = async (item: object) =>
+    (
+      await json<{ id: string }>(
+        call(`/business/walls/${wallId}/items`, {
+          token: owner.token,
+          body: item,
+        }),
+      )
+    ).id;
+  const stock = (itemId: string, count: number) =>
+    call(`/business/items/${itemId}/stock`, {
+      method: "PUT",
+      token: owner.token,
+      body: { count },
+    });
+  return { wallId, owner, addItem, stock };
+}
+
+const hook = async (event: unknown) => {
+  webhookEvent = event;
+  return call("/webhooks/stripe", {
+    method: "POST",
+    headers: { "stripe-signature": "x" },
+    body: {},
+  });
+};
+
+beforeAll(async () => {
+  const folder = join(import.meta.dirname, "../drizzle");
+  for (const file of readdirSync(folder)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()) {
+    await pg.exec(readFileSync(join(folder, file), "utf8"));
+  }
+});
+
+beforeEach(async () => {
+  await db.delete(schema.gifts);
+  await db.delete(schema.signups);
+  await db.delete(schema.users);
+  await db.delete(schema.settings);
+  await db.delete(schema.stripeEvents);
+  createIntent.mockReset();
+  createIntent.mockResolvedValue({ id: "pi_1", client_secret: "pi_1_secret" });
+});
+
+describe("managing a wall", () => {
+  it("is only for the accounts an admin has named", async () => {
+    const { wallId, owner, addItem } = await managedWall();
+    const stranger = await person("stranger@example.org");
+    const coffee = { name: "Coffee", priceCents: 300 };
+
+    const path = `/business/walls/${wallId}/items`;
+    expect((await call(path, { body: coffee })).status).toBe(401);
+    expect(
+      (await call(path, { body: coffee, token: stranger.token })).status,
+    ).toBe(404);
+    const itemId = await addItem(coffee);
+
+    for (const [method, url, body] of [
+      ["PUT", `/business/items/${itemId}`, { ...coffee, priceCents: 1 }],
+      ["PUT", `/business/items/${itemId}/stock`, { count: 5 }],
+      ["DELETE", `/business/items/${itemId}`, undefined],
+      ["POST", `/business/walls/${wallId}/redeem`, { code: "ABCDEF" }],
+    ] as const) {
+      const res = await call(url, { method, body, token: stranger.token });
+      expect(res.status).toBe(404);
+    }
+    expect(
+      (await json<Managed>(call("/business", { token: stranger.token }))).walls,
+    ).toEqual([]);
+    const mine = await json<Managed>(call("/business", { token: owner.token }));
+    expect(mine.walls).toMatchObject([
+      { id: wallId, live: true, items: [{ name: "Coffee", available: 0 }] },
+    ]);
+  });
+
+  it("adds, changes, pauses and removes items within the admin's limits", async () => {
+    await saveSettings({ maxItemCents: 1000, maxItems: 2 });
+    const { wallId, owner, addItem, stock } = await managedWall();
+    const post = (body: object) =>
+      call(`/business/walls/${wallId}/items`, { token: owner.token, body });
+
+    expect((await post({ name: "", priceCents: 300 })).status).toBe(400);
+    expect((await post({ name: "Feast", priceCents: 1001 })).status).toBe(422);
+    const coffee = await addItem({ name: "Coffee", priceCents: 300 });
+    const soup = await addItem({
+      name: "Soup",
+      priceCents: 0,
+      description: "From our kitchen",
+    });
+    expect((await post({ name: "Third", priceCents: 100 })).status).toBe(422);
+
+    await call(`/business/items/${coffee}`, {
+      method: "PUT",
+      token: owner.token,
+      body: { name: "Large coffee", priceCents: 450, active: false },
+    });
+    // Paused with none waiting: off the public wall.
+    expect((await wallOf(wallId)).items.map((i) => i.name)).toEqual(["Soup"]);
+
+    // The business puts up its own stock, then takes some back.
+    expect((await stock(soup, 51)).status).toBe(422);
+    await stock(soup, 4);
+    await stock(soup, 1);
+    await stock(coffee, 2);
+    const wall = await wallOf(wallId);
+    expect(wall.merchant.available).toBe(3);
+    expect(wall.items).toMatchObject([
+      { name: "Large coffee", priceCents: 450, active: false, available: 2 },
+      { name: "Soup", priceCents: 0, available: 1 },
+    ]);
+    const list = await json<{
+      merchants: { id: string; available: number }[];
+    }>(call("/merchants"));
+    expect(list.merchants.find((m) => m.id === wallId)?.available).toBe(3);
+
+    // Removing an item takes its own stock with it.
+    expect(
+      (
+        await call(`/business/items/${soup}`, {
+          method: "DELETE",
+          token: owner.token,
+        })
+      ).status,
+    ).toBe(204);
+    expect((await wallOf(wallId)).items.map((i) => i.name)).toEqual([
+      "Large coffee",
+    ]);
+  });
+
+  it("shows no wall for a business that is not approved or is hidden", async () => {
+    const waiting = await business("Not Yet", false);
+    expect((await call(`/merchants/${waiting}/wall`)).status).toBe(404);
+    const { wallId } = await managedWall();
+    await db
+      .update(schema.signups)
+      .set({ hiddenAt: new Date() })
+      .where(eq(schema.signups.id, wallId));
+    expect((await call(`/merchants/${wallId}/wall`)).status).toBe(404);
+    expect((await call("/merchants/nonsense/wall")).status).toBe(404);
+  });
+});
+
+describe("claiming", () => {
+  it("holds one item for a signed-in person and hands it over once, by code", async () => {
+    const { wallId, owner, addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 0 });
+    await stock(soup, 2);
+    const claim = `/wall/items/${soup}/claim`;
+
+    expect((await call(claim, { method: "POST" })).status).toBe(401);
+    const ana = await person("ana@example.org");
+    const made = await call(claim, { method: "POST", token: ana.token });
+    expect(made.status).toBe(201);
+    const ticket = (await made.json()) as Ticket;
+    expect(ticket.code).toMatch(/^[A-Z2-9]{6}$/);
+    expect(ticket.itemName).toBe("Soup");
+    expect(new Date(ticket.expiresAt).getTime()).toBeGreaterThan(Date.now());
+    expect((await wallOf(wallId)).items[0]?.available).toBe(1);
+    expect(
+      (
+        await json<{ tickets: Ticket[] }>(
+          call("/tickets", { token: ana.token }),
+        )
+      ).tickets,
+    ).toMatchObject([{ id: ticket.id, code: ticket.code }]);
+    const managed = await json<Managed>(
+      call("/business", { token: owner.token }),
+    );
+    expect(managed.walls[0]?.holds).toMatchObject([{ itemName: "Soup" }]);
+    expect(managed.walls[0]?.items[0]).toMatchObject({ held: 1, available: 1 });
+
+    const redeem = (code: string, token = owner.token) =>
+      call(`/business/walls/${wallId}/redeem`, { token, body: { code } });
+    expect((await redeem("ZZZZZZ")).status).toBe(404);
+    // Another business cannot take the code.
+    const other = await managedWall("Other Place");
+    expect(
+      (
+        await call(`/business/walls/${other.wallId}/redeem`, {
+          token: other.owner.token,
+          body: { code: ticket.code },
+        })
+      ).status,
+    ).toBe(404);
+    const done = await redeem(ticket.code.toLowerCase());
+    expect(done.status).toBe(200);
+    expect(await done.json()).toEqual({ itemName: "Soup" });
+    expect((await redeem(ticket.code)).status).toBe(404);
+    expect(
+      (
+        await json<{ tickets: Ticket[] }>(
+          call("/tickets", { token: ana.token }),
+        )
+      ).tickets,
+    ).toEqual([]);
+    expect(
+      (await json<Managed>(call("/business", { token: owner.token }))).walls[0]
+        ?.items[0],
+    ).toMatchObject({ held: 0, redeemed: 1, available: 1 });
+  });
+
+  it("stops at the admin's limits and when nothing is left", async () => {
+    await saveSettings({ maxActiveTickets: 1, maxClaimsPerDay: 2 });
+    const { addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 0 });
+    await stock(soup, 3);
+    const ana = await person("ana@example.org");
+    const claim = (token: string) =>
+      call(`/wall/items/${soup}/claim`, { method: "POST", token });
+
+    const first = (await (await claim(ana.token)).json()) as Ticket;
+    expect((await claim(ana.token)).status).toBe(409);
+    // Giving one back frees the person to claim again, and does not use up the day.
+    expect(
+      (
+        await call(`/tickets/${first.id}`, {
+          method: "DELETE",
+          token: ana.token,
+        })
+      ).status,
+    ).toBe(204);
+    expect((await claim(ana.token)).status).toBe(201);
+    await db
+      .update(schema.wallUnits)
+      .set({ status: "redeemed" })
+      .where(eq(schema.wallUnits.heldBy, ana.id));
+    expect((await claim(ana.token)).status).toBe(201);
+    await db
+      .update(schema.wallUnits)
+      .set({ status: "redeemed" })
+      .where(eq(schema.wallUnits.heldBy, ana.id));
+    expect((await claim(ana.token)).status).toBe(429);
+
+    const ben = await person("ben@example.org");
+    expect((await claim(ben.token)).status).toBe(201);
+    const cy = await person("cy@example.org");
+    const none = await claim(cy.token);
+    expect(none.status).toBe(409);
+    expect(await none.json()).toEqual({ error: "none_left" });
+
+    await saveSettings({ claimsEnabled: false });
+    expect((await claim(cy.token)).status).toBe(503);
+  });
+
+  it("puts an item back on the wall when its hold runs out", async () => {
+    const { wallId, owner, addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 0 });
+    await stock(soup, 1);
+    const ana = await person("ana@example.org");
+    const ticket = (await (
+      await call(`/wall/items/${soup}/claim`, {
+        method: "POST",
+        token: ana.token,
+      })
+    ).json()) as Ticket;
+    expect((await wallOf(wallId)).items[0]?.available).toBe(0);
+
+    await db
+      .update(schema.wallUnits)
+      .set({ heldUntil: new Date(Date.now() - 1000) })
+      .where(eq(schema.wallUnits.id, ticket.id));
+    expect((await wallOf(wallId)).items[0]?.available).toBe(1);
+    expect(
+      (
+        await json<{ tickets: Ticket[] }>(
+          call("/tickets", { token: ana.token }),
+        )
+      ).tickets,
+    ).toEqual([]);
+    const late = await call(`/business/walls/${wallId}/redeem`, {
+      token: owner.token,
+      body: { code: ticket.code },
+    });
+    expect(late.status).toBe(410);
+
+    // Someone else can take it, with a code of their own.
+    const ben = await person("ben@example.org");
+    const again = await call(`/wall/items/${soup}/claim`, {
+      method: "POST",
+      token: ben.token,
+    });
+    expect(again.status).toBe(201);
+    expect(((await again.json()) as Ticket).id).toBe(ticket.id);
+  });
+});
+
+describe("covering an item", () => {
+  const paid = (giftId: string, event = "evt_1") =>
+    hook({
+      id: event,
+      type: "payment_intent.succeeded",
+      data: { object: { id: "pi_1", metadata: { giftId } } },
+    });
+
+  it("charges the business's price and puts the items up only once Stripe has the money", async () => {
+    await saveSettings();
+    const { wallId, owner, addItem } = await managedWall();
+    const coffee = await addItem({ name: "Coffee", priceCents: 300 });
+    const free = await addItem({ name: "Soup", priceCents: 0 });
+    const giver = await person("giver@example.org");
+    const give = (body: object) =>
+      call("/gifts", {
+        token: giver.token,
+        body: {
+          requestId: crypto.randomUUID(),
+          tipPercent: 10,
+          itemId: coffee,
+          quantity: 2,
+          giftCents: 600,
+          ...body,
+        },
+      });
+
+    // Not what the wall says, something free, or something that is not there.
+    const stale = await give({ giftCents: 500 });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({
+      error: "price_changed",
+      priceCents: 300,
+    });
+    expect((await give({ itemId: free, giftCents: 0 })).status).toBe(404);
+    expect((await give({ itemId: crypto.randomUUID() })).status).toBe(404);
+    expect((await give({ quantity: 11, giftCents: 3300 })).status).toBe(400);
+
+    const made = await give({});
+    expect(made.status).toBe(201);
+    const { giftId, totalCents } = (await made.json()) as {
+      giftId: string;
+      totalCents: number;
+    };
+    expect(totalCents).toBe(660);
+    expect(createIntent.mock.calls[0]?.[0]).toMatchObject({ amount: 660 });
+    expect((await wallOf(wallId)).items[0]?.available).toBe(0);
+
+    await paid(giftId);
+    expect((await wallOf(wallId)).items[0]?.available).toBe(2);
+    // Stripe sending the same news again adds nothing.
+    await paid(giftId, "evt_2");
+    expect((await wallOf(wallId)).items[0]?.available).toBe(2);
+    expect(
+      (await json<{ gifts: object[] }>(call("/gifts", { token: giver.token })))
+        .gifts,
+    ).toMatchObject([{ itemName: "Coffee", quantity: 2, giftCents: 600 }]);
+
+    // The business cannot take away what a giver paid for, or remove the item.
+    await call(`/business/items/${coffee}/stock`, {
+      method: "PUT",
+      token: owner.token,
+      body: { count: 0 },
+    });
+    expect((await wallOf(wallId)).items[0]?.available).toBe(2);
+    const remove = await call(`/business/items/${coffee}`, {
+      method: "DELETE",
+      token: owner.token,
+    });
+    expect(remove.status).toBe(409);
+
+    // Paused, it can still be claimed but not covered again.
+    await call(`/business/items/${coffee}`, {
+      method: "PUT",
+      token: owner.token,
+      body: { name: "Coffee", priceCents: 300, active: false },
+    });
+    expect(
+      (await wallOf(wallId)).items.find((item) => item.id === coffee),
+    ).toMatchObject({ name: "Coffee", active: false, available: 2 });
+    expect((await give({})).status).toBe(404);
+  });
+
+  it("takes refunded items off the wall, except one already claimed", async () => {
+    await saveSettings();
+    const { wallId, addItem } = await managedWall();
+    const coffee = await addItem({ name: "Coffee", priceCents: 300 });
+    const giver = await person("giver@example.org");
+    const { giftId } = await json<{ giftId: string }>(
+      call("/gifts", {
+        token: giver.token,
+        body: {
+          requestId: crypto.randomUUID(),
+          tipPercent: 0,
+          itemId: coffee,
+          quantity: 2,
+          giftCents: 600,
+        },
+      }),
+    );
+    await paid(giftId);
+    const ana = await person("ana@example.org");
+    await call(`/wall/items/${coffee}/claim`, {
+      method: "POST",
+      token: ana.token,
+    });
+
+    await hook({
+      id: "evt_3",
+      type: "charge.refunded",
+      data: { object: { refunded: true, payment_intent: "pi_1" } },
+    });
+    expect((await wallOf(wallId)).items[0]?.available).toBe(0);
+    expect(
+      (
+        await json<{ tickets: Ticket[] }>(
+          call("/tickets", { token: ana.token }),
+        )
+      ).tickets,
+    ).toHaveLength(1);
+  });
+
+  it("still takes a gift of any amount, with nothing on a wall", async () => {
+    await saveSettings();
+    const { wallId, addItem } = await managedWall();
+    await addItem({ name: "Coffee", priceCents: 300 });
+    const giver = await person("giver@example.org");
+    const { giftId } = await json<{ giftId: string }>(
+      call("/gifts", {
+        token: giver.token,
+        body: {
+          requestId: crypto.randomUUID(),
+          tipPercent: 0,
+          giftCents: 2500,
+        },
+      }),
+    );
+    await paid(giftId);
+    expect((await wallOf(wallId)).merchant.available).toBe(0);
+    expect(
+      (await json<{ gifts: object[] }>(call("/gifts", { token: giver.token })))
+        .gifts,
+    ).toMatchObject([{ itemName: null, quantity: 1, status: "paid" }]);
+  });
+});
+
+describe("an admin naming who manages a wall", () => {
+  it("adds and removes an existing app account, and writes it down", async () => {
+    const setup = await call("/admin/api/setup", {
+      body: {
+        email: ADMIN,
+        password: "a long enough password",
+        setupCode: env.ADMIN_SETUP_CODE,
+      },
+    });
+    const cookie = (setup.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const wallId = await business("Corner Cafe");
+    const owner = await person("owner@example.org");
+    const path = `/admin/api/signups/${wallId}/managers`;
+    type Managers = { managers: { userId: string; emailChecked: boolean }[] };
+
+    expect((await call(path)).status).toBe(401);
+    expect(
+      (await call(path, { cookie, body: { email: "nobody@example.org" } }))
+        .status,
+    ).toBe(404);
+    const added = await call(path, {
+      cookie,
+      body: { email: "Owner@Example.org" },
+    });
+    expect(added.status).toBe(200);
+    // A password-only account: nobody has checked the email.
+    expect(((await added.json()) as Managers).managers).toEqual([
+      {
+        userId: owner.id,
+        email: "owner@example.org",
+        name: null,
+        emailChecked: false,
+      },
+    ]);
+    expect(
+      (await json<Managed>(call("/business", { token: owner.token }))).walls,
+    ).toHaveLength(1);
+
+    const removed = await call(`${path}/${owner.id}`, {
+      method: "DELETE",
+      cookie,
+    });
+    expect(((await removed.json()) as Managers).managers).toEqual([]);
+    expect(
+      (await json<Managed>(call("/business", { token: owner.token }))).walls,
+    ).toEqual([]);
+
+    const audit = await json<{ entries: { action: string }[] }>(
+      call("/admin/api/audit", { cookie }),
+    );
+    const actions = audit.entries.map((entry) => entry.action);
+    expect(actions).toContain("wall_manager_added");
+    expect(actions).toContain("wall_manager_removed");
+  });
+
+  it("will not delete a business while a giver's item is waiting on its wall", async () => {
+    await saveSettings();
+    await db.delete(schema.admins);
+    const setup = await call("/admin/api/setup", {
+      body: {
+        email: ADMIN,
+        password: "a long enough password",
+        setupCode: env.ADMIN_SETUP_CODE,
+      },
+    });
+    const cookie = (setup.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const { wallId, addItem } = await managedWall();
+    const coffee = await addItem({ name: "Coffee", priceCents: 300 });
+    const giver = await person("giver@example.org");
+    const { giftId } = await json<{ giftId: string }>(
+      call("/gifts", {
+        token: giver.token,
+        body: {
+          requestId: crypto.randomUUID(),
+          tipPercent: 0,
+          itemId: coffee,
+          giftCents: 300,
+        },
+      }),
+    );
+    await hook({
+      id: "evt_9",
+      type: "payment_intent.succeeded",
+      data: { object: { id: "pi_1", metadata: { giftId } } },
+    });
+    const remove = () =>
+      call(`/admin/api/signups/${wallId}`, { method: "DELETE", cookie });
+    expect((await remove()).status).toBe(409);
+    await db
+      .update(schema.wallUnits)
+      .set({ status: "redeemed" })
+      .where(eq(schema.wallUnits.giftId, giftId));
+    expect((await remove()).status).toBe(200);
+    // The gift stays in the books.
+    expect(await db.select().from(schema.gifts)).toHaveLength(1);
+  });
+});

@@ -1,0 +1,374 @@
+import type { ManagedItem, ManagedWall } from "@coverdit/shared";
+import {
+  PressScale,
+  RiseIn,
+  SkeletonHandoff,
+  ToggleSquash,
+  colors,
+  useMotion,
+} from "@coverdit/ui";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
+import { TextInput, View } from "react-native";
+import { BackLink } from "../components/BackLink";
+import { Screen } from "../components/Screen";
+import { Txt } from "../components/Txt";
+import { ApiError, api } from "../lib/api";
+import { useConfig } from "../lib/config";
+import { centsFromText, usdShort } from "../lib/format";
+import { shared } from "../lib/styles";
+
+function problemText(err: unknown): string {
+  switch (err instanceof ApiError ? err.code : "") {
+    case "code_not_found":
+      return "That code is not for this place, or it was already used.";
+    case "code_expired":
+      return "That code ran out of time. The item is back on the wall.";
+    case "price_too_high":
+      return "That price is above the most Coverdit allows for one item.";
+    case "too_many_items":
+      return "This wall has as many items as Coverdit allows. Remove one first.";
+    case "too_many":
+      return "That is more than Coverdit allows you to put up at once.";
+    case "has_covered_items":
+      return "A giver has paid for some of these and they are still waiting. Pause the item instead; it leaves the wall when the last one is claimed.";
+    case "invalid_request":
+      return "Check the name and the price.";
+    case "unreachable":
+      return "We couldn't reach Coverdit. Check your connection and try again.";
+    default:
+      return "That did not save. Try again.";
+  }
+}
+
+// The name, words and price of an item, for adding one or changing one.
+function ItemForm({
+  item,
+  onSave,
+  saveLabel,
+}: {
+  item?: ManagedItem;
+  onSave: (input: {
+    name: string;
+    description: string;
+    priceCents: number;
+    active: boolean;
+  }) => Promise<boolean>;
+  saveLabel: string;
+}) {
+  const { config } = useConfig();
+  const [name, setName] = useState(item?.name ?? "");
+  const [description, setDescription] = useState(item?.description ?? "");
+  const [price, setPrice] = useState(item ? String(item.priceCents / 100) : "");
+  const [active, setActive] = useState(item?.active ?? true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const max = config.settings.wall.maxItemCents;
+
+  const save = async () => {
+    const priceCents = centsFromText(price || "0");
+    if (!name.trim()) return setError("Give the item a name.");
+    if (priceCents === null || priceCents > max) {
+      return setError(
+        `Enter a price from $0 to ${usdShort(max)}. Use 0 for something you give for free.`,
+      );
+    }
+    setError(null);
+    setBusy(true);
+    const saved = await onSave({
+      name: name.trim(),
+      description: description.trim(),
+      priceCents,
+      active,
+    });
+    setBusy(false);
+    if (saved && !item) {
+      setName("");
+      setDescription("");
+      setPrice("");
+    }
+  };
+
+  return (
+    <View style={{ gap: 10 }}>
+      <TextInput
+        value={name}
+        onChangeText={setName}
+        placeholder="Name, like Hot meal"
+        placeholderTextColor={colors.text}
+        accessibilityLabel="Item name"
+        maxLength={60}
+        style={shared.input}
+      />
+      <TextInput
+        value={description}
+        onChangeText={setDescription}
+        placeholder="A few words about it (optional)"
+        placeholderTextColor={colors.text}
+        accessibilityLabel="A few words about it, optional"
+        maxLength={140}
+        style={shared.input}
+      />
+      <TextInput
+        value={price}
+        onChangeText={setPrice}
+        placeholder="Price in dollars, or 0 if free"
+        placeholderTextColor={colors.text}
+        accessibilityLabel="Price in dollars, or 0 if free"
+        keyboardType="decimal-pad"
+        maxLength={7}
+        style={shared.input}
+      />
+      {item ? (
+        <View style={shared.row}>
+          <ToggleSquash
+            value={active}
+            onChange={setActive}
+            label="Givers can cover more of this"
+          />
+          <Txt style={shared.grow}>Givers can cover more of this</Txt>
+        </View>
+      ) : null}
+      {error ? <Txt style={shared.error}>{error}</Txt> : null}
+      <PressScale
+        disabled={busy}
+        onPress={() => void save()}
+        style={[shared.solid, busy && shared.off]}
+      >
+        <Txt kind="strong" style={shared.white}>
+          {saveLabel}
+        </Txt>
+      </PressScale>
+    </View>
+  );
+}
+
+function ItemCard({
+  item,
+  run,
+}: {
+  item: ManagedItem;
+  run: (action: () => Promise<unknown>) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const fromGivers = item.available - item.ownStock;
+  return (
+    <View style={shared.card}>
+      <View style={shared.row}>
+        <View style={shared.grow}>
+          <Txt kind="strong">{item.name}</Txt>
+          <Txt kind="soft">
+            {item.available} waiting
+            {fromGivers > 0 ? ` (${fromGivers} paid for by givers)` : ""}
+            {item.held ? `, ${item.held} being held` : ""}
+            {item.redeemed ? `, ${item.redeemed} handed over` : ""}
+          </Txt>
+          {item.active ? null : (
+            <Txt kind="soft">Paused: givers cannot cover more.</Txt>
+          )}
+        </View>
+        <Txt kind="h2">
+          {item.priceCents ? usdShort(item.priceCents) : "Free"}
+        </Txt>
+      </View>
+
+      <Txt kind="soft">Put up by you, free to the person:</Txt>
+      <View style={shared.row}>
+        <PressScale
+          accessibilityLabel={`One fewer ${item.name} from you`}
+          disabled={item.ownStock === 0}
+          onPress={() =>
+            void run(() => api.setStock(item.id, item.ownStock - 1))
+          }
+          style={[shared.outline, item.ownStock === 0 && shared.off]}
+        >
+          <Txt kind="h2">−</Txt>
+        </PressScale>
+        <Txt kind="h2" accessibilityLabel={`${item.ownStock} from you`}>
+          {item.ownStock}
+        </Txt>
+        <PressScale
+          accessibilityLabel={`One more ${item.name} from you`}
+          onPress={() =>
+            void run(() => api.setStock(item.id, item.ownStock + 1))
+          }
+          style={shared.outline}
+        >
+          <Txt kind="h2">+</Txt>
+        </PressScale>
+        <View style={shared.grow} />
+        <PressScale onPress={() => setEditing(!editing)} style={shared.outline}>
+          <Txt kind="strong">{editing ? "Close" : "Change"}</Txt>
+        </PressScale>
+      </View>
+
+      {editing ? (
+        <>
+          <ItemForm
+            item={item}
+            saveLabel="Save changes"
+            onSave={async (input) => {
+              const saved = await run(() => api.saveItem(item.id, input));
+              if (saved) setEditing(false);
+              return saved;
+            }}
+          />
+          <PressScale
+            accessibilityLabel={`Remove ${item.name} from the wall`}
+            onPress={() => void run(() => api.removeItem(item.id))}
+            style={[shared.outline, { borderColor: colors.error }]}
+          >
+            <Txt kind="strong" style={{ color: colors.error }}>
+              Remove from the wall
+            </Txt>
+          </PressScale>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+function WallPanel({
+  wall,
+  reload,
+}: { wall: ManagedWall; reload: () => Promise<void> }) {
+  const { success } = useMotion();
+  const [code, setCode] = useState("");
+  const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
+
+  // Runs a change, shows what went wrong if it did, and refreshes the numbers.
+  const run = async (action: () => Promise<unknown>) => {
+    setNote(null);
+    try {
+      await action();
+      await reload();
+      return true;
+    } catch (err) {
+      setNote({ text: problemText(err), bad: true });
+      return false;
+    }
+  };
+
+  const handOver = () =>
+    run(async () => {
+      const { itemName } = await api.handOver(wall.id, code.trim());
+      success();
+      setCode("");
+      setNote({ text: `Hand over: ${itemName}. Marked as given.`, bad: false });
+    });
+
+  return (
+    <RiseIn style={{ gap: 14 }}>
+      <Txt kind="h2">{wall.name}</Txt>
+      {wall.live ? null : (
+        <View style={shared.notice}>
+          <Txt style={shared.grow}>
+            This wall is not public yet. People will see it once Coverdit has
+            approved the business.
+          </Txt>
+        </View>
+      )}
+
+      <Txt kind="strong">Someone is at the counter</Txt>
+      <View style={shared.row}>
+        <TextInput
+          value={code}
+          onChangeText={(text) => setCode(text.toUpperCase())}
+          placeholder="Their code"
+          placeholderTextColor={colors.text}
+          accessibilityLabel="The code on the person's ticket"
+          autoCapitalize="characters"
+          autoCorrect={false}
+          maxLength={8}
+          style={[shared.input, shared.grow]}
+        />
+        <PressScale
+          disabled={code.trim().length < 4}
+          onPress={() => void handOver()}
+          style={[shared.solid, code.trim().length < 4 && shared.off]}
+        >
+          <Txt kind="strong" style={shared.white}>
+            Hand over
+          </Txt>
+        </PressScale>
+      </View>
+      {note ? (
+        <Txt
+          style={note.bad ? shared.error : { fontFamily: "Bold" }}
+          accessibilityLiveRegion="assertive"
+        >
+          {note.text}
+        </Txt>
+      ) : null}
+      {wall.holds.length ? (
+        <Txt kind="soft">
+          Being held now: {wall.holds.map((hold) => hold.itemName).join(", ")}.
+        </Txt>
+      ) : null}
+
+      <Txt kind="strong">Items on your wall</Txt>
+      {wall.items.length ? (
+        wall.items.map((item) => (
+          <ItemCard key={item.id} item={item} run={run} />
+        ))
+      ) : (
+        <Txt kind="soft">Nothing yet. Add your first item below.</Txt>
+      )}
+
+      <Txt kind="strong">Add an item</Txt>
+      <ItemForm
+        saveLabel="Add to the wall"
+        onSave={(input) => run(() => api.addItem(wall.id, input))}
+      />
+    </RiseIn>
+  );
+}
+
+// For an account Coverdit has let manage a business's wall: add and change items,
+// put up your own, and hand over what people have claimed.
+export default function Manage() {
+  const [walls, setWalls] = useState<ManagedWall[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(
+    () =>
+      api
+        .myWalls()
+        .then((body) => {
+          setWalls(body.walls);
+          setFailed(false);
+        })
+        .catch(() => setFailed(true)),
+    [],
+  );
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  return (
+    <Screen form>
+      <BackLink home="/account" />
+      <Txt kind="h1">Your wall</Txt>
+      {failed && !walls ? (
+        <Txt>We couldn't load your wall. Check your connection.</Txt>
+      ) : (
+        <SkeletonHandoff loading={walls === null} rows={3} rowHeight={90}>
+          {walls?.length ? (
+            <View style={{ gap: 28 }}>
+              {walls.map((wall) => (
+                <WallPanel key={wall.id} wall={wall} reload={load} />
+              ))}
+            </View>
+          ) : (
+            <Txt>
+              This account does not manage a wall yet. After your business signs
+              up, Coverdit links it to your account.
+            </Txt>
+          )}
+        </SkeletonHandoff>
+      )}
+    </Screen>
+  );
+}

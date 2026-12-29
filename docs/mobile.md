@@ -70,7 +70,40 @@ People can use Apple, Google, or an email and a password (the welcome screen's "
 3. The app opens Apple Pay, Google Pay or the card form. The rows on the Apple Pay sheet are the API's numbers, so what is shown is what is charged.
 4. Stripe tells the webhook, which marks the gift paid. The app's own "it worked" is never trusted.
 
-A gift is recorded as money only. Which wall or item it pays for is not built yet.
+A giver chooses "An item" (a place, then something on its wall, then how many) or
+"Any amount". For an item the price is the business's, and the API refuses the gift if
+that price changed after the giver saw it. An any-amount gift is recorded as money
+only and is not tied to a wall.
+
+## Walls, claiming and tickets
+
+Tapping a place under Places opens its wall (`app/wall/[id].tsx`): each item, its
+price or "Free", and how many are covered and waiting.
+
+- **Where waiting items come from.** A giver's paid gift puts up one per item bought,
+  when Stripe's webhook confirms the money. A business can also put up its own, free to
+  the person. Both are rows in `wall_units`.
+- **Claiming.** A signed-in person taps "Claim one". One item is held for them and they
+  get a ticket with a six-character code (`app/tickets.tsx`, also under You). At the
+  counter they show the code; the business types it in under "Your wall" and hands the
+  item over. When the hold runs out, or the person gives it back, it is on the wall
+  again. Nobody is asked why they need something.
+- **The business's side** (`app/manage.tsx`, "Manage your wall" under You): add, change,
+  pause and remove items, set how many it has put up itself, and enter a code. It cannot
+  remove an item, or take away units, that a giver paid for and that are still waiting;
+  it pauses the item and it leaves the wall when the last one is claimed.
+- **Who may manage a wall.** An admin names the app accounts, in the admin portal under
+  Sign-ups, "Who manages the wall". Nothing is linked by matching emails, because an
+  email on a password account is unchecked.
+- **Settings** (admin portal, App, "Walls and claiming"): claiming on or off, minutes an
+  item is held (60), items one person may hold at once (1), claims per 24 hours (2), and
+  the highest price for one item ($100). `maxItems` and `maxOwnStock` are in
+  `WallSettingsSchema` with defaults and no box in the portal yet.
+
+Not built: paying the business what givers covered (Stripe bank onboarding), walls on
+the website, scanning a code with the camera, and notifying anyone when a hold is
+about to run out. Refunding a gift takes its unclaimed items off the wall; one already
+claimed or handed over stays as it is.
 
 ## Stripe on iPhone
 

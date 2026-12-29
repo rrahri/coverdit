@@ -13,6 +13,7 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
   - `src/db/`: Drizzle schema and the Neon client. Migrations live in `apps/api/drizzle/`, written by `db:generate`.
   - `routes/admin.ts` is the admin portal's API under `/admin/api`; its pages are `apps/web/public/admin/`. Admins are the emails in the `ADMIN_EMAILS` secret, who set a password once with `ADMIN_SETUP_CODE`. Every admin route except setup and login goes through `requireAdmin`, and every change an admin makes is written to `audit_log` with `recordAudit`. Settings an admin can change live in the `settings` table; the website reads them from `/site-settings`.
   - `routes/merchants.ts` lists approved businesses for the partner map at `/map` (`apps/web/public/map.*`). A business gets its pin from `lib/geocode.ts` when it signs up. A pin means "partner", never "something is available here"; availability belongs to the wall.
+  - Walls: `routes/wall.ts` serves a business's wall (`/merchants/:id/wall`), claiming and tickets; `routes/business.ts` is what a business does to its own wall, only for accounts in `wall_managers`, which an admin fills in. One covered item waiting is one row in `wall_units`; a held unit whose `held_until` has passed counts as waiting again, so always count with `unitIsWaiting` from `routes/wall.ts`. Only the Stripe webhook puts a giver's items on a wall.
   - `routes/addresses.ts` serves address suggestions (`/address-suggest`) to the website's and the app's business sign-up; `lib/addressSuggest.ts` is the only file that knows which service answers them.
   - Website pages are plain files in `apps/web/public/`. `site.js` builds the shared header links and menu on every page and is wrapped in a function because page scripts share one global scope; do the same for any new page script loaded beside `app.js`.
   - `src/lib/`: shared server utilities. Only `logger.ts` so far; Sentry is set up in `src/index.ts`.
@@ -48,4 +49,4 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
 - Never log or return a password, setup code or session cookie value. Store only hashes of them.
 
 ## Status
-Early scaffold. Vitest covers the admin portal's API (`apps/api/src/admin.test.ts`) and the mobile app's (`apps/api/src/mobile.test.ts`); add tests beside new business logic.
+Early scaffold. Vitest covers the admin portal's API (`apps/api/src/admin.test.ts`), the mobile app's (`apps/api/src/mobile.test.ts`) and walls (`apps/api/src/wall.test.ts`); add tests beside new business logic.
