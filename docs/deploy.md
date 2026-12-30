@@ -204,7 +204,7 @@ button. To add or reorder a link, edit the `LINKS` list at the top of `site.js`.
 | --- | --- |
 | `/about` | Admin portal, Website, "About page". Empty keeps the text in `about.html`. |
 | `/team` | Admin portal, Website, "Team page". With nobody added, the link is left out of the menu. |
-| `/questions` | Written in `questions.html`. |
+| `/faq` | Written in `faq.html`, in three parts: businesses, donors and neighbors. `/questions` and `/for-businesses` redirect to it. |
 | `/locations` | A tab per city, listed in `locations.js`. Each tab shows approved partners within 35 miles of the city centre. |
 
 ### Links that open the app

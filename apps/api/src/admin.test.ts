@@ -714,3 +714,13 @@ describe("deleting people and sign-ups", () => {
     expect(await list()).toHaveLength(1);
   });
 });
+
+describe("pages that moved into the FAQ", () => {
+  it("send old links on to it", async () => {
+    const questions = await call("/questions");
+    expect(questions.status).toBe(301);
+    expect(questions.headers.get("location")).toBe("/faq");
+    const business = await call("/for-businesses");
+    expect(business.headers.get("location")).toBe("/faq#businesses");
+  });
+});
