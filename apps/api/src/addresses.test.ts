@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./db/client", () => ({ getDb: () => ({}) }));
 const { app } = await import("./index");
-const { toSuggestions, fromCensus } = await import("./lib/addressSuggest");
+const { toSuggestions, fromCensus, mergeSuggestions } = await import(
+  "./lib/addressSuggest"
+);
 
 const env = {
   DATABASE_URL: "unused",
@@ -173,5 +175,71 @@ describe("address suggestions", () => {
     );
     expect(down.status).toBe(200);
     expect(await down.json()).toEqual({ suggestions: [] });
+  });
+});
+
+describe("putting suggestions together", () => {
+  const at = (
+    address: string,
+    city: string,
+    state: string,
+    postalCode = "",
+  ) => ({
+    address,
+    city,
+    state,
+    postalCode,
+  });
+
+  it("shows one place once, however its street is spelled", () => {
+    expect(
+      mergeSuggestions("3271 Main Street College", [
+        at("3271 Main St", "College Park", "GA", "30337"),
+        at("3271 College Street", "College Park", "GA", "30337"),
+        at("3271 Main Street", "College Park", "GA", "30337"),
+        at("3271 MAIN ST.", "College Park", "GA"),
+      ]).map((s) => s.address),
+    ).toEqual(["3271 Main St", "3271 College Street"]);
+    expect(
+      mergeSuggestions("350 fifth", [
+        at("350 Fifth Avenue", "New York", "NY"),
+        at("350 5th Ave", "New York", "NY", "10118"),
+        at("350 5th Ave", "San Francisco", "CA", "94118"),
+      ]),
+    ).toEqual([
+      // The ZIP comes from the repeat when the first copy had none.
+      at("350 Fifth Avenue", "New York", "NY", "10118"),
+      at("350 5th Ave", "San Francisco", "CA", "94118"),
+    ]);
+  });
+
+  it("puts the typed city, state or ZIP first and otherwise keeps the order", () => {
+    const sf = at("350 5th Ave", "San Francisco", "CA", "94118");
+    const ny = at("350 5th Ave", "New York", "NY", "10118");
+    const cities = (query: string) =>
+      mergeSuggestions(query, [sf, ny]).map((s) => s.city);
+    expect(cities("350 Fifth Avenue New York")).toEqual([
+      "New York",
+      "San Francisco",
+    ]);
+    expect(cities("350 5th ave, ny")).toEqual(["New York", "San Francisco"]);
+    expect(cities("350 5th Ave 10118")).toEqual(["New York", "San Francisco"]);
+    expect(cities("350 5th Ave")).toEqual(["San Francisco", "New York"]);
+    // A building number that looks like a ZIP, and "or" that is not Oregon.
+    const or = at("94118 Elm Or", "Salem", "OR", "97301");
+    expect(mergeSuggestions("94118 Elm", [or, sf]).map((s) => s.state)).toEqual(
+      ["OR", "CA"],
+    );
+    expect(mergeSuggestions("12 or", [sf, or]).map((s) => s.state)).toEqual([
+      "CA",
+      "OR",
+    ]);
+  });
+
+  it("shows no more than five", () => {
+    const many = Array.from({ length: 8 }, (_, i) =>
+      at(`${i} Elm St`, "Macon", "GA"),
+    );
+    expect(mergeSuggestions("elm", many)).toHaveLength(5);
   });
 });

@@ -17,6 +17,7 @@ import {
   type WallItemInput,
   WallResponseSchema,
 } from "@coverdit/shared";
+import { DEMO, demoApi } from "./demo";
 
 // The part of a zod schema used here.
 interface Schema<T> {
@@ -118,7 +119,7 @@ async function request<T>(
   return parsed.data;
 }
 
-export const api = {
+const live = {
   config: () => request(AppConfigSchema, "/app-config"),
   merchants: () => request(MerchantsResponseSchema, "/merchants"),
   suggestAddress: (query: string) =>
@@ -166,3 +167,6 @@ export const api = {
       body: { code },
     }),
 };
+
+// Sample content for App Store screenshots replaces every call. See lib/demo.ts.
+export const api: typeof live = DEMO ? demoApi : live;
