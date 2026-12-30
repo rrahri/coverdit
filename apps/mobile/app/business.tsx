@@ -12,6 +12,7 @@ import { Screen } from "../components/Screen";
 import { Txt } from "../components/Txt";
 import { ApiError, api } from "../lib/api";
 import { useSession } from "../lib/session";
+import { shared } from "../lib/styles";
 
 const TYPES: { value: OrganizationType; label: string }[] = [
   { value: "one_location", label: "One location" },
@@ -167,8 +168,19 @@ export default function Business() {
             Once it is approved, you will be on the partner map. You can add a
             logo by signing up again on coverdit.org with the same email.
           </Txt>
+          {account ? (
+            <Txt>
+              It is linked to this account. Once it is approved, you manage its
+              wall under "Your business".
+            </Txt>
+          ) : (
+            <Txt>
+              You sent this without signing in, so Coverdit will link it to your
+              account by hand after you make one.
+            </Txt>
+          )}
           <PressScale
-            onPress={back}
+            onPress={account ? () => router.replace("/manage") : back}
             accessibilityRole="button"
             style={styles.submit}
           >
@@ -212,6 +224,21 @@ export default function Business() {
         Neighbors pay ahead, you serve. Tell us about your business or group and
         we will be in touch.
       </Txt>
+      {account ? null : (
+        <View style={shared.notice}>
+          <Txt style={shared.grow}>
+            Sign in first, and this business is linked to your account as soon
+            as Coverdit approves it.
+          </Txt>
+          <PressScale
+            onPress={() => router.push("/welcome")}
+            accessibilityRole="link"
+            style={shared.outline}
+          >
+            <Txt kind="strong">Sign in</Txt>
+          </PressScale>
+        </View>
+      )}
 
       {field(
         "organizationName",

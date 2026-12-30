@@ -1,11 +1,13 @@
 import { PressScale, RiseIn, colors, radius } from "@coverdit/ui";
-import { type Href, router } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
+import { type Href, router, useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Art } from "../../components/Art";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
+import { api } from "../../lib/api";
 import type { ArtName } from "../../lib/art";
+import { useSession } from "../../lib/session";
 
 function Door({
   title,
@@ -33,6 +35,25 @@ function Door({
 }
 
 export default function Home() {
+  const { account } = useSession();
+  // Someone who already has a business goes to it; everyone else to the sign-up.
+  const [hasBusiness, setHasBusiness] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!account) return setHasBusiness(false);
+      let current = true;
+      api
+        .myWalls()
+        .then((body) => {
+          if (current)
+            setHasBusiness(body.walls.length + body.pending.length > 0);
+        })
+        .catch(() => {});
+      return () => {
+        current = false;
+      };
+    }, [account]),
+  );
   return (
     <Screen>
       <RiseIn>
@@ -49,16 +70,16 @@ export default function Home() {
       </RiseIn>
       <RiseIn order={2}>
         <PressScale
-          accessibilityLabel="I run a business or group"
-          accessibilityHint="Opens the sign-up form on coverdit.org"
-          onPress={() =>
-            WebBrowser.openBrowserAsync("https://coverdit.org/signup")
+          accessibilityLabel={
+            hasBusiness ? "Your business" : "I run a business or group"
           }
+          accessibilityRole="link"
+          onPress={() => router.push(hasBusiness ? "/manage" : "/business")}
           style={styles.row}
         >
           <Art name="shop" size={46} />
           <Txt kind="strong" style={styles.grow}>
-            I run a business or group
+            {hasBusiness ? "Your business" : "I run a business or group"}
           </Txt>
           <Txt kind="h2">›</Txt>
         </PressScale>

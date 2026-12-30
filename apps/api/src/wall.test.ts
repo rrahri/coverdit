@@ -847,3 +847,152 @@ describe("an admin naming who manages a wall", () => {
     expect(await db.select().from(schema.gifts)).toHaveLength(1);
   });
 });
+
+describe("a business getting started", () => {
+  const adminCookie = async () => {
+    const setup = await call("/admin/api/setup", {
+      body: {
+        email: ADMIN,
+        password: "a long enough password",
+        setupCode: env.ADMIN_SETUP_CODE,
+      },
+    });
+    // The admin account outlives one test, so sign in when it is already there.
+    const entry = setup.ok
+      ? setup
+      : await call("/admin/api/login", {
+          body: { email: ADMIN, password: "a long enough password" },
+        });
+    return (entry.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  };
+  const signUp = (token?: string, organizationType = "one_location") =>
+    call("/signups", {
+      token,
+      body: {
+        kind: "organization",
+        email: "shop@example.org",
+        organizationName: "Corner Grocer",
+        organizationType,
+        contactName: "Sam",
+        address: "230 Auburn Ave NE",
+        city: "Atlanta",
+        state: "GA",
+        postalCode: "30303",
+        category: "grocery",
+      },
+    });
+  type Mine = {
+    walls: {
+      id: string;
+      kind: string;
+      live: boolean;
+      checklist: { id: string; done: boolean }[];
+    }[];
+    pending: { id: string; name: string }[];
+  };
+  const mine = (token: string) => json<Mine>(call("/business", { token }));
+
+  it("links a sign-up to the account that sent it, and approval makes it the manager", async () => {
+    const cookie = await adminCookie();
+    const owner = await person("owner@example.org");
+    const other = await person("other@example.org");
+
+    expect((await signUp(owner.token)).status).toBe(200);
+    // Signing up again as someone else, with the same email, changes nothing.
+    expect((await signUp(other.token)).status).toBe(200);
+
+    const waiting = await mine(owner.token);
+    expect(waiting.walls).toEqual([]);
+    expect(waiting.pending).toMatchObject([{ name: "Corner Grocer" }]);
+    expect((await mine(other.token)).pending).toEqual([]);
+    const id = waiting.pending[0]?.id as string;
+    // Not a manager yet: nothing can be added before an admin approves.
+    expect(
+      (
+        await call(`/business/walls/${id}/items`, {
+          token: owner.token,
+          body: { name: "Bag of groceries", priceCents: 1500 },
+        })
+      ).status,
+    ).toBe(404);
+
+    const list = await json<{
+      signups: { id: string; applicantEmail: string | null }[];
+    }>(call("/admin/api/signups", { cookie }));
+    expect(list.signups[0]?.applicantEmail).toBe("owner@example.org");
+
+    const approve = () =>
+      call(`/admin/api/signups/${id}/approve`, { method: "POST", cookie });
+    expect((await approve()).status).toBe(200);
+    // Approving twice adds the manager, and writes it down, only once.
+    expect((await approve()).status).toBe(200);
+
+    const after = await mine(owner.token);
+    expect(after.pending).toEqual([]);
+    expect(after.walls).toMatchObject([{ id, live: true }]);
+    expect((await mine(other.token)).walls).toEqual([]);
+    const audit = await json<{
+      entries: { action: string; target: string | null }[];
+    }>(call("/admin/api/audit", { cookie }));
+    expect(
+      audit.entries.filter(
+        (entry) => entry.action === "wall_manager_added" && entry.target === id,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("links nothing when the sign-up is sent signed out", async () => {
+    const cookie = await adminCookie();
+    expect((await signUp()).status).toBe(200);
+    const [row] = await db.select().from(schema.signups);
+    expect(row?.createdByUserId).toBeNull();
+    await call(`/admin/api/signups/${row?.id}/approve`, {
+      method: "POST",
+      cookie,
+    });
+    expect(await db.select().from(schema.wallManagers)).toEqual([]);
+  });
+
+  it("lists the first steps for the kind of business, and ticks them off", async () => {
+    const { wallId, owner, addItem, stock } = await managedWall();
+    const steps = async () =>
+      (await mine(owner.token)).walls[0]?.checklist.map(
+        (step) => `${step.id}:${step.done}`,
+      );
+    expect(await steps()).toEqual([
+      "approved:true",
+      "first_item:false",
+      "item_photo:false",
+      "first_handover:false",
+    ]);
+
+    const itemId = await addItem({ name: "Coffee", priceCents: 0 });
+    expect(await steps()).toContain("first_item:true");
+
+    // A group that gives for free is also asked to fill its own wall.
+    await db
+      .update(schema.signups)
+      .set({ organizationType: "gives_for_free" })
+      .where(eq(schema.signups.id, wallId));
+    expect(await steps()).toContain("own_stock:false");
+    expect((await stock(itemId, 1)).status).toBe(200);
+    expect(await steps()).toContain("own_stock:true");
+    // Still done after the item is taken back down.
+    await stock(itemId, 0);
+    expect((await mine(owner.token)).walls[0]?.kind).toBe("gives_for_free");
+
+    // No photo step while photos are off; no list at all when an admin hides it.
+    await saveSettings({ mediaEnabled: false });
+    expect(await steps()).not.toContain("item_photo:false");
+    await db
+      .update(schema.settings)
+      .set({
+        value: {
+          ...DEFAULT_APP_SETTINGS,
+          business: { checklistEnabled: false },
+        },
+      })
+      .where(eq(schema.settings.key, "app"));
+    expect(await steps()).toEqual([]);
+  });
+});

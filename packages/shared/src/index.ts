@@ -182,6 +182,8 @@ export const AdminSignupSchema = z.object({
   name: z.string().nullable(),
   organizationName: z.string().nullable(),
   organizationType: z.string().nullable(),
+  // The app account that sent this sign-up. Approving lets it manage the wall.
+  applicantEmail: z.string().nullable().default(null),
   phone: z.string().nullable(),
   postalCode: z.string().nullable(),
   address: z.string().nullable(),
@@ -384,9 +386,17 @@ export const WallSettingsSchema = z.object({
 });
 export type WallSettings = z.infer<typeof WallSettingsSchema>;
 
+// What a business sees while it gets started.
+export const BusinessSettingsSchema = z.object({
+  // The list of first steps on "Your business". Off hides it for everyone.
+  checklistEnabled: z.boolean().default(true),
+});
+export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
+
 export const AppSettingsSchema = z.object({
   payments: PaymentSettingsSchema.default({}),
   wall: WallSettingsSchema.default({}),
+  business: BusinessSettingsSchema.default({}),
   welcome: z
     .object({
       videoEnabled: z.boolean().default(true),
@@ -606,9 +616,34 @@ export const ManagedItemSchema = WallItemSchema.extend({
   redeemed: z.number().int().min(0),
 });
 export type ManagedItem = z.infer<typeof ManagedItemSchema>;
+// The first steps for a business, in order. Which ones a business gets depends on
+// what it is: a group that gives for free puts items up itself, and has no "paid".
+export const CHECKLIST_STEPS = [
+  "approved",
+  "first_item",
+  "item_photo",
+  "own_stock",
+  "first_handover",
+] as const;
+export const ChecklistStepSchema = z.object({
+  id: z.enum(CHECKLIST_STEPS),
+  done: z.boolean(),
+});
+export type ChecklistStep = z.infer<typeof ChecklistStepSchema>;
+
+// A business the person signed up from the app that an admin has not approved yet.
+export const PendingBusinessSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+});
+export type PendingBusiness = z.infer<typeof PendingBusinessSchema>;
+
 export const ManagedWallSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
+  kind: OrganizationTypeSchema.default("one_location"),
+  // Empty when an admin has switched the list off.
+  checklist: z.array(ChecklistStepSchema).default([]),
   // On the map and open to the public. False while waiting for approval or hidden.
   live: z.boolean(),
   items: z.array(ManagedItemSchema),
@@ -624,6 +659,7 @@ export const ManagedWallSchema = z.object({
 export type ManagedWall = z.infer<typeof ManagedWallSchema>;
 export const ManagedWallsResponseSchema = z.object({
   walls: z.array(ManagedWallSchema),
+  pending: z.array(PendingBusinessSchema).default([]),
 });
 export type ManagedWallsResponse = z.infer<typeof ManagedWallsResponseSchema>;
 

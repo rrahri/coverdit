@@ -1,4 +1,9 @@
-import type { ManagedItem, ManagedWall } from "@coverdit/shared";
+import type {
+  ChecklistStep,
+  ManagedItem,
+  ManagedWall,
+  PendingBusiness,
+} from "@coverdit/shared";
 import {
   PressScale,
   RiseIn,
@@ -8,7 +13,7 @@ import {
   useMotion,
 } from "@coverdit/ui";
 import * as ImagePicker from "expo-image-picker";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { TextInput, View } from "react-native";
 import { BackLink } from "../components/BackLink";
@@ -19,6 +24,76 @@ import { ApiError, api } from "../lib/api";
 import { useConfig } from "../lib/config";
 import { centsFromText, usdShort } from "../lib/format";
 import { shared } from "../lib/styles";
+
+// The words for each first step. Which steps a business gets, and whether the list
+// shows at all, is decided by the API from the admin's settings.
+const STEP_TEXT: Record<ChecklistStep["id"], string> = {
+  approved: "Coverdit approves your business",
+  first_item: "Add your first item",
+  item_photo: "Add a photo or video to an item",
+  own_stock: "Put some on your wall with +",
+  first_handover: "Hand over your first ticket",
+};
+
+function Checklist({ wall }: { wall: ManagedWall }) {
+  const left = wall.checklist.filter((step) => !step.done).length;
+  // Nothing to show once every step is done, or when an admin has switched it off.
+  if (left === 0) return null;
+  return (
+    <View style={shared.card} accessibilityLabel="Getting started">
+      <Txt kind="strong">Getting started</Txt>
+      <Txt kind="soft">{left === 1 ? "1 step left" : `${left} steps left`}</Txt>
+      {wall.checklist.map((step) => (
+        <View
+          key={step.id}
+          accessible
+          accessibilityLabel={`${STEP_TEXT[step.id]}, ${step.done ? "done" : "not done yet"}`}
+          style={{ flexDirection: "row", gap: 12, alignItems: "center" }}
+        >
+          <View
+            style={{
+              width: 26,
+              height: 26,
+              borderRadius: 13,
+              alignItems: "center",
+              justifyContent: "center",
+              borderWidth: 2,
+              borderColor: step.done ? colors.teal : colors.line,
+              backgroundColor: step.done ? colors.teal : "transparent",
+            }}
+          >
+            {step.done ? (
+              <Txt kind="strong" style={{ color: colors.white }}>
+                ✓
+              </Txt>
+            ) : null}
+          </View>
+          <Txt style={[shared.grow, step.done && { color: colors.text }]}>
+            {STEP_TEXT[step.id]}
+          </Txt>
+        </View>
+      ))}
+      {wall.kind === "many_locations" ? (
+        <Txt kind="soft">
+          For now each location signs up and keeps its own wall.
+        </Txt>
+      ) : null}
+    </View>
+  );
+}
+
+function Waiting({ business }: { business: PendingBusiness }) {
+  return (
+    <View style={shared.card}>
+      <Txt kind="h2">{business.name}</Txt>
+      <Txt kind="strong">Waiting for Coverdit to approve it</Txt>
+      <Txt kind="soft">
+        Someone from Coverdit looks at every sign-up. Once it is approved, your
+        wall opens here and you can add what you offer.
+      </Txt>
+    </View>
+  );
+}
 
 function problemText(err: unknown): string {
   switch (err instanceof ApiError ? err.code : "") {
@@ -350,6 +425,7 @@ function WallPanel({
   return (
     <RiseIn style={{ gap: 14 }}>
       <Txt kind="h2">{wall.name}</Txt>
+      <Checklist wall={wall} />
       {wall.live ? null : (
         <View style={shared.notice}>
           <Txt style={shared.grow}>
@@ -418,6 +494,7 @@ function WallPanel({
 // put up your own, and hand over what people have claimed.
 export default function Manage() {
   const [walls, setWalls] = useState<ManagedWall[] | null>(null);
+  const [pending, setPending] = useState<PendingBusiness[]>([]);
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(
@@ -426,6 +503,7 @@ export default function Manage() {
         .myWalls()
         .then((body) => {
           setWalls(body.walls);
+          setPending(body.pending);
           setFailed(false);
         })
         .catch(() => setFailed(true)),
@@ -440,22 +518,36 @@ export default function Manage() {
   return (
     <Screen form>
       <BackLink home="/account" />
-      <Txt kind="h1">Your wall</Txt>
+      <Txt kind="h1">Your business</Txt>
       {failed && !walls ? (
-        <Txt>We couldn't load your wall. Check your connection.</Txt>
+        <Txt>We couldn't load your business. Check your connection.</Txt>
       ) : (
         <SkeletonHandoff loading={walls === null} rows={3} rowHeight={90}>
-          {walls?.length ? (
+          {walls?.length || pending.length ? (
             <View style={{ gap: 28 }}>
-              {walls.map((wall) => (
+              {pending.map((business) => (
+                <Waiting key={business.id} business={business} />
+              ))}
+              {walls?.map((wall) => (
                 <WallPanel key={wall.id} wall={wall} reload={load} />
               ))}
             </View>
           ) : (
-            <Txt>
-              This account does not manage a wall yet. After your business signs
-              up, Coverdit links it to your account.
-            </Txt>
+            <View style={{ gap: 14 }}>
+              <Txt>
+                This account has no business yet. Sign yours up here and it is
+                linked to this account once Coverdit approves it.
+              </Txt>
+              <PressScale
+                onPress={() => router.push("/business")}
+                accessibilityRole="link"
+                style={shared.solid}
+              >
+                <Txt kind="strong" style={{ color: colors.white }}>
+                  Sign up your business
+                </Txt>
+              </PressScale>
+            </View>
           )}
         </SkeletonHandoff>
       )}
