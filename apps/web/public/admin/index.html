@@ -230,6 +230,24 @@
                 <label for="app-per-day">Claims one person may make in 24 hours</label>
                 <input id="app-per-day" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
               </div>
+              <label class="switch"><input type="checkbox" id="app-guest-on" /> People can claim without an account</label>
+              <div class="field">
+                <label for="app-guest-hold">Minutes an item is held for someone without an account</label>
+                <input id="app-guest-hold" type="text" inputmode="numeric" maxlength="4" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-guest-per-day">Claims one phone or browser without an account may make in 24 hours</label>
+                <input id="app-guest-per-day" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-guest-per-net">Claims without an account from one internet connection in 24 hours</label>
+                <input id="app-guest-per-net" type="text" inputmode="numeric" maxlength="3" autocomplete="off" />
+              </div>
+              <p class="note">
+                Someone without an account holds one item at a time. A shelter
+                or library shares one internet connection, so keep that last
+                number roomy.
+              </p>
               <div class="field">
                 <label for="app-item-max">Highest price a business may set for one item, in dollars</label>
                 <input id="app-item-max" type="text" inputmode="decimal" maxlength="8" autocomplete="off" />

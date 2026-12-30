@@ -125,7 +125,7 @@
           node(
             "span",
             {},
-            node("strong", {}, m.name),
+            node("strong", {}, node("a", { href: `/wall/${m.id}` }, m.name)),
             node(
               "span",
               {},
