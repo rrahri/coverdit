@@ -10,6 +10,8 @@ import {
   RedeemTicketResponseSchema,
   type SignInInput,
   SignInResponseSchema,
+  SignupPrefillResponseSchema,
+  SignupPrefillStatusSchema,
   type SignupRequest,
   SignupResponseSchema,
   TicketSchema,
@@ -135,6 +137,10 @@ const live = {
     ),
   signup: (body: SignupRequest) =>
     request(SignupResponseSchema, "/signups", { body }),
+  signupPrefillStatus: () =>
+    request(SignupPrefillStatusSchema, "/signup-prefill"),
+  signupPrefill: (url: string) =>
+    request(SignupPrefillResponseSchema, "/signup-prefill", { body: { url } }),
   signIn: (body: SignInInput) =>
     request(SignInResponseSchema, "/auth/sign-in", { body }),
   me: () => request(AccountSchema, "/auth/me"),

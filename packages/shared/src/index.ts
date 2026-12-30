@@ -104,6 +104,8 @@ export const SignupRequestSchema = z.discriminatedUnion("kind", [
     category: MerchantCategorySchema,
     websiteUrl,
     description: z.string().trim().max(140).optional(),
+    // When people can come, in the business's own words.
+    hours: z.string().trim().max(200).optional(),
     logo: LogoUploadSchema.optional(),
     source,
   }),
@@ -124,6 +126,33 @@ export const SignupRequestSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 export type SignupRequest = z.infer<typeof SignupRequestSchema>;
+
+// A business gives its website's address and gets back what the page says about
+// it, to fill the sign-up form. Every field is a suggestion the person can change;
+// null means the page did not say.
+export const SignupPrefillRequestSchema = z.object({
+  url: z.string().trim().min(4).max(200),
+});
+const suggestion = (max: number) => z.string().max(max).nullable();
+export const SignupPrefillSchema = z.object({
+  organizationName: suggestion(120),
+  address: suggestion(120),
+  city: suggestion(80),
+  state: suggestion(2),
+  postalCode: suggestion(10),
+  phone: suggestion(32),
+  hours: suggestion(200),
+  description: suggestion(140),
+  category: MerchantCategorySchema.nullable(),
+});
+export type SignupPrefill = z.infer<typeof SignupPrefillSchema>;
+export const SignupPrefillResponseSchema = z.object({
+  suggestion: SignupPrefillSchema,
+});
+// Whether the sign-up forms should offer it at all.
+export const SignupPrefillStatusSchema = z.object({ enabled: z.boolean() });
+export type SignupPrefillResponse = z.infer<typeof SignupPrefillResponseSchema>;
+export type SignupPrefillStatus = z.infer<typeof SignupPrefillStatusSchema>;
 export type SignupKind = SignupRequest["kind"];
 
 // One address offered while someone types theirs. The ZIP can be empty when the map
@@ -142,7 +171,11 @@ export type AddressSuggestResponse = z.infer<
   typeof AddressSuggestResponseSchema
 >;
 
-export const SignupResponseSchema = z.object({ ok: z.literal(true) });
+export const SignupResponseSchema = z.object({
+  ok: z.literal(true),
+  // Whether businesses that sign up are being sent a confirmation email.
+  confirmation: z.boolean().default(false),
+});
 export type SignupResponse = z.infer<typeof SignupResponseSchema>;
 
 // Organizations whose logo has been approved to show on the website.
@@ -191,6 +224,7 @@ export const AdminSignupSchema = z.object({
   state: z.string().nullable(),
   category: z.string().nullable(),
   website: z.string().nullable(),
+  hours: z.string().nullable().default(null),
   description: z.string().nullable(),
   latitude: z.number().nullable(),
   longitude: z.number().nullable(),
@@ -394,6 +428,18 @@ export const BusinessSettingsSchema = z.object({
   // biggest file it may send.
   logoUploadEnabled: z.boolean().default(true),
   maxLogoMb: z.number().int().min(1).max(10).default(2),
+  // Email a business when its sign-up arrives. Needs an email service set up.
+  confirmationEmailEnabled: z.boolean().default(true),
+  // Let a business give its website so the sign-up form can fill itself in.
+  // Needs the OPENROUTER_API_KEY secret. The model is an OpenRouter model name,
+  // and the limit is how many websites may be read in any 24 hours.
+  prefillEnabled: z.boolean().default(true),
+  prefillModel: z
+    .string()
+    .trim()
+    .regex(/^[\w.~:/-]{3,80}$/)
+    .default("anthropic/claude-haiku-5.5"),
+  prefillDailyLimit: z.number().int().min(0).max(5000).default(200),
 });
 export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
 

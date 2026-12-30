@@ -70,13 +70,29 @@
 
             <p id="signup-lede" class="note" aria-live="polite"></p>
 
+            <div class="steps" id="steps" hidden>
+              <p class="steps-where" id="steps-where" aria-live="polite"></p>
+              <ol class="steps-dots" id="steps-dots" aria-hidden="true"></ol>
+              <div class="steps-bar"><i id="steps-fill"></i></div>
+            </div>
+
             <div class="fields" id="signup-fields">
-              <div class="field" data-only="organization">
+              <div data-step="1" class="field" data-only="organization">
+                <label for="websiteUrl">Your website <span class="hint" id="website-hint">Optional.</span></label>
+                <input id="websiteUrl" name="websiteUrl" type="url" inputmode="url" autocomplete="url" maxlength="200" placeholder="https://" />
+                <button class="btn btn-outline btn-fill" type="button" id="prefill" hidden>
+                  <svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" fill="currentColor" /></svg>
+                  <span>Fill in my details from it</span>
+                </button>
+                <p class="note" id="prefill-note" role="status" hidden></p>
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div data-step="1" class="field" data-only="organization">
                 <label for="organizationName">Business or group name</label>
                 <input id="organizationName" name="organizationName" type="text" autocomplete="organization" maxlength="120" required />
                 <span class="error" role="alert" hidden></span>
               </div>
-              <div class="field field-logo" data-only="organization">
+              <div data-step="4" class="field field-logo" data-only="organization">
                 <label for="logo">Logo <span class="hint">Optional. A PNG or JPG. We may show it on our home page once we have confirmed your sign-up.</span></label>
                 <div class="logo-pick">
                   <img id="logo-preview" alt="" hidden />
@@ -84,7 +100,7 @@
                 </div>
                 <span class="error" role="alert" hidden></span>
               </div>
-              <div class="field" data-only="organization">
+              <div data-step="1" class="field" data-only="organization">
                 <label for="organizationType">What do you run?</label>
                 <select id="organizationType" name="organizationType" required>
                   <option value="one_location">One location</option>
@@ -93,7 +109,7 @@
                 </select>
                 <span class="error" role="alert" hidden></span>
               </div>
-              <div class="field" data-only="organization">
+              <div data-step="1" class="field" data-only="organization">
                 <label for="category">What kind of place is it?</label>
                 <select id="category" name="category" required>
                   <option value="">Choose one</option>
@@ -111,7 +127,7 @@
                 </select>
                 <span class="error" role="alert" hidden></span>
               </div>
-              <div class="field" data-only="organization">
+              <div data-step="3" class="field" data-only="organization">
                 <label for="contactName">Your name</label>
                 <input id="contactName" name="contactName" type="text" autocomplete="name" maxlength="120" required />
                 <span class="error" role="alert" hidden></span>
@@ -121,27 +137,27 @@
                 <input id="name" name="name" type="text" autocomplete="given-name" maxlength="120" />
                 <span class="error" role="alert" hidden></span>
               </div>
-              <div class="field">
+              <div data-step="3" class="field">
                 <label for="email">Email</label>
                 <input id="email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" required />
                 <span class="error" role="alert" hidden></span>
               </div>
-              <div class="field" data-only="organization">
+              <div data-step="3" class="field" data-only="organization">
                 <label for="phone">Phone <span class="hint">Optional.</span></label>
                 <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="32" />
                 <span class="error" role="alert" hidden></span>
               </div>
-              <div class="field" data-only="organization">
+              <div data-step="2" class="field" data-only="organization">
                 <label for="address">Street address <span class="hint">Where people would come. We show it on the partner map once your sign-up is approved.</span></label>
                 <input id="address" name="address" type="text" autocomplete="address-line1" maxlength="120" required />
                 <span class="error" role="alert" hidden></span>
               </div>
-              <div class="field" data-only="organization">
+              <div data-step="2" class="field" data-only="organization">
                 <label for="city">City</label>
                 <input id="city" name="city" type="text" autocomplete="address-level2" maxlength="80" required />
                 <span class="error" role="alert" hidden></span>
               </div>
-              <div class="field" data-only="organization">
+              <div data-step="2" class="field" data-only="organization">
                 <label for="state">State</label>
                 <select id="state" name="state" autocomplete="address-level1" required>
                   <option value="">Choose one</option>
@@ -199,17 +215,17 @@
                 </select>
                 <span class="error" role="alert" hidden></span>
               </div>
-              <div class="field">
+              <div data-step="2" class="field">
                 <label for="postalCode">ZIP code <span class="hint" id="zip-hint">Optional. So we know where to open next.</span></label>
                 <input id="postalCode" name="postalCode" type="text" autocomplete="postal-code" inputmode="numeric" maxlength="10" />
                 <span class="error" role="alert" hidden></span>
               </div>
-              <div class="field" data-only="organization">
-                <label for="websiteUrl">Your website <span class="hint">Optional.</span></label>
-                <input id="websiteUrl" name="websiteUrl" type="url" inputmode="url" autocomplete="url" maxlength="200" placeholder="https://" />
+              <div data-step="2" class="field" data-only="organization">
+                <label for="hours">Opening hours <span class="hint">Optional. In your own words, such as Mon to Fri 8am to 6pm.</span></label>
+                <input id="hours" name="hours" type="text" maxlength="200" />
                 <span class="error" role="alert" hidden></span>
               </div>
-              <div class="field" data-only="organization">
+              <div data-step="4" class="field" data-only="organization">
                 <label for="description">One line about your place <span class="hint">Optional. Shown on the map.</span></label>
                 <input id="description" name="description" type="text" maxlength="140" />
                 <span class="error" role="alert" hidden></span>
@@ -222,7 +238,11 @@
             </div>
 
             <div id="form-error" class="form-error" role="alert" hidden></div>
-            <button class="btn btn-navy btn-wide" type="submit">Sign up</button>
+            <div class="step-actions">
+              <button class="btn btn-outline" type="button" id="step-back" hidden>Back</button>
+              <button class="btn btn-navy btn-wide" type="button" id="step-next" hidden>Next</button>
+              <button class="btn btn-navy btn-wide" type="submit">Sign up</button>
+            </div>
             <p class="note">We use this only to contact you about Coverdit.</p>
           </form>
 
@@ -232,6 +252,7 @@
             </svg>
             <h2>You are on the list</h2>
             <p id="done-text"></p>
+            <p id="done-email" class="note" hidden></p>
             <a class="btn btn-outline" href="/">Back to the start</a>
           </div>
         </div>

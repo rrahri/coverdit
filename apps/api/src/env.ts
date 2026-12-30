@@ -24,4 +24,21 @@ export interface Env {
   // Shared out of band with the people on ADMIN_EMAILS. Needed once, to set a
   // password. Unset means no admin account can be set up.
   ADMIN_SETUP_CODE?: string;
+  // Email. EMAIL is Cloudflare Email Service; RESEND_API_KEY is Resend. With both
+  // set, EMAIL_PROVIDER ("cloudflare" or "resend") chooses. With neither, no email
+  // is sent. EMAIL_FROM is the sender, such as "Coverdit <hello@coverdit.org>".
+  EMAIL?: {
+    send(message: {
+      to: string;
+      from: string | { email: string; name: string };
+      subject: string;
+      html?: string;
+      text?: string;
+    }): Promise<{ messageId: string }>;
+  };
+  RESEND_API_KEY?: string;
+  EMAIL_PROVIDER?: string;
+  EMAIL_FROM?: string;
+  // Lets the sign-up form read a business's website. Unset switches that off.
+  OPENROUTER_API_KEY?: string;
 }

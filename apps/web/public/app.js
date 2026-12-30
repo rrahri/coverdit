@@ -94,12 +94,85 @@ if (form) {
     document.getElementById("zip-hint").textContent = isOrg
       ? ""
       : "Optional. So we know where to open next.";
-    if (animate) {
-      fields.classList.remove("swap");
+    step = 1;
+    showStep(animate ? "swap" : "");
+  };
+
+  // A business signs up in four short steps. Everyone else has one short form.
+  const STEPS = [
+    "Your business",
+    "Where and when",
+    "About you",
+    "Finishing touches",
+  ];
+  const stepsBox = document.getElementById("steps");
+  const stepsWhere = document.getElementById("steps-where");
+  const stepsFill = document.getElementById("steps-fill");
+  const stepsDots = document.getElementById("steps-dots");
+  const backButton = document.getElementById("step-back");
+  const nextButton = document.getElementById("step-next");
+  let step = 1;
+  stepsDots.replaceChildren(...STEPS.map(() => document.createElement("li")));
+
+  const stepOf = (input) => Number(input.closest(".field").dataset.step);
+  const showStep = (motion) => {
+    const stepped = kind() === "organization";
+    stepsBox.hidden = !stepped;
+    for (const field of fields.querySelectorAll(".field")) {
+      // A field for another audience is disabled by showKind and stays hidden.
+      if (field.querySelector("input, select").disabled) continue;
+      field.hidden = stepped && Number(field.dataset.step) !== step;
+    }
+    stepsWhere.textContent = `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`;
+    stepsFill.style.width = `${(step / STEPS.length) * 100}%`;
+    [...stepsDots.children].forEach((dot, i) => {
+      dot.classList.toggle("is-done", i + 1 < step);
+      dot.classList.toggle("is-now", i + 1 === step);
+    });
+    // After the first step the question of who is signing up is settled.
+    form.querySelector(".seg").hidden = stepped && step > 1;
+    lede.hidden = stepped && step > 1;
+    backButton.hidden = !stepped || step === 1;
+    nextButton.hidden = !stepped || step === STEPS.length;
+    button.hidden = stepped && step < STEPS.length;
+    if (motion) {
+      fields.classList.remove("swap", "swap-back");
       void fields.offsetWidth;
-      fields.classList.add("swap");
+      fields.classList.add(motion);
     }
   };
+  const goToStep = (to) => {
+    const motion = to < step ? "swap-back" : "swap";
+    step = to;
+    showStep(motion);
+    stepsWhere.scrollIntoView({ block: "nearest" });
+    fields.querySelector(".field:not([hidden]) :is(input, select)")?.focus();
+  };
+
+  // Marks what is wrong among these inputs and returns the first of them.
+  const firstProblem = (inputs) => {
+    let first = null;
+    for (const input of inputs) {
+      if (input.disabled || input.type === "file") continue;
+      const value = input.value.trim();
+      const bad =
+        (input.required && !value) || (value && !input.checkValidity());
+      setError(input.name, bad ? (MESSAGES[input.name] ?? "Check this.") : "");
+      if (bad && !first) first = input;
+    }
+    return first;
+  };
+  const next = () => {
+    const bad = firstProblem(
+      [...fields.querySelectorAll("input, select")].filter(
+        (input) => stepOf(input) === step,
+      ),
+    );
+    if (bad) bad.focus();
+    else goToStep(step + 1);
+  };
+  nextButton.addEventListener("click", next);
+  backButton.addEventListener("click", () => goToStep(step - 1));
 
   const setError = (name, message) => {
     const input = form.elements[name];
@@ -171,6 +244,81 @@ if (form) {
     }
   });
 
+  // A business can give its website and have the form fill itself in. Offered only
+  // when the server says it is switched on.
+  const prefill = document.getElementById("prefill");
+  const prefillNote = document.getElementById("prefill-note");
+  const say = (text) => {
+    prefillNote.textContent = text;
+    prefillNote.hidden = !text;
+  };
+  fetch("/signup-prefill")
+    .then((response) => (response.ok ? response.json() : null))
+    .then((status) => {
+      if (!status?.enabled) return;
+      prefill.hidden = false;
+      document.getElementById("website-hint").textContent =
+        "Optional. Give it and we can fill in the rest for you.";
+    })
+    .catch(() => {});
+  prefill.addEventListener("click", async () => {
+    const input = form.elements.websiteUrl;
+    let url = input.value.trim();
+    if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+    input.value = url;
+    if (!url || !input.checkValidity()) {
+      setError("websiteUrl", MESSAGES.websiteUrl);
+      return input.focus();
+    }
+    setError("websiteUrl", "");
+    prefill.disabled = true;
+    prefill.classList.add("is-busy");
+    say("Reading your website…");
+    try {
+      const response = await fetch("/signup-prefill", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      if (!response.ok) {
+        say(
+          response.status === 429
+            ? "That is enough for now. Fill in your details below."
+            : "We could not read that website. Fill in your details below.",
+        );
+        return;
+      }
+      const { suggestion } = await response.json();
+      // Only empty fields are filled, so nothing typed is ever replaced.
+      let filled = 0;
+      for (const [name, value] of Object.entries(suggestion)) {
+        const target = form.elements[name];
+        if (!value || !(target instanceof HTMLElement) || target.value.trim()) {
+          continue;
+        }
+        target.value = value;
+        // A choice the list does not have stays unchosen.
+        if (target.value !== value) continue;
+        filled += 1;
+        setError(name, "");
+        const field = target.closest(".field");
+        field.classList.remove("was-filled");
+        void field.offsetWidth;
+        field.classList.add("was-filled");
+      }
+      say(
+        filled > 0
+          ? `We filled in ${filled} ${filled === 1 ? "detail" : "details"} from your website. Check each one as you go.`
+          : "We could not find your details on that page. Fill them in below.",
+      );
+    } catch {
+      say("We could not read that website. Fill in your details below.");
+    } finally {
+      prefill.disabled = false;
+      prefill.classList.remove("is-busy");
+    }
+  });
+
   const params = new URLSearchParams(location.search);
   const from = params.get("from") ?? "";
   const source = /^[a-z0-9-]{1,40}$/.test(from) ? from : "";
@@ -190,18 +338,19 @@ if (form) {
     event.preventDefault();
     formError.hidden = true;
 
+    // Enter on an earlier step moves on; only the last step sends.
+    if (kind() === "organization" && step < STEPS.length) return next();
+
     const body = { kind: kind() };
-    let firstInvalid = null;
-    for (const input of fields.querySelectorAll("input, select")) {
+    const inputs = [...fields.querySelectorAll("input, select")];
+    for (const input of inputs) {
       if (input.disabled || input.type === "file") continue;
       const value = input.value.trim();
-      const bad =
-        (input.required && !value) || (value && !input.checkValidity());
-      setError(input.name, bad ? (MESSAGES[input.name] ?? "Check this.") : "");
-      if (bad && !firstInvalid) firstInvalid = input;
       if (value) body[input.name] = value;
     }
+    const firstInvalid = firstProblem(inputs);
     if (firstInvalid) {
+      if (kind() === "organization") goToStep(stepOf(firstInvalid));
       firstInvalid.focus();
       return;
     }
@@ -223,12 +372,19 @@ if (form) {
           setError(name, MESSAGES[name] ?? "Check this.");
         }
         if (names.length > 0 && form.elements[names[0]]) {
+          if (kind() === "organization") {
+            goToStep(stepOf(form.elements[names[0]]));
+          }
           form.elements[names[0]].focus();
           return;
         }
       }
       if (!response.ok) throw new Error(`status ${response.status}`);
 
+      const result = await response.json().catch(() => ({}));
+      const sentTo = document.getElementById("done-email");
+      sentTo.hidden = !result.confirmation;
+      sentTo.textContent = `We sent a confirmation to ${body.email}. If you do not see it, check your spam folder.`;
       document.getElementById("done-text").textContent = COPY[kind()].done;
       title.textContent = "Thank you";
       form.hidden = true;

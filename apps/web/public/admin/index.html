@@ -255,6 +255,21 @@
                 to put some on its wall.
               </p>
 
+              <label class="switch"><input type="checkbox" id="app-confirm-on" /> Email a business when its sign-up arrives</label>
+              <label class="switch"><input type="checkbox" id="app-prefill-on" /> Let a business fill in the sign-up form from its website</label>
+              <div class="field">
+                <label for="app-prefill-limit">Most websites to read in a day (0 to 5000)</label>
+                <input id="app-prefill-limit" type="text" inputmode="numeric" maxlength="4" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-prefill-model">Model that reads the website (an OpenRouter model name)</label>
+                <input id="app-prefill-model" type="text" maxlength="80" autocomplete="off" spellcheck="false" />
+              </div>
+              <p class="note">
+                Reading a website costs a fraction of a cent. The daily limit
+                caps the bill if someone misuses the form.
+              </p>
+
               <h2>Sign-in screen video</h2>
               <label class="switch"><input type="checkbox" id="app-video-on" /> Play a video behind the sign-in screen</label>
               <div class="field">

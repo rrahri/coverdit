@@ -8,9 +8,13 @@ import type { Context } from "hono";
 import { getDb } from "../db/client";
 import { signups } from "../db/schema";
 import type { Env } from "../env";
+import { emailProvider, sendEmail } from "../lib/email";
+import { signupConfirmation } from "../lib/emails/signupConfirmation";
 import { geocode } from "../lib/geocode";
 import { logger } from "../lib/logger";
 import { currentUser } from "../lib/userAuth";
+import { readAppSettings } from "./appConfig";
+import { readSiteSettings } from "./siteSettings";
 
 // Room for a logo at its size limit as base64, plus the other fields.
 const MAX_BODY_BYTES = Math.ceil(LOGO_MAX_BYTES / 3) * 4 + 4096;
@@ -79,6 +83,7 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
   // Find the pin now, so an admin sees it when reviewing. Not finding one is fine.
   const pin = org ? await geocode(org) : null;
 
+  let confirmation = false;
   const insert = getDb(c.env.DATABASE_URL)
     .insert(signups)
     .values({
@@ -98,6 +103,7 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
       category: org?.category ?? null,
       website: org?.websiteUrl || null,
       description: org?.description || null,
+      hours: org?.hours || null,
       latitude: pin?.latitude ?? null,
       longitude: pin?.longitude ?? null,
       logoData: logo?.data ?? null,
@@ -110,25 +116,58 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
     // A business signing up again replaces what it sent before, until an admin has
     // approved it. That is how a business from the old waitlist adds its address.
     // After approval nothing changes, so what is public stays as it was reviewed.
-    await insert.onConflictDoUpdate({
-      target: [signups.kind, signups.email],
-      set: {
-        address: sql`excluded.address`,
-        city: sql`excluded.city`,
-        state: sql`excluded.state`,
-        postalCode: sql`excluded.postal_code`,
-        category: sql`excluded.category`,
-        website: sql`excluded.website`,
-        description: sql`excluded.description`,
-        latitude: sql`excluded.latitude`,
-        longitude: sql`excluded.longitude`,
-        logoData: sql`coalesce(excluded.logo_data, ${signups.logoData})`,
-        logoType: sql`coalesce(excluded.logo_type, ${signups.logoType})`,
-        // A new logo from the form takes the place of one sent from the app.
-        logoKey: sql`case when excluded.logo_data is null then ${signups.logoKey} end`,
-      },
-      setWhere: isNull(signups.approvedAt),
-    });
+    const saved = await insert
+      .onConflictDoUpdate({
+        target: [signups.kind, signups.email],
+        set: {
+          address: sql`excluded.address`,
+          city: sql`excluded.city`,
+          state: sql`excluded.state`,
+          postalCode: sql`excluded.postal_code`,
+          category: sql`excluded.category`,
+          website: sql`excluded.website`,
+          description: sql`excluded.description`,
+          hours: sql`excluded.hours`,
+          latitude: sql`excluded.latitude`,
+          longitude: sql`excluded.longitude`,
+          logoData: sql`coalesce(excluded.logo_data, ${signups.logoData})`,
+          logoType: sql`coalesce(excluded.logo_type, ${signups.logoType})`,
+          // A new logo from the form takes the place of one sent from the app.
+          logoKey: sql`case when excluded.logo_data is null then ${signups.logoKey} end`,
+        },
+        setWhere: isNull(signups.approvedAt),
+      })
+      // xmax is 0 only on a row this statement made, so an email goes out once
+      // per sign-up. Otherwise the form could be used to send mail to anyone,
+      // over and over.
+      .returning({ fresh: sql<boolean>`xmax = 0` });
+    const [{ business }, site] = await Promise.all([
+      readAppSettings(c.env.DATABASE_URL),
+      readSiteSettings(c.env.DATABASE_URL),
+    ]);
+    // Whether a business signing up is emailed at all, never whether this one
+    // was: that would tell a stranger if an address had signed up before.
+    confirmation =
+      business.confirmationEmailEnabled && emailProvider(c.env) !== null;
+    if (saved[0]?.fresh) {
+      if (confirmation) {
+        const sending = sendEmail(
+          c.env,
+          signupConfirmation({
+            to: org.email,
+            contactName: org.contactName,
+            organizationName: org.organizationName,
+            contactEmail: site.contactEmail,
+          }),
+        );
+        // Sent after the answer, so a slow email service never slows the form.
+        try {
+          c.executionCtx.waitUntil(sending);
+        } catch {
+          await sending;
+        }
+      }
+    }
   } else {
     await insert.onConflictDoNothing();
   }
@@ -138,5 +177,5 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
     logo: Boolean(logo),
     pin: Boolean(pin),
   });
-  return c.json({ ok: true });
+  return c.json({ ok: true, confirmation });
 }

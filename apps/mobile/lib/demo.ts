@@ -257,6 +257,8 @@ export const demoApi = {
   merchants: async () => ({ merchants }),
   suggestAddress: async () => ({ suggestions: [] }),
   signup: off,
+  signupPrefillStatus: async () => ({ enabled: false }),
+  signupPrefill: off,
   signIn: async () => ({ token: "demo", account }),
   me: async () => account,
   signOut: nothing,

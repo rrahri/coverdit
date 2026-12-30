@@ -221,3 +221,27 @@ Both are public identifiers. Set them under `vars` in `apps/api/wrangler.jsonc` 
 When a website takes over `coverdit.org`, replace the apex route with routes for the two `/.well-known/` paths, or serve the same files from the site.
 
 If a browser client will call the API, add its origin (for example `https://coverdit.org`) to the Worker's `ALLOWED_ORIGINS`.
+
+## Email and the website reader
+
+Both are off until set up, and sign-ups work the same without them.
+
+### Confirmation email
+
+A business gets a branded email when its sign-up first arrives. `lib/email.ts` picks the service:
+
+- **Cloudflare Email Service** (the `EMAIL` binding in `wrangler.jsonc`). To switch it on:
+  1. The Cloudflare account needs the Workers Paid plan. On the free plan Cloudflare only delivers to addresses verified in the account, so real sign-ups would get nothing.
+  2. In the dashboard: Compute, Email Service, Email Sending, **Onboard Domain**, choose `coverdit.org`. Cloudflare adds the DNS records itself.
+  3. Nothing to deploy: the binding is already there. 3,000 emails a month are included, then $0.35 per 1,000.
+- **Resend**. Create the account, verify `coverdit.org` there, then `wrangler secret put RESEND_API_KEY` and `wrangler secret put EMAIL_PROVIDER` with the value `resend`. To go back, set `EMAIL_PROVIDER` to `cloudflare`.
+
+`EMAIL_FROM` sets the sender; it defaults to `Coverdit <hello@coverdit.org>` and must be on the onboarded or verified domain. An admin can switch the email off in the portal under App, "Business onboarding". A failed send is logged as `email_failed` and never fails the sign-up.
+
+### Filling the sign-up form from a website
+
+1. Create an OpenRouter account and key, and add credit.
+2. `wrangler secret put OPENROUTER_API_KEY` in `apps/api`.
+
+The forms then show "Fill in my details from it" under the website field. In the portal an admin can switch it off, change the model (default `anthropic/claude-haiku-5.5`) and set how many websites may be read in a day (default 200). One visitor may have 5 read in an hour.
+
