@@ -12,6 +12,10 @@ import { giftRoutes } from "./routes/gifts";
 import { health } from "./routes/health";
 import { listMerchants } from "./routes/merchants";
 import { getPartnerLogo, listPartners } from "./routes/partners";
+import {
+  createSignupPrefill,
+  getSignupPrefillStatus,
+} from "./routes/signupPrefill";
 import { createSignup } from "./routes/signups";
 import { getSiteSettings } from "./routes/siteSettings";
 import { stripeWebhook } from "./routes/stripe";
@@ -44,6 +48,8 @@ app.use("*", (c, next) => {
 });
 app.get("/health", health);
 app.post("/signups", createSignup);
+app.get("/signup-prefill", getSignupPrefillStatus);
+app.post("/signup-prefill", createSignupPrefill);
 app.get("/partners", listPartners);
 app.get("/partners/:id/logo", getPartnerLogo);
 app.get("/merchants", listMerchants);

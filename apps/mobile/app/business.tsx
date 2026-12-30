@@ -3,9 +3,9 @@ import {
   type OrganizationType,
   SignupRequestSchema,
 } from "@coverdit/shared";
-import { PressScale, RiseIn, colors, radius } from "@coverdit/ui";
+import { PressScale, RiseIn, StepProgress, colors, radius } from "@coverdit/ui";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, TextInput, View } from "react-native";
 import { AddressField } from "../components/AddressField";
 import { Screen } from "../components/Screen";
@@ -46,6 +46,30 @@ const MESSAGES: Record<string, string> = {
   state: "Enter the state as two letters, like GA.",
   postalCode: "Enter a 5-digit ZIP code.",
   websiteUrl: "Enter the full address, starting with https://",
+};
+
+// The form in four short steps, and which answers belong to each. The website's
+// business sign-up uses the same steps.
+const STEPS = [
+  "Your business",
+  "Where and when",
+  "About you",
+  "Finishing touches",
+];
+const STEP_OF: Record<string, number> = {
+  websiteUrl: 1,
+  organizationName: 1,
+  organizationType: 1,
+  category: 1,
+  address: 2,
+  city: 2,
+  state: 2,
+  postalCode: 2,
+  hours: 2,
+  contactName: 3,
+  email: 3,
+  phone: 3,
+  description: 4,
 };
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
@@ -104,15 +128,85 @@ export default function Business() {
   const [postalCode, setPostalCode] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [description, setDescription] = useState("");
+  const [hours, setHours] = useState("");
+  const [step, setStep] = useState(1);
+  const [canPrefill, setCanPrefill] = useState(false);
+  const [filling, setFilling] = useState(false);
+  const [fillNote, setFillNote] = useState<string | null>(null);
+  const [emailed, setEmailed] = useState(false);
+
+  // Offer "fill in from my website" only when the server has it switched on.
+  useEffect(() => {
+    let current = true;
+    api
+      .signupPrefillStatus()
+      .then((status) => {
+        if (current) setCanPrefill(status.enabled);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  const fillFromWebsite = async () => {
+    let url = websiteUrl.trim();
+    if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+    if (!/^https?:\/\/[^\s]+\.[^\s]+$/i.test(url)) {
+      return setErrors({ ...errors, websiteUrl: MESSAGES.websiteUrl ?? "" });
+    }
+    setWebsiteUrl(url);
+    setErrors({ ...errors, websiteUrl: "" });
+    setFilling(true);
+    setFillNote("Reading your website…");
+    try {
+      const { suggestion } = await api.signupPrefill(url);
+      // Only empty answers are filled, so nothing typed is ever replaced.
+      let filled = 0;
+      const put = (
+        value: string | null,
+        now: string,
+        set: (text: string) => void,
+      ) => {
+        if (!value || now.trim()) return;
+        set(value);
+        filled += 1;
+      };
+      put(suggestion.organizationName, organizationName, setOrganizationName);
+      put(suggestion.address, address, setAddress);
+      put(suggestion.city, city, setCity);
+      put(suggestion.state, state, setState);
+      put(suggestion.postalCode, postalCode, setPostalCode);
+      put(suggestion.phone, phone, setPhone);
+      put(suggestion.hours, hours, setHours);
+      put(suggestion.description, description, setDescription);
+      if (suggestion.category && !category) {
+        setCategory(suggestion.category);
+        filled += 1;
+      }
+      setFillNote(
+        filled > 0
+          ? `We filled in ${filled} ${filled === 1 ? "detail" : "details"} from your website. Check each one as you go.`
+          : "We could not find your details on that page. Fill them in below.",
+      );
+    } catch (err) {
+      setFillNote(
+        err instanceof ApiError && err.code === "too_many"
+          ? "That is enough for now. Fill in your details below."
+          : "We could not read that website. Fill in your details below.",
+      );
+    } finally {
+      setFilling(false);
+    }
+  };
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
 
-  const submit = async () => {
-    if (busy) return;
-    const optional = (text: string) => text.trim() || undefined;
-    const parsed = SignupRequestSchema.safeParse({
+  const optional = (text: string) => text.trim() || undefined;
+  const check = () =>
+    SignupRequestSchema.safeParse({
       kind: "organization",
       organizationName,
       organizationType: organizationType ?? "",
@@ -126,15 +220,45 @@ export default function Business() {
       postalCode,
       websiteUrl: optional(websiteUrl),
       description: optional(description),
+      hours: optional(hours),
       source: "app",
     });
+  // What is wrong with the answers, by field. `only` keeps it to one step.
+  const problems = (only?: number) => {
+    const parsed = check();
+    const found: Record<string, string> = {};
     if (!parsed.success) {
-      const next: Record<string, string> = {};
       for (const issue of parsed.error.issues) {
         const name = String(issue.path[0] ?? "");
-        next[name] ??= MESSAGES[name] ?? "Check this.";
+        if (only && STEP_OF[name] !== only) continue;
+        found[name] ??= MESSAGES[name] ?? "Check this.";
       }
-      setErrors(next);
+    }
+    return found;
+  };
+
+  const next = () => {
+    const found = problems(step);
+    setErrors(found);
+    if (Object.keys(found).length > 0) {
+      return setProblem(
+        "Some answers need another look. They are marked above.",
+      );
+    }
+    setProblem(null);
+    setStep(step + 1);
+  };
+
+  const submit = async () => {
+    if (busy) return;
+    const parsed = check();
+    if (!parsed.success) {
+      const found = problems();
+      setErrors(found);
+      // Go back to the earliest step that has something to fix.
+      setStep(
+        Math.min(...Object.keys(found).map((name) => STEP_OF[name] ?? 4)),
+      );
       setProblem("Some answers need another look. They are marked above.");
       return;
     }
@@ -142,7 +266,8 @@ export default function Business() {
     setProblem(null);
     setBusy(true);
     try {
-      await api.signup(parsed.data);
+      const result = await api.signup(parsed.data);
+      setEmailed(result.confirmation);
       setDone(true);
     } catch (err) {
       setProblem(
@@ -164,6 +289,12 @@ export default function Business() {
             We have your sign-up for {organizationName.trim()}. Someone from
             Coverdit will look it over and write to {email.trim()}.
           </Txt>
+          {emailed ? (
+            <Txt>
+              We sent a confirmation to {email.trim()}. If you do not see it,
+              check your spam folder.
+            </Txt>
+          ) : null}
           <Txt kind="soft">
             Once it is approved, you will be on the partner map.
           </Txt>
@@ -214,150 +345,211 @@ export default function Business() {
 
   return (
     <Screen form>
-      <PressScale onPress={back} accessibilityRole="button" style={styles.back}>
+      <PressScale
+        onPress={step > 1 ? () => setStep(step - 1) : back}
+        accessibilityRole="button"
+        style={styles.back}
+      >
         <Txt kind="strong" style={styles.link}>
           Back
         </Txt>
       </PressScale>
       <Txt kind="h1">Sign up your business</Txt>
-      <Txt kind="soft">
-        Neighbors pay ahead, you serve. Tell us about your business or group and
-        we will be in touch.
-      </Txt>
-      {account ? null : (
-        <View style={shared.notice}>
-          <Txt style={shared.grow}>
-            Sign in first, and this business is linked to your account as soon
-            as Coverdit approves it.
-          </Txt>
-          <PressScale
-            onPress={() => router.push("/welcome")}
-            accessibilityRole="link"
-            style={shared.outline}
-          >
-            <Txt kind="strong">Sign in</Txt>
-          </PressScale>
-        </View>
-      )}
-
-      {field(
-        "organizationName",
-        "Name of your business or group",
-        organizationName,
-        setOrganizationName,
-        { autoComplete: "organization", maxLength: 120 },
-      )}
-
       <View style={styles.field}>
-        <Txt kind="strong">How many locations?</Txt>
-        <Choices
-          label="How many locations"
-          options={TYPES}
-          value={organizationType}
-          onChange={setOrganizationType}
-        />
-        {errors.organizationType ? (
-          <Txt style={styles.error}>{errors.organizationType}</Txt>
-        ) : null}
-      </View>
-
-      <View style={styles.field}>
-        <Txt kind="strong">What kind of place is it?</Txt>
-        <Choices
-          label="What kind of place"
-          options={CATEGORIES}
-          value={category}
-          onChange={setCategory}
-        />
-        {errors.category ? (
-          <Txt style={styles.error}>{errors.category}</Txt>
-        ) : null}
-      </View>
-
-      <View style={styles.field}>
-        <Txt kind="strong">Street address</Txt>
-        <Txt kind="soft">
-          Where people would come. We show it on the partner map once your
-          sign-up is approved.
+        <Txt kind="strong" accessibilityLiveRegion="polite">
+          Step {step} of {STEPS.length}: {STEPS[step - 1]}
         </Txt>
-        <AddressField
-          value={address}
-          onChangeText={setAddress}
-          invalid={Boolean(errors.address)}
-          onPick={(picked) => {
-            setAddress(picked.address);
-            setCity(picked.city);
-            setState(picked.state);
-            if (picked.postalCode) setPostalCode(picked.postalCode);
-          }}
-        />
-        {errors.address ? (
-          <Txt style={styles.error}>{errors.address}</Txt>
-        ) : null}
-      </View>
-      {field("city", "City", city, setCity, {
-        textContentType: "addressCity",
-        autoCapitalize: "words",
-        maxLength: 80,
-      })}
-      <View style={styles.pair}>
-        <View style={styles.narrow}>
-          {field(
-            "state",
-            "State",
-            state,
-            (text) => setState(text.toUpperCase()),
-            {
-              textContentType: "addressState",
-              autoCapitalize: "characters",
-              autoCorrect: false,
-              maxLength: 2,
-              placeholder: "GA",
-            },
-          )}
-        </View>
-        <View style={styles.grow}>
-          {field("postalCode", "ZIP code", postalCode, setPostalCode, {
-            textContentType: "postalCode",
-            keyboardType: "number-pad",
-            maxLength: 10,
-          })}
-        </View>
+        <StepProgress step={step} of={STEPS.length} />
       </View>
 
-      {field("contactName", "Your name", contactName, setContactName, {
-        autoComplete: "name",
-        textContentType: "name",
-        maxLength: 120,
-      })}
-      {field("email", "Email", email, setEmail, {
-        keyboardType: "email-address",
-        autoCapitalize: "none",
-        autoCorrect: false,
-        autoComplete: "email",
-        textContentType: "emailAddress",
-        maxLength: 254,
-      })}
-      {field("phone", "Phone (optional)", phone, setPhone, {
-        keyboardType: "phone-pad",
-        autoComplete: "tel",
-        textContentType: "telephoneNumber",
-        maxLength: 32,
-      })}
-      {field("websiteUrl", "Website (optional)", websiteUrl, setWebsiteUrl, {
-        keyboardType: "url",
-        autoCapitalize: "none",
-        autoCorrect: false,
-        placeholder: "https://",
-        maxLength: 200,
-      })}
-      {field(
-        "description",
-        "One line about you (optional)",
-        description,
-        setDescription,
-        { maxLength: 140 },
-      )}
+      {/* A new key each step, so its fields rise into place. */}
+      <RiseIn key={step} style={styles.step}>
+        {step === 1 ? (
+          <>
+            <Txt kind="soft">
+              Neighbors pay ahead, you serve. Joining is free and takes a few
+              minutes.
+            </Txt>
+            {account ? null : (
+              <View style={shared.notice}>
+                <Txt style={shared.grow}>
+                  Sign in first, and this business is linked to your account as
+                  soon as Coverdit approves it.
+                </Txt>
+                <PressScale
+                  onPress={() => router.push("/welcome")}
+                  accessibilityRole="link"
+                  style={shared.outline}
+                >
+                  <Txt kind="strong">Sign in</Txt>
+                </PressScale>
+              </View>
+            )}
+            {field(
+              "websiteUrl",
+              "Your website (optional)",
+              websiteUrl,
+              setWebsiteUrl,
+              {
+                keyboardType: "url",
+                autoCapitalize: "none",
+                autoCorrect: false,
+                placeholder: "https://",
+                maxLength: 200,
+              },
+            )}
+            {canPrefill ? (
+              <PressScale
+                disabled={filling}
+                onPress={() => void fillFromWebsite()}
+                accessibilityRole="button"
+                style={[shared.outline, filling && shared.off]}
+              >
+                {filling ? (
+                  <ActivityIndicator color={colors.navy} />
+                ) : (
+                  <Txt kind="strong">Fill in my details from it</Txt>
+                )}
+              </PressScale>
+            ) : null}
+            {fillNote ? (
+              <Txt kind="soft" accessibilityLiveRegion="polite">
+                {fillNote}
+              </Txt>
+            ) : null}
+            {field(
+              "organizationName",
+              "Name of your business or group",
+              organizationName,
+              setOrganizationName,
+              { autoComplete: "organization", maxLength: 120 },
+            )}
+            <View style={styles.field}>
+              <Txt kind="strong">How many locations?</Txt>
+              <Choices
+                label="How many locations"
+                options={TYPES}
+                value={organizationType}
+                onChange={setOrganizationType}
+              />
+              {errors.organizationType ? (
+                <Txt style={styles.error}>{errors.organizationType}</Txt>
+              ) : null}
+            </View>
+            <View style={styles.field}>
+              <Txt kind="strong">What kind of place is it?</Txt>
+              <Choices
+                label="What kind of place"
+                options={CATEGORIES}
+                value={category}
+                onChange={setCategory}
+              />
+              {errors.category ? (
+                <Txt style={styles.error}>{errors.category}</Txt>
+              ) : null}
+            </View>
+          </>
+        ) : null}
+
+        {step === 2 ? (
+          <>
+            <View style={styles.field}>
+              <Txt kind="strong">Street address</Txt>
+              <Txt kind="soft">
+                Where people would come. We show it on the partner map once your
+                sign-up is approved.
+              </Txt>
+              <AddressField
+                value={address}
+                onChangeText={setAddress}
+                invalid={Boolean(errors.address)}
+                onPick={(picked) => {
+                  setAddress(picked.address);
+                  setCity(picked.city);
+                  setState(picked.state);
+                  if (picked.postalCode) setPostalCode(picked.postalCode);
+                }}
+              />
+              {errors.address ? (
+                <Txt style={styles.error}>{errors.address}</Txt>
+              ) : null}
+            </View>
+            {field("city", "City", city, setCity, {
+              textContentType: "addressCity",
+              autoCapitalize: "words",
+              maxLength: 80,
+            })}
+            <View style={styles.pair}>
+              <View style={styles.narrow}>
+                {field(
+                  "state",
+                  "State",
+                  state,
+                  (text) => setState(text.toUpperCase()),
+                  {
+                    textContentType: "addressState",
+                    autoCapitalize: "characters",
+                    autoCorrect: false,
+                    maxLength: 2,
+                    placeholder: "GA",
+                  },
+                )}
+              </View>
+              <View style={styles.grow}>
+                {field("postalCode", "ZIP code", postalCode, setPostalCode, {
+                  textContentType: "postalCode",
+                  keyboardType: "number-pad",
+                  maxLength: 10,
+                })}
+              </View>
+            </View>
+            {field("hours", "Opening hours (optional)", hours, setHours, {
+              placeholder: "Mon to Fri 8am to 6pm",
+              maxLength: 200,
+            })}
+          </>
+        ) : null}
+
+        {step === 3 ? (
+          <>
+            {field("contactName", "Your name", contactName, setContactName, {
+              autoComplete: "name",
+              textContentType: "name",
+              maxLength: 120,
+            })}
+            {field("email", "Email", email, setEmail, {
+              keyboardType: "email-address",
+              autoCapitalize: "none",
+              autoCorrect: false,
+              autoComplete: "email",
+              textContentType: "emailAddress",
+              maxLength: 254,
+            })}
+            {field("phone", "Phone (optional)", phone, setPhone, {
+              keyboardType: "phone-pad",
+              autoComplete: "tel",
+              textContentType: "telephoneNumber",
+              maxLength: 32,
+            })}
+          </>
+        ) : null}
+
+        {step === 4 ? (
+          <>
+            {field(
+              "description",
+              "One line about you (optional)",
+              description,
+              setDescription,
+              { maxLength: 140 },
+            )}
+            <Txt kind="soft">
+              Shown on the map. You can add your logo after you send this, under
+              "Your business".
+            </Txt>
+          </>
+        ) : null}
+      </RiseIn>
 
       {problem ? (
         <Txt style={styles.error} accessibilityLiveRegion="assertive">
@@ -366,14 +558,16 @@ export default function Business() {
       ) : null}
       <PressScale
         disabled={busy}
-        onPress={() => void submit()}
+        onPress={() => void (step < STEPS.length ? next() : submit())}
         accessibilityRole="button"
         style={styles.submit}
       >
         {busy ? (
           <ActivityIndicator color={colors.navy} />
         ) : (
-          <Txt kind="strong">Send my sign-up</Txt>
+          <Txt kind="strong">
+            {step < STEPS.length ? "Next" : "Send my sign-up"}
+          </Txt>
         )}
       </PressScale>
     </Screen>
@@ -384,6 +578,7 @@ const styles = StyleSheet.create({
   back: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
   link: { color: colors.link },
   field: { gap: 6 },
+  step: { gap: 16 },
   input: {
     minHeight: 54,
     borderWidth: 1.5,

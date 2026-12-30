@@ -7,6 +7,7 @@ export { CrossfadeIcon } from "./motion/CrossfadeIcon";
 export { HoldToConfirm } from "./motion/HoldToConfirm";
 export { PressScale } from "./motion/PressScale";
 export { RiseIn } from "./motion/RiseIn";
+export { StepProgress } from "./motion/StepProgress";
 export { SkeletonHandoff } from "./motion/SkeletonHandoff";
 export { TapPillGlide } from "./motion/TapPillGlide";
 export type { PillOption } from "./motion/TapPillGlide";

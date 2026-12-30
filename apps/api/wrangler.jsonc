@@ -16,6 +16,9 @@
   },
   // Photos and videos businesses add to the items on their wall. The bucket is private;
   // the Worker serves the files at /wall/media/.
+  // Sends email through Cloudflare Email Service. Nothing is sent until coverdit.org
+  // is onboarded for sending in the dashboard. See docs/deploy.md.
+  "send_email": [{ "name": "EMAIL" }],
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "coverdit-media" }],
   // coverdit.org is on the same Cloudflare account, so deploying creates the DNS records.
   // The apex domain serves the website and the /.well-known link files; api.coverdit.org

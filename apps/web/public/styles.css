@@ -941,6 +941,125 @@ section {
   }
 }
 
+/* The business sign-up's steps: where you are, a bar that fills, and fields that
+   slide in from the side you are heading to. */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.steps-where {
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.steps-dots {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  list-style: none;
+  margin: 0 0 -19px;
+  padding: 0;
+}
+
+.steps-dots li {
+  justify-self: end;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 3px solid var(--white);
+  background: var(--line);
+  transition: background-color 0.3s 0.2s, transform 0.3s var(--ease) 0.2s;
+  position: relative;
+  z-index: 1;
+}
+
+.steps-dots li.is-done {
+  background: var(--teal);
+}
+
+.steps-dots li.is-now {
+  background: var(--gold);
+  transform: scale(1.25);
+}
+
+.steps-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.steps-bar i {
+  display: block;
+  height: 100%;
+  width: 25%;
+  border-radius: 4px;
+  background: var(--teal);
+  transition: width 0.5s var(--ease);
+}
+
+.step-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.swap-back {
+  animation: swap-back 0.3s var(--ease);
+}
+
+.fields.swap {
+  animation-name: step-in;
+}
+
+@keyframes step-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+@keyframes swap-back {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+/* The button that fills the form from a website, and the fields it filled. */
+.btn-fill {
+  gap: 8px;
+  align-self: flex-start;
+}
+
+.btn-fill .spark {
+  width: 20px;
+  height: 20px;
+  color: var(--gold);
+}
+
+.btn-fill.is-busy .spark {
+  animation: spark 0.9s ease-in-out infinite;
+}
+
+@keyframes spark {
+  50% {
+    transform: scale(0.6) rotate(90deg);
+    opacity: 0.5;
+  }
+}
+
+.field.was-filled :is(input, select) {
+  animation: was-filled 1.6s ease-out;
+}
+
+@keyframes was-filled {
+  from {
+    background-color: #fbf0d6;
+    border-color: var(--gold);
+  }
+}
+
 .form-error {
   background: #f8e4df;
   color: var(--error);

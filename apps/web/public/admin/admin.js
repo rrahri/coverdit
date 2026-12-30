@@ -584,6 +584,7 @@ function signupRow(signup) {
       : "",
     signup.description ? el("span", {}, signup.description) : "",
     signup.website ? el("span", {}, signup.website) : "",
+    signup.hours ? el("span", {}, `Hours: ${signup.hours}`) : "",
     el("span", {}, `Signed up ${dateText(signup.createdAt)}`),
     tags,
   );
@@ -1010,6 +1011,10 @@ async function loadApp() {
   $("app-checklist-on").checked = business.checklistEnabled;
   $("app-logo-on").checked = business.logoUploadEnabled;
   $("app-logo-max").value = business.maxLogoMb;
+  $("app-confirm-on").checked = business.confirmationEmailEnabled;
+  $("app-prefill-on").checked = business.prefillEnabled;
+  $("app-prefill-limit").value = business.prefillDailyLimit;
+  $("app-prefill-model").value = business.prefillModel;
   // Kept whole, so wall settings this form does not show are saved back unchanged.
   savedWall = wall;
   $("app-claims-on").checked = wall.claimsEnabled;
@@ -1062,6 +1067,10 @@ $("app-form").addEventListener("submit", async (event) => {
       checklistEnabled: $("app-checklist-on").checked,
       logoUploadEnabled: $("app-logo-on").checked,
       maxLogoMb: number($("app-logo-max").value),
+      confirmationEmailEnabled: $("app-confirm-on").checked,
+      prefillEnabled: $("app-prefill-on").checked,
+      prefillDailyLimit: number($("app-prefill-limit").value),
+      prefillModel: $("app-prefill-model").value.trim(),
     },
     welcome: {
       videoEnabled: $("app-video-on").checked,

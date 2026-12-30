@@ -165,6 +165,7 @@ admin.get("/signups", requireAdmin, async (c) => {
       state: signups.state,
       category: signups.category,
       website: signups.website,
+      hours: signups.hours,
       description: signups.description,
       latitude: signups.latitude,
       longitude: signups.longitude,

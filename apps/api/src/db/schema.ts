@@ -126,6 +126,8 @@ export const signups = pgTable(
     state: text("state"),
     category: text("category"),
     website: text("website"),
+    // When people can come, as the business wrote it.
+    hours: text("hours"),
     description: text("description"),
     latitude: doublePrecision("latitude"),
     longitude: doublePrecision("longitude"),
@@ -154,6 +156,21 @@ export const signups = pgTable(
       .defaultNow(),
   },
   (t) => [uniqueIndex("signups_kind_email_idx").on(t.kind, t.email)],
+);
+
+// One row each time the sign-up form reads a business's website, so one visitor
+// and the whole site can be kept within limits. The visitor is a hash, never an
+// address. Rows older than a couple of days are deleted as new ones arrive.
+export const prefillRequests = pgTable(
+  "prefill_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    visitorHash: text("visitor_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("prefill_requests_created_idx").on(t.createdAt)],
 );
 
 // People allowed into the admin portal. An email can only be added here if it is
