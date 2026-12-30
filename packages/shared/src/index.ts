@@ -836,6 +836,8 @@ export const WallItemInputSchema = z.object({
   active: z.boolean().default(true),
 });
 export type WallItemInput = z.infer<typeof WallItemInputSchema>;
+// What adding an item answers with, so a photo or video can be sent for it next.
+export const WallItemCreatedSchema = z.object({ id: z.string().uuid() });
 
 // How many of an item the business itself is putting up, free to the person.
 export const WallStockInputSchema = z.object({
