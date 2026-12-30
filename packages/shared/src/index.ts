@@ -373,6 +373,14 @@ export const WallSettingsSchema = z.object({
   maxItemCents: cents.max(PAYMENT_CEILING_CENTS).default(10_000),
   maxItems: z.number().int().min(1).max(100).default(30),
   maxOwnStock: z.number().int().min(1).max(500).default(50),
+  // A picture or short video of each item, so nobody has to read to know what it is.
+  mediaEnabled: z.boolean().default(true),
+  maxPhotoMb: z.number().int().min(1).max(20).default(10),
+  maxVideoMb: z.number().int().min(1).max(90).default(50),
+  maxVideoSeconds: z.number().int().min(3).max(120).default(30),
+  // Off shows a video's first picture with a play button, which uses less mobile
+  // data. On plays it silently, over and over, as soon as it is on screen.
+  videoAutoplay: z.boolean().default(false),
 });
 export type WallSettings = z.infer<typeof WallSettingsSchema>;
 
@@ -516,6 +524,20 @@ export type GiftsResponse = z.infer<typeof GiftsResponseSchema>;
 
 // One kind of thing on a business's wall. `available` is how many are covered and
 // waiting to be claimed. A price of 0 means the business gives it for free.
+export const WALL_MEDIA_TYPES = {
+  "image/jpeg": "photo",
+  "image/png": "photo",
+  "image/webp": "photo",
+  "video/mp4": "video",
+  "video/quicktime": "video",
+} as const;
+export type WallMediaType = keyof typeof WALL_MEDIA_TYPES;
+export const WallItemMediaSchema = z.object({
+  kind: z.enum(["photo", "video"]),
+  url: z.string(),
+});
+export type WallItemMedia = z.infer<typeof WallItemMediaSchema>;
+
 export const WallItemSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -525,6 +547,8 @@ export const WallItemSchema = z.object({
   // waiting, but givers cannot cover more.
   active: z.boolean(),
   available: z.number().int().min(0),
+  // A photo or short video of the item, as a path on the API. Null when there is none.
+  media: WallItemMediaSchema.nullable().default(null),
 });
 export type WallItem = z.infer<typeof WallItemSchema>;
 

@@ -1,6 +1,8 @@
 export interface Env {
   // The website files in apps/web/public.
   ASSETS: Fetcher;
+  // Photos and videos of wall items. Unset switches uploads off.
+  MEDIA?: R2Bucket;
   DATABASE_URL: string;
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;

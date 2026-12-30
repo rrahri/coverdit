@@ -2,6 +2,9 @@ import {
   TICKET_CODE_LENGTH,
   type Ticket,
   type TicketsResponse,
+  WALL_MEDIA_TYPES,
+  type WallItemMedia,
+  type WallMediaType,
   type WallResponse,
 } from "@coverdit/shared";
 import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
@@ -26,6 +29,15 @@ export const isPublicBusiness = and(
   isNotNull(signups.approvedAt),
   isNull(signups.hiddenAt),
 );
+
+// Where the app finds an item's photo or video. Null when it has none.
+export function itemMedia(
+  key: string | null,
+  type: string | null,
+): WallItemMedia | null {
+  const kind = WALL_MEDIA_TYPES[type as WallMediaType];
+  return key && kind ? { kind, url: `/wall/media/${key}` } : null;
+}
 
 // How many items are waiting on each wall, by business id.
 export async function waitingByBusiness(databaseUrl: string) {
@@ -60,6 +72,8 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
       description: wallItems.description,
       priceCents: wallItems.priceCents,
       active: wallItems.active,
+      mediaKey: wallItems.mediaKey,
+      mediaType: wallItems.mediaType,
       available: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsWaiting}))::int`,
     })
     .from(wallItems)
@@ -68,7 +82,12 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
     .groupBy(wallItems.id)
     .orderBy(asc(wallItems.createdAt));
   // A paused item stays up only while some are still waiting to be claimed.
-  const items = rows.filter((item) => item.active || item.available > 0);
+  const items = rows
+    .filter((item) => item.active || item.available > 0)
+    .map(({ mediaKey, mediaType, ...item }) => ({
+      ...item,
+      media: itemMedia(mediaKey, mediaType),
+    }));
 
   const body: WallResponse = {
     merchant: {
@@ -91,6 +110,57 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
   };
   c.header("Cache-Control", await listCacheControl(c.env.DATABASE_URL));
   return c.json(body);
+}
+
+// An item's photo or video, straight from the bucket. Only while the item is on the
+// wall of a business the public may see, so hiding a business hides its pictures.
+// Videos are asked for in pieces; iPhones will not play one served any other way.
+export async function getWallMedia(c: Context<{ Bindings: Env }>) {
+  const key = c.req.param("key") ?? "";
+  if (!UUID.test(key) || !c.env.MEDIA) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const [item] = await getDb(c.env.DATABASE_URL)
+    .select({ type: wallItems.mediaType })
+    .from(wallItems)
+    .innerJoin(signups, eq(signups.id, wallItems.signupId))
+    .where(
+      and(
+        eq(wallItems.mediaKey, key),
+        isNull(wallItems.archivedAt),
+        isPublicBusiness,
+      ),
+    )
+    .limit(1);
+  if (!item?.type) return c.json({ error: "not_found" }, 404);
+
+  const ranged = c.req.header("range") !== undefined;
+  const object = await c.env.MEDIA.get(key, {
+    range: ranged ? c.req.raw.headers : undefined,
+  }).catch(() => null);
+  if (!object) return c.json({ error: "not_found" }, 404);
+
+  const headers: Record<string, string> = {
+    "Content-Type": item.type,
+    "Accept-Ranges": "bytes",
+    // The key changes with every upload, so a copy can be kept for good.
+    "Cache-Control": "public, max-age=31536000, immutable",
+    // The bytes came from a business's phone. Never let a browser guess a type or
+    // run anything inside them.
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'",
+  };
+  const range = object.range as
+    | { offset?: number; length?: number }
+    | undefined;
+  if (ranged && range?.offset !== undefined && range.length !== undefined) {
+    const end = range.offset + range.length - 1;
+    headers["Content-Range"] = `bytes ${range.offset}-${end}/${object.size}`;
+    headers["Content-Length"] = String(range.length);
+    return c.body(object.body, 206, headers);
+  }
+  headers["Content-Length"] = String(object.size);
+  return c.body(object.body, 200, headers);
 }
 
 // Letters and digits that are hard to mix up when read off a phone.

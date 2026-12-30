@@ -7,10 +7,12 @@ import {
   colors,
   useMotion,
 } from "@coverdit/ui";
+import * as ImagePicker from "expo-image-picker";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { TextInput, View } from "react-native";
 import { BackLink } from "../components/BackLink";
+import { ItemMedia } from "../components/ItemMedia";
 import { Screen } from "../components/Screen";
 import { Txt } from "../components/Txt";
 import { ApiError, api } from "../lib/api";
@@ -32,6 +34,12 @@ function problemText(err: unknown): string {
       return "That is more than Coverdit allows you to put up at once.";
     case "has_covered_items":
       return "A giver has paid for some of these and they are still waiting. Pause the item instead; it leaves the wall when the last one is claimed.";
+    case "media_too_big":
+      return "That file is too big. Choose a smaller photo or a shorter video.";
+    case "media_type_not_allowed":
+      return "That kind of file does not work here. Choose a photo, or a video from your library.";
+    case "media_off":
+      return "Photos and videos are switched off right now.";
     case "invalid_request":
       return "Check the name and the price.";
     case "unreachable":
@@ -150,10 +158,92 @@ function ItemCard({
   item: ManagedItem;
   run: (action: () => Promise<unknown>) => Promise<boolean>;
 }) {
+  const { config } = useConfig();
+  const { mediaEnabled, maxVideoSeconds } = config.settings.wall;
   const [editing, setEditing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [denied, setDenied] = useState(false);
   const fromGivers = item.available - item.ownStock;
+
+  // A photo from the camera, or a photo or video already on the phone. Recording a
+  // video here would need the microphone, which the app does not ask for.
+  const choose = async (from: "camera" | "library") => {
+    setDenied(false);
+    if (from === "camera") {
+      const { granted } = await ImagePicker.requestCameraPermissionsAsync();
+      if (!granted) return setDenied(true);
+    }
+    const options: ImagePicker.ImagePickerOptions = {
+      mediaTypes: from === "camera" ? ["images"] : ["images", "videos"],
+      // Smaller files: quicker to send and kinder to the mobile data of the
+      // people who will look at them.
+      quality: 0.6,
+      videoMaxDuration: maxVideoSeconds,
+    };
+    const result = await (from === "camera"
+      ? ImagePicker.launchCameraAsync(options)
+      : ImagePicker.launchImageLibraryAsync(options)
+    ).catch(() => null);
+    const file = result?.assets?.[0];
+    if (!file) return;
+    const type =
+      file.mimeType ?? (file.type === "video" ? "video/mp4" : "image/jpeg");
+    setSending(true);
+    await run(() => api.uploadItemMedia(item.id, file.uri, type));
+    setSending(false);
+  };
+
   return (
     <View style={shared.card}>
+      <ItemMedia media={item.media} name={item.name} />
+      {mediaEnabled ? (
+        <>
+          {item.media ? null : (
+            <Txt kind="soft">
+              Add a photo or a short video so people can see what this is
+              without reading.
+            </Txt>
+          )}
+          <View style={shared.row}>
+            <PressScale
+              disabled={sending}
+              accessibilityLabel={`Take a photo of ${item.name}`}
+              onPress={() => void choose("camera")}
+              style={[shared.outline, shared.grow, sending && shared.off]}
+            >
+              <Txt kind="strong">Take a photo</Txt>
+            </PressScale>
+            <PressScale
+              disabled={sending}
+              accessibilityLabel={`Choose a photo or video of ${item.name}`}
+              onPress={() => void choose("library")}
+              style={[shared.outline, shared.grow, sending && shared.off]}
+            >
+              <Txt kind="strong">Choose one</Txt>
+            </PressScale>
+          </View>
+          {sending ? (
+            <Txt kind="soft" accessibilityLiveRegion="polite">
+              Sending it. A video can take a minute.
+            </Txt>
+          ) : null}
+          {denied ? (
+            <Txt style={shared.error}>
+              The camera is off for Coverdit. Turn it on in Settings, or choose
+              a photo you already have.
+            </Txt>
+          ) : null}
+          {item.media && !sending ? (
+            <PressScale
+              accessibilityLabel={`Remove the ${item.media.kind} of ${item.name}`}
+              onPress={() => void run(() => api.removeItemMedia(item.id))}
+              style={shared.outline}
+            >
+              <Txt kind="strong">Remove the {item.media.kind}</Txt>
+            </PressScale>
+          ) : null}
+        </>
+      ) : null}
       <View style={shared.row}>
         <View style={shared.grow}>
           <Txt kind="strong">{item.name}</Txt>

@@ -978,6 +978,8 @@ async function loadApp() {
   // Kept whole, so wall settings this form does not show are saved back unchanged.
   savedWall = wall;
   $("app-claims-on").checked = wall.claimsEnabled;
+  $("app-media-on").checked = wall.mediaEnabled;
+  $("app-autoplay-on").checked = wall.videoAutoplay;
   $("app-hold").value = wall.holdMinutes;
   $("app-holding").value = wall.maxActiveTickets;
   $("app-per-day").value = wall.maxClaimsPerDay;
@@ -1014,6 +1016,8 @@ $("app-form").addEventListener("submit", async (event) => {
     wall: {
       ...savedWall,
       claimsEnabled: $("app-claims-on").checked,
+      mediaEnabled: $("app-media-on").checked,
+      videoAutoplay: $("app-autoplay-on").checked,
       holdMinutes: number($("app-hold").value),
       maxActiveTickets: number($("app-holding").value),
       maxClaimsPerDay: number($("app-per-day").value),

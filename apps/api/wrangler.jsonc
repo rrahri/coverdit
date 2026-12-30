@@ -14,6 +14,9 @@
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
   },
+  // Photos and videos businesses add to the items on their wall. The bucket is private;
+  // the Worker serves the files at /wall/media/.
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "coverdit-media" }],
   // coverdit.org is on the same Cloudflare account, so deploying creates the DNS records.
   // The apex domain serves the website and the /.well-known link files; api.coverdit.org
   // is the address the mobile app calls. www.coverdit.org redirects to the apex domain.

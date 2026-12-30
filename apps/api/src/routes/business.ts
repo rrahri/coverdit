@@ -1,16 +1,19 @@
 import {
   type ManagedWallsResponse,
   RedeemTicketInputSchema,
+  WALL_MEDIA_TYPES,
   WallItemInputSchema,
+  type WallMediaType,
   WallStockInputSchema,
 } from "@coverdit/shared";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { getDb } from "../db/client";
 import { signups, wallItems, wallManagers, wallUnits } from "../db/schema";
+import { logger } from "../lib/logger";
 import { type UserEnv, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
-import { unitIsHeld, unitIsWaiting } from "./wall";
+import { itemMedia, unitIsHeld, unitIsWaiting } from "./wall";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -91,6 +94,8 @@ businessRoutes.get("/", async (c) => {
       description: wallItems.description,
       priceCents: wallItems.priceCents,
       active: wallItems.active,
+      mediaKey: wallItems.mediaKey,
+      mediaType: wallItems.mediaType,
       available: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsWaiting}))::int`,
       ownStock: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsWaiting} and ${wallUnits.giftId} is null))::int`,
       held: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsHeld}))::int`,
@@ -120,7 +125,10 @@ businessRoutes.get("/", async (c) => {
       live: place.approvedAt !== null && place.hiddenAt === null,
       items: items
         .filter((item) => item.signupId === place.id)
-        .map(({ signupId: _, ...item }) => item),
+        .map(({ signupId: _, mediaKey, mediaType, ...item }) => ({
+          ...item,
+          media: itemMedia(mediaKey, mediaType),
+        })),
       holds: holds
         .filter((hold) => hold.signupId === place.id)
         .map((hold) => ({
@@ -216,8 +224,82 @@ businessRoutes.delete("/items/:itemId", requireItem, async (c) => {
     .where(and(eq(wallUnits.itemId, itemId), unitIsWaiting));
   await db
     .update(wallItems)
-    .set({ archivedAt: new Date(), active: false })
+    .set({
+      archivedAt: new Date(),
+      active: false,
+      mediaKey: null,
+      mediaType: null,
+    })
     .where(eq(wallItems.id, itemId));
+  await forgetFile(c.env.MEDIA, c.var.item.mediaKey);
+  return c.body(null, 204);
+});
+
+// Removes a file nobody points at any more. Failing leaves an orphan in the bucket,
+// which costs a little storage and shows to nobody, so it never fails the request.
+async function forgetFile(bucket: R2Bucket | undefined, key: string | null) {
+  if (!bucket || !key) return;
+  await bucket.delete(key).catch(() => logger.warn("media_delete_failed"));
+}
+
+// The first bytes of each kind of file we take. What the phone says the file is
+// counts for nothing on its own.
+function looksLike(type: WallMediaType, bytes: Uint8Array): boolean {
+  const at = (offset: number, text: string) =>
+    [...text].every((ch, i) => bytes[offset + i] === ch.charCodeAt(0));
+  switch (type) {
+    case "image/jpeg":
+      return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    case "image/png":
+      return bytes[0] === 0x89 && at(1, "PNG");
+    case "image/webp":
+      return at(0, "RIFF") && at(8, "WEBP");
+    default:
+      // MP4 and QuickTime both start with a box named "ftyp".
+      return at(4, "ftyp");
+  }
+}
+
+// Adds or replaces the item's photo or video. The file is the request body and its
+// kind is the Content-Type header.
+businessRoutes.put("/items/:itemId/media", requireItem, async (c) => {
+  const bucket = c.env.MEDIA;
+  const { wall } = await readAppSettings(c.env.DATABASE_URL);
+  if (!bucket || !wall.mediaEnabled) return c.json({ error: "media_off" }, 503);
+
+  const type = (c.req.header("content-type") ?? "")
+    .split(";")[0]
+    ?.trim()
+    .toLowerCase() as WallMediaType;
+  const kind = WALL_MEDIA_TYPES[type];
+  if (!kind) return c.json({ error: "media_type_not_allowed" }, 415);
+  const maxBytes =
+    (kind === "photo" ? wall.maxPhotoMb : wall.maxVideoMb) * 1024 * 1024;
+  const tooBig = () => c.json({ error: "media_too_big", maxBytes, kind }, 413);
+  if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
+
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  if (bytes.byteLength > maxBytes) return tooBig();
+  if (bytes.byteLength < 16 || !looksLike(type, bytes)) {
+    return c.json({ error: "media_type_not_allowed" }, 415);
+  }
+
+  const key = crypto.randomUUID();
+  await bucket.put(key, bytes, { httpMetadata: { contentType: type } });
+  await getDb(c.env.DATABASE_URL)
+    .update(wallItems)
+    .set({ mediaKey: key, mediaType: type })
+    .where(eq(wallItems.id, c.var.item.id));
+  await forgetFile(bucket, c.var.item.mediaKey);
+  return c.json({ media: itemMedia(key, type) });
+});
+
+businessRoutes.delete("/items/:itemId/media", requireItem, async (c) => {
+  await getDb(c.env.DATABASE_URL)
+    .update(wallItems)
+    .set({ mediaKey: null, mediaType: null })
+    .where(eq(wallItems.id, c.var.item.id));
+  await forgetFile(c.env.MEDIA, c.var.item.mediaKey);
   return c.body(null, 204);
 });
 
