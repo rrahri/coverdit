@@ -4,12 +4,12 @@
 (() => {
   const LINKS = [
     { href: "/#how", text: "How it works", header: true },
-    { href: "/for-businesses", text: "For businesses" },
+    { href: "/faq#businesses", text: "For businesses" },
     { href: "/map", text: "Partner map", header: true },
     { href: "/locations", text: "Locations", header: true },
     { href: "/about", text: "About", header: true },
     { href: "/team", text: "Our team", team: true },
-    { href: "/questions", text: "Questions", header: true },
+    { href: "/faq", text: "FAQ", header: true },
   ];
 
   const SVG = "http://www.w3.org/2000/svg";

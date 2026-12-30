@@ -65,6 +65,10 @@ app.get("/.well-known/apple-app-site-association", appleAppSiteAssociation);
 app.get("/.well-known/assetlinks.json", assetLinks);
 
 // Anything without a route above is a website file, or a 404 from the file store.
+// Pages that moved into the FAQ. Kept so links already shared still work.
+app.get("/questions", (c) => c.redirect("/faq", 301));
+app.get("/for-businesses", (c) => c.redirect("/faq#businesses", 301));
+
 app.notFound(async (c) => {
   const file = await c.env.ASSETS.fetch(c.req.raw);
   if (!c.req.path.startsWith("/admin")) return file;

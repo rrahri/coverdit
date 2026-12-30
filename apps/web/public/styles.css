@@ -1327,6 +1327,24 @@ section {
   margin-top: 28px;
 }
 
+/* The FAQ page: a chooser for who is asking, then that audience's questions. */
+.faq-who {
+  margin: 28px 0 36px;
+}
+
+.faq-part {
+  margin-bottom: 44px;
+}
+
+.faq-part h3 {
+  margin: 28px 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--teal-dark);
+}
+
 .team-list {
   list-style: none;
   margin: 8px 0 0;
