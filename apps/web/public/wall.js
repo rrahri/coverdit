@@ -30,6 +30,8 @@
       "You are already holding an item. Pick it up or put it back first.",
     daily_limit: "That is as many as can be claimed today. Come back tomorrow.",
     claims_off: "Claiming is paused right now. Please try again later.",
+    pickup_closed:
+      "This place is not handing items over right now. Come back at one of its pickup times.",
     account_needed: "Claiming here needs an account right now.",
     signed_out: "Please sign in again.",
   };
@@ -159,6 +161,15 @@
       m.categoryOther || (KIND[m.category] ?? KIND.other);
     $("wall-address").textContent =
       `${m.address}, ${m.city}, ${m.state} ${m.postalCode}`;
+    const pickup = wall.pickup ?? { lines: [] };
+    $("wall-pickup").hidden = pickup.lines.length === 0;
+    $("wall-pickup-title").textContent =
+      pickup.openNow === false ? "Pickup is closed right now" : "Pickup";
+    $("wall-pickup-lines").replaceChildren(
+      ...pickup.lines.map((line) => el("p", {}, line)),
+    );
+    $("wall-pickup-note").textContent = pickup.note ?? "";
+    $("wall-pickup-note").hidden = !pickup.note;
     $("wall-directions").href =
       `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
         `${m.address}, ${m.city}, ${m.state} ${m.postalCode}`,

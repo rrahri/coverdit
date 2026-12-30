@@ -3,7 +3,7 @@ import { colors, radius } from "@coverdit/ui";
 import { Image } from "expo-image";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { StyleSheet, View } from "react-native";
-import { mediaUrl } from "../lib/api";
+import { mediaUrl, privateImage } from "../lib/api";
 import { useConfig } from "../lib/config";
 
 // The photo or short video a business added to an item, so nobody has to read to
@@ -12,18 +12,22 @@ export function ItemMedia({
   media,
   name,
   small = false,
+  own = false,
 }: {
   media: WallItemMedia | null;
   name: string;
   small?: boolean;
+  // The business looking at its own item: the file is fetched with its session.
+  own?: boolean;
 }) {
   if (!media) return null;
+  const source = own ? privateImage(media.url) : { uri: mediaUrl(media.url) };
   if (media.kind === "video") {
-    return small ? null : <ItemVideo url={mediaUrl(media.url)} name={name} />;
+    return small ? null : <ItemVideo source={source} name={name} />;
   }
   return (
     <Image
-      source={{ uri: mediaUrl(media.url) }}
+      source={source}
       style={small ? styles.small : styles.large}
       contentFit="cover"
       transition={150}
@@ -32,16 +36,26 @@ export function ItemMedia({
   );
 }
 
-function ItemVideo({ url, name }: { url: string; name: string }) {
+function ItemVideo({
+  source,
+  name,
+}: {
+  source: { uri: string; headers?: Record<string, string> };
+  name: string;
+}) {
   const { config } = useConfig();
   const autoplay = config.settings.wall.videoAutoplay;
-  const player = useVideoPlayer({ uri: url, useCaching: true }, (p) => {
-    p.loop = true;
-    // Silent until the person turns the sound on with the player's own button.
-    p.muted = true;
-    p.audioMixingMode = "mixWithOthers";
-    if (autoplay) p.play();
-  });
+  // A file that needs the session is not kept on the phone.
+  const player = useVideoPlayer(
+    { ...source, useCaching: !source.headers },
+    (p) => {
+      p.loop = true;
+      // Silent until the person turns the sound on with the player's own button.
+      p.muted = true;
+      p.audioMixingMode = "mixWithOthers";
+      if (autoplay) p.play();
+    },
+  );
   return (
     <View
       style={styles.large}

@@ -211,6 +211,7 @@ const managed = (): ManagedWall[] => {
       id: cafe.id,
       name: cafe.name,
       kind: "one_location",
+      pickup: null,
       logoUrl: null,
       checklist: [
         { id: "approved", done: true },
@@ -271,6 +272,11 @@ export const demoApi = {
     merchant:
       merchants.find((m) => m.id === wallId) ?? (merchants[0] as Merchant),
     items: menus[wallId] ?? [],
+    pickup: {
+      lines: ["Weekdays, after 2:00 PM", "Sat, 9:00 AM to 12:00 PM"],
+      note: "Ask at the counter",
+      openNow: true,
+    },
   }),
   claim: async (itemId: string) => {
     const ticket = ticketFor(itemId);
@@ -290,5 +296,7 @@ export const demoApi = {
   removeLogo: nothing,
   removeItemMedia: nothing,
   setStock: nothing,
+  savePickup: nothing,
+  clearPickup: nothing,
   handOver: async () => ({ itemName: "Breakfast plate" }),
 };

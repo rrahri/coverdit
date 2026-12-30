@@ -1101,6 +1101,7 @@ async function loadApp() {
   $("app-confirm-on").checked = business.confirmationEmailEnabled;
   $("app-prefill-on").checked = business.prefillEnabled;
   $("app-invite-on").checked = business.inviteOnApproval;
+  $("app-setup-on").checked = business.setupBeforeApproval;
   $("app-invite-days").value = business.inviteDays;
   $("app-prefill-limit").value = business.prefillDailyLimit;
   $("app-prefill-model").value = business.prefillModel;
@@ -1114,6 +1115,7 @@ async function loadApp() {
   $("app-per-day").value = wall.maxClaimsPerDay;
   $("app-scan-on").checked = wall.scanEnabled;
   $("app-guest-on").checked = wall.guestClaimsEnabled;
+  $("app-pickup-on").checked = wall.pickupTimesEnforced;
   $("app-guest-hold").value = wall.guestHoldMinutes;
   $("app-guest-per-day").value = wall.guestMaxClaimsPerDay;
   $("app-guest-per-net").value = wall.guestMaxClaimsPerNetworkPerDay;
@@ -1159,6 +1161,7 @@ $("app-form").addEventListener("submit", async (event) => {
       maxClaimsPerDay: number($("app-per-day").value),
       scanEnabled: $("app-scan-on").checked,
       guestClaimsEnabled: $("app-guest-on").checked,
+      pickupTimesEnforced: $("app-pickup-on").checked,
       guestHoldMinutes: number($("app-guest-hold").value),
       guestMaxClaimsPerDay: number($("app-guest-per-day").value),
       guestMaxClaimsPerNetworkPerDay: number($("app-guest-per-net").value),
@@ -1171,6 +1174,7 @@ $("app-form").addEventListener("submit", async (event) => {
       confirmationEmailEnabled: $("app-confirm-on").checked,
       prefillEnabled: $("app-prefill-on").checked,
       inviteOnApproval: $("app-invite-on").checked,
+      setupBeforeApproval: $("app-setup-on").checked,
       inviteDays: number($("app-invite-days").value),
       prefillDailyLimit: number($("app-prefill-limit").value),
       prefillModel: $("app-prefill-model").value.trim(),

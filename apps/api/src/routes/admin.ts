@@ -37,6 +37,8 @@ import {
   sameOriginOnly,
   startSession,
 } from "../lib/adminAuth";
+import { sendEmail } from "../lib/email";
+import { businessApproved } from "../lib/emails/businessApproved";
 import { geocode } from "../lib/geocode";
 import { createInvite, invitesOf } from "../lib/invites";
 import { logger } from "../lib/logger";
@@ -261,6 +263,13 @@ async function setApproval(id: string, approved: boolean, url: string) {
 admin.post("/signups/:id/approve", requireAdmin, async (c) => {
   const id = c.req.param("id");
   if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  // Whether it was approved before this, so pressing the button twice never
+  // writes to the business twice.
+  const [before] = await getDb(c.env.DATABASE_URL)
+    .select({ approvedAt: signups.approvedAt })
+    .from(signups)
+    .where(eq(signups.id, id))
+    .limit(1);
   const row = await setApproval(id, true, c.env.DATABASE_URL);
   if (!row) return c.json({ error: "not_found" }, 404);
   await recordAudit(
@@ -270,7 +279,9 @@ admin.post("/signups/:id/approve", requireAdmin, async (c) => {
     id,
     row.name ?? "",
   );
-  // The account that sent the sign-up from the app now manages its wall.
+  const { business } = await readAppSettings(c.env.DATABASE_URL);
+  // The account that sent the sign-up from the app manages its wall, if it does
+  // not already.
   if (row.applicant) {
     const added = await getDb(c.env.DATABASE_URL)
       .insert(wallManagers)
@@ -291,17 +302,30 @@ admin.post("/signups/:id/approve", requireAdmin, async (c) => {
         `${who?.email ?? ""} (sent the sign-up)`,
       );
     }
-    return c.json({ ok: true });
   }
-  // Nobody was signed in when this was sent. The address on it gets a one-time
-  // code to set up a sign-in, unless the wall already has someone or an
-  // invitation is already waiting.
-  const { business } = await readAppSettings(c.env.DATABASE_URL);
   const [taken, waiting] = await Promise.all([
     managersOf(c.env.DATABASE_URL, id),
     invitesOf(c.env.DATABASE_URL, id),
   ]);
-  if (business.inviteOnApproval && taken.length === 0 && waiting.length === 0) {
+  if (!business.inviteOnApproval || before?.approvedAt) {
+    return c.json({ ok: true });
+  }
+  // Someone already runs this wall: tell the business it is approved.
+  if (taken.length > 0) {
+    const site = await readSiteSettings(c.env.DATABASE_URL);
+    await sendEmail(
+      c.env,
+      businessApproved({
+        to: row.email,
+        organizationName: row.name ?? "",
+        contactEmail: site.contactEmail,
+      }),
+    );
+    return c.json({ ok: true });
+  }
+  // Nobody has set up a sign-in yet. The address on the sign-up gets a fresh
+  // one-time code, unless an admin has invited someone else to run the wall.
+  if (waiting.every((invite) => invite.email === row.email)) {
     const { emailed } = await createInvite(c.env, {
       signupId: id,
       email: row.email,

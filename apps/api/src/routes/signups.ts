@@ -6,11 +6,12 @@ import {
 import { isNull, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { getDb } from "../db/client";
-import { signups } from "../db/schema";
+import { signups, wallManagers } from "../db/schema";
 import type { Env } from "../env";
 import { emailProvider, sendEmail } from "../lib/email";
 import { signupConfirmation } from "../lib/emails/signupConfirmation";
 import { geocode } from "../lib/geocode";
+import { createInvite } from "../lib/invites";
 import { logger } from "../lib/logger";
 import { currentUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
@@ -143,7 +144,7 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
       // xmax is 0 only on a row this statement made, so an email goes out once
       // per sign-up. Otherwise the form could be used to send mail to anyone,
       // over and over.
-      .returning({ fresh: sql<boolean>`xmax = 0` });
+      .returning({ fresh: sql<boolean>`xmax = 0`, id: signups.id });
     const [{ business }, site] = await Promise.all([
       readAppSettings(c.env.DATABASE_URL),
       readSiteSettings(c.env.DATABASE_URL),
@@ -152,7 +153,29 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
     // was: that would tell a stranger if an address had signed up before.
     confirmation =
       business.confirmationEmailEnabled && emailProvider(c.env) !== null;
-    if (saved[0]?.fresh) {
+    const made = saved[0]?.fresh ? saved[0] : null;
+    if (made) {
+      // The business can get its wall ready while it waits. Someone signed in
+      // manages it from now; anyone else is sent a one-time code, which only the
+      // holder of the address can use. None of it is public before approval.
+      let setup: { code: string; days: number } | "signed_in" | undefined;
+      if (business.setupBeforeApproval) {
+        if (applicant) {
+          await getDb(c.env.DATABASE_URL)
+            .insert(wallManagers)
+            .values({ signupId: made.id, userId: applicant.id })
+            .onConflictDoNothing();
+          setup = "signed_in";
+        } else if (confirmation) {
+          const { code, days } = await createInvite(c.env, {
+            signupId: made.id,
+            email: org.email,
+            send: false,
+            approved: false,
+          });
+          setup = { code, days };
+        }
+      }
       if (confirmation) {
         const sending = sendEmail(
           c.env,
@@ -161,6 +184,7 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
             contactName: org.contactName,
             organizationName: org.organizationName,
             contactEmail: site.contactEmail,
+            setup,
           }),
         );
         // Sent after the answer, so a slow email service never slows the form.

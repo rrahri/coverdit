@@ -3,6 +3,7 @@ import {
   LogoTypeSchema,
   type ManagedWallsResponse,
   OrganizationTypeSchema,
+  PickupSchema,
   RedeemTicketInputSchema,
   WALL_MEDIA_TYPES,
   WallItemInputSchema,
@@ -17,7 +18,13 @@ import { logger } from "../lib/logger";
 import { logoBytes, logoHeaders } from "../lib/logo";
 import { type UserEnv, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
-import { itemMedia, unitIsHeld, unitIsWaiting } from "./wall";
+import {
+  itemMedia,
+  serveMedia,
+  storedPickup,
+  unitIsHeld,
+  unitIsWaiting,
+} from "./wall";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -116,6 +123,7 @@ businessRoutes.get("/", async (c) => {
       logoKey: signups.logoKey,
       approvedAt: signups.approvedAt,
       hiddenAt: signups.hiddenAt,
+      pickup: signups.pickup,
     })
     .from(wallManagers)
     .innerJoin(signups, eq(signups.id, wallManagers.signupId))
@@ -220,11 +228,20 @@ businessRoutes.get("/", async (c) => {
           ? steps.filter((step) => step !== false)
           : [],
         live,
+        pickup: storedPickup(place.pickup),
         items: own.map(
-          ({ signupId: _, mediaKey, mediaType, ownEver: __, ...item }) => ({
-            ...item,
-            media: itemMedia(mediaKey, mediaType),
-          }),
+          ({ signupId: _, mediaKey, mediaType, ownEver: __, ...item }) => {
+            const media = itemMedia(mediaKey, mediaType);
+            return {
+              ...item,
+              // The business's own address for it, which needs its session and
+              // works before approval. The end changes with the file.
+              media: media && {
+                kind: media.kind,
+                url: `/business/items/${item.id}/media?v=${(mediaKey ?? "").slice(0, 8)}`,
+              },
+            };
+          },
         ),
         holds: holds
           .filter((hold) => hold.signupId === place.id)
@@ -237,6 +254,34 @@ businessRoutes.get("/", async (c) => {
     }),
   };
   return c.json(body);
+});
+
+// Sets when the business hands items over: a rule for each day of the week.
+businessRoutes.put("/walls/:wallId/pickup", requireWall, async (c) => {
+  const parsed = PickupSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const pickup = parsed.data;
+  if (pickup.timeZone) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: pickup.timeZone });
+    } catch {
+      return c.json({ error: "invalid_request" }, 400);
+    }
+  }
+  await getDb(c.env.DATABASE_URL)
+    .update(signups)
+    .set({ pickup })
+    .where(eq(signups.id, c.req.param("wallId")));
+  return c.json({ ok: true });
+});
+
+// Back to "any time we are open".
+businessRoutes.delete("/walls/:wallId/pickup", requireWall, async (c) => {
+  await getDb(c.env.DATABASE_URL)
+    .update(signups)
+    .set({ pickup: null })
+    .where(eq(signups.id, c.req.param("wallId")));
+  return c.body(null, 204);
 });
 
 async function readItemInput(c: { req: { json: () => Promise<unknown> } }) {
@@ -466,6 +511,15 @@ businessRoutes.put("/items/:itemId/media", requireItem, async (c) => {
     .where(eq(wallItems.id, c.var.item.id));
   await forgetFile(bucket, c.var.item.mediaKey);
   return c.json({ media: itemMedia(key, type) });
+});
+
+// The item's photo or video for the business itself. The public address only
+// works once the business is approved; this one lets it see what it added while
+// it waits, and shows it to nobody else.
+businessRoutes.get("/items/:itemId/media", requireItem, async (c) => {
+  const { mediaKey, mediaType } = c.var.item;
+  if (!mediaKey || !mediaType) return c.json({ error: "not_found" }, 404);
+  return serveMedia(c, mediaKey, mediaType, "private, max-age=3600");
 });
 
 businessRoutes.delete("/items/:itemId/media", requireItem, async (c) => {

@@ -22,6 +22,7 @@ import { useCallback, useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { BackLink } from "../components/BackLink";
 import { ItemMedia } from "../components/ItemMedia";
+import { PickupEditor } from "../components/PickupEditor";
 import { Screen } from "../components/Screen";
 import { Txt } from "../components/Txt";
 import { ApiError, api, privateImage } from "../lib/api";
@@ -371,7 +372,7 @@ function ItemCard({
 
   return (
     <View style={shared.card}>
-      <ItemMedia media={item.media} name={item.name} />
+      <ItemMedia media={item.media} name={item.name} own />
       {mediaEnabled ? (
         <>
           {item.media ? null : (
@@ -564,11 +565,18 @@ function WallPanel({
       {wall.live ? null : (
         <View style={shared.notice}>
           <Txt style={shared.grow}>
-            This wall is not public yet. People will see it once Coverdit has
-            approved the business.
+            This wall is not public yet. You can get it ready now: add what you
+            offer and when people can pick up. People will see it once Coverdit
+            has approved the business.
           </Txt>
         </View>
       )}
+
+      <PickupEditor
+        pickup={wall.pickup}
+        onSave={(next) => run(() => api.savePickup(wall.id, next))}
+        onClear={() => run(() => api.clearPickup(wall.id))}
+      />
 
       <Txt kind="strong">Someone is at the counter</Txt>
       {scanEnabled ? (

@@ -314,14 +314,15 @@ export default function Business() {
           </Txt>
           {account ? (
             <Txt>
-              It is linked to this account. You can add your logo now under
-              "Your business", and manage your wall there once it is approved.
+              It is linked to this account. You can get your wall ready now
+              under "Your business": add what you offer, your logo, and when
+              people can pick up. None of it is public until you are approved.
             </Txt>
           ) : (
             <Txt>
-              You do not need an account yet. Once you are approved, we email{" "}
-              {email.trim()} a code to set up your sign-in, and your business
-              will be waiting under "Your business".
+              You do not need an account yet. The email we sent to{" "}
+              {email.trim()} has a link and a code to set up your sign-in. Then
+              you can get your wall ready under "Your business" while you wait.
             </Txt>
           )}
           <PressScale

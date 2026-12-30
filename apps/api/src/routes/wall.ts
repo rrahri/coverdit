@@ -1,5 +1,7 @@
 import {
   GUEST_HEADER,
+  type Pickup,
+  PickupSchema,
   TICKET_CODE_LENGTH,
   type Ticket,
   type TicketsResponse,
@@ -7,6 +9,8 @@ import {
   type WallItemMedia,
   type WallMediaType,
   type WallResponse,
+  pickupLines,
+  pickupOpenAt,
 } from "@coverdit/shared";
 import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
@@ -56,6 +60,11 @@ export async function waitingByBusiness(databaseUrl: string) {
 }
 
 // One business's wall: what it offers and how many of each are waiting.
+// A business's pickup rules as stored. Anything that no longer fits the shape is
+// treated as no rules, so an old row can never break a wall.
+export const storedPickup = (value: unknown): Pickup | null =>
+  value ? (PickupSchema.safeParse(value).data ?? null) : null;
+
 export async function getWall(c: Context<{ Bindings: Env }>) {
   const id = c.req.param("id") ?? "";
   if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
@@ -66,6 +75,7 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
     .where(and(eq(signups.id, id), isPublicBusiness))
     .limit(1);
   if (!place) return c.json({ error: "not_found" }, 404);
+  const pickup = storedPickup(place.pickup);
 
   const rows = await db
     .select({
@@ -110,6 +120,11 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
       available: items.reduce((sum, item) => sum + item.available, 0),
     },
     items,
+    pickup: {
+      lines: pickupLines(pickup),
+      note: pickup?.note ?? "",
+      openNow: pickupOpenAt(pickup, new Date()),
+    },
   };
   c.header("Cache-Control", await listCacheControl(c.env.DATABASE_URL));
   return c.json(body);
@@ -136,7 +151,19 @@ export async function getWallMedia(c: Context<{ Bindings: Env }>) {
     )
     .limit(1);
   if (!item?.type) return c.json({ error: "not_found" }, 404);
+  // The key changes with every upload, so a copy can be kept for good.
+  return serveMedia(c, key, item.type, "public, max-age=31536000, immutable");
+}
 
+// Sends a file from the bucket, whole or the piece asked for.
+export async function serveMedia(
+  // Any route's context: only the request and the bucket are used.
+  c: Pick<Context<{ Bindings: Env }>, "req" | "env" | "json" | "body">,
+  key: string,
+  type: string,
+  cacheControl: string,
+) {
+  if (!c.env.MEDIA) return c.json({ error: "not_found" }, 404);
   const ranged = c.req.header("range") !== undefined;
   const object = await c.env.MEDIA.get(key, {
     range: ranged ? c.req.raw.headers : undefined,
@@ -144,10 +171,9 @@ export async function getWallMedia(c: Context<{ Bindings: Env }>) {
   if (!object) return c.json({ error: "not_found" }, 404);
 
   const headers: Record<string, string> = {
-    "Content-Type": item.type,
+    "Content-Type": type,
     "Accept-Ranges": "bytes",
-    // The key changes with every upload, so a copy can be kept for good.
-    "Cache-Control": "public, max-age=31536000, immutable",
+    "Cache-Control": cacheControl,
     // The bytes came from a business's phone. Never let a browser guess a type or
     // run anything inside them.
     "X-Content-Type-Options": "nosniff",
@@ -281,7 +307,7 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
         holdMinutes: wall.holdMinutes,
       };
   const [item] = await db
-    .select({ id: wallItems.id })
+    .select({ id: wallItems.id, pickup: signups.pickup })
     .from(wallItems)
     .innerJoin(signups, eq(signups.id, wallItems.signupId))
     .where(
@@ -293,6 +319,11 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
     )
     .limit(1);
   if (!item) return c.json({ error: "not_found" }, 404);
+  // Holding an item when nobody can hand it over only keeps it from someone else.
+  const pickup = storedPickup(item.pickup);
+  if (wall.pickupTimesEnforced && !pickupOpenAt(pickup, new Date())) {
+    return c.json({ error: "pickup_closed", lines: pickupLines(pickup) }, 409);
+  }
 
   const lastDay = gt(wallUnits.claimedAt, new Date(Date.now() - 86_400_000));
   const [counts] = await db

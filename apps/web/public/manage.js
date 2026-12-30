@@ -1,0 +1,833 @@
+// Where a business sets up its own wall in a browser: what it offers, when people
+// can pick up, and handing an item over by its code. The app's "Your business"
+// screen does the same. Wrapped in a function because page scripts share one scope.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.flat().filter((child) => child != null));
+    return node;
+  };
+  const store = {
+    get: (key) => {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    set: (key, value) => {
+      try {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      } catch {}
+    },
+  };
+  const TOKEN = "coverdit.session";
+  const EMAIL = "coverdit.email";
+
+  const PROBLEMS = {
+    price_too_high: "That price is above the most an item can cost here.",
+    too_many_items:
+      "This wall has as many items as it can hold. Remove one first.",
+    too_many: "That is more than you can put up yourself.",
+    has_covered_items:
+      "Neighbors have paid for some of these. Pause it instead, and it leaves the wall when the last one is claimed.",
+    media_off: "Photos are switched off right now.",
+    media_type_not_allowed: "Use a JPEG, PNG or WebP photo, or an MP4 video.",
+    media_too_big: "That file is too big.",
+    code_not_found: "That code is not for this place, or it was already used.",
+    code_expired: "That code ran out of time. The item is back on the wall.",
+    invalid_request: "Check what you entered and try again.",
+  };
+
+  // One call to the API as the signed-in person. A session that has ended sends
+  // the page back to signing in.
+  const call = async (path, options = {}) => {
+    const response = await fetch(path, {
+      method: options.method ?? (options.body === undefined ? "GET" : "POST"),
+      headers: {
+        authorization: `Bearer ${store.get(TOKEN)}`,
+        ...(options.type
+          ? { "content-type": options.type }
+          : options.body === undefined
+            ? {}
+            : { "content-type": "application/json" }),
+      },
+      body: options.type
+        ? options.body
+        : options.body === undefined
+          ? undefined
+          : JSON.stringify(options.body),
+    });
+    if (response.status === 401) {
+      store.set(TOKEN, null);
+      showSignIn();
+      throw new Error("signed_out");
+    }
+    if (!response.ok) {
+      const { error } = await response.json().catch(() => ({}));
+      throw new Error(error ?? "failed");
+    }
+    return response.status === 204 ? null : response.json().catch(() => null);
+  };
+
+  const note = (text) => {
+    $("manage-note").textContent = text ?? "";
+    $("manage-note").hidden = !text;
+    if (text) $("manage-note").scrollIntoView({ block: "center" });
+  };
+  // Runs a change, says what went wrong if it did, and draws the walls again.
+  const run = async (action) => {
+    note(null);
+    try {
+      await action();
+      await load();
+      return true;
+    } catch (err) {
+      if (err.message !== "signed_out") {
+        note(PROBLEMS[err.message] ?? "That did not work. Please try again.");
+      }
+      return false;
+    }
+  };
+
+  const dollars = (cents) =>
+    cents ? `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}` : "Free";
+  const centsFrom = (text) => {
+    const clean = text.trim().replace(/^\$/, "");
+    if (clean === "") return 0;
+    if (!/^\d{1,5}(\.\d{1,2})?$/.test(clean)) return null;
+    return Math.round(Number(clean) * 100);
+  };
+
+  // ---- Pickup times ----
+  const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+  const DAY_NAMES = {
+    mon: "Monday",
+    tue: "Tuesday",
+    wed: "Wednesday",
+    thu: "Thursday",
+    fri: "Friday",
+    sat: "Saturday",
+    sun: "Sunday",
+  };
+  const WEEKDAYS = DAYS.slice(0, 5);
+  const WEEKEND = DAYS.slice(5);
+  const clock = (minutes) => {
+    const hour = Math.floor(minutes / 60);
+    const shown = hour % 12 === 0 ? 12 : hour % 12;
+    return `${shown}:${String(minutes % 60).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+  };
+  const timesText = (rule) =>
+    rule.from !== null && rule.to !== null
+      ? `${clock(rule.from)} to ${clock(rule.to)}`
+      : rule.from !== null
+        ? `after ${clock(rule.from)}`
+        : rule.to !== null
+          ? `before ${clock(rule.to)}`
+          : "any time we are open";
+  const daysText = (days) =>
+    days.length === 7
+      ? "Every day"
+      : days.join() === WEEKDAYS.join()
+        ? "Weekdays"
+        : days.join() === WEEKEND.join()
+          ? "Weekends"
+          : days.map((day) => DAY_NAMES[day].slice(0, 3)).join(", ");
+  const groupsOf = (pickup) => {
+    const groups = new Map();
+    for (const day of DAYS) {
+      const rule = pickup.days[day];
+      if (!rule.open) continue;
+      const key = `${rule.from}-${rule.to}`;
+      groups.set(key, [...(groups.get(key) ?? []), day]);
+    }
+    return [...groups.values()];
+  };
+  const pickupLines = (pickup) =>
+    pickup
+      ? groupsOf(pickup).map(
+          (days) => `${daysText(days)}, ${timesText(pickup.days[days[0]])}`,
+        )
+      : ["Any time we are open"];
+  // "14:30" from a time field, as minutes after midnight.
+  const minutesFrom = (value) => {
+    const match = /^(\d{2}):(\d{2})$/.exec(value);
+    return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+  };
+  const fieldTime = (minutes) =>
+    minutes === null
+      ? ""
+      : `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+  // The choices for one day, or for all the chosen days at once.
+  function timesEditor(label, rule) {
+    const mode =
+      rule.from !== null && rule.to !== null
+        ? "between"
+        : rule.from !== null
+          ? "after"
+          : rule.to !== null
+            ? "before"
+            : "any";
+    const select = el(
+      "select",
+      { ariaLabel: `${label}: what time` },
+      el("option", { value: "any" }, "Any time we are open"),
+      el("option", { value: "after" }, "After a certain time"),
+      el("option", { value: "before" }, "Before a certain time"),
+      el("option", { value: "between" }, "Between certain times"),
+    );
+    select.value = mode;
+    const from = el("input", {
+      type: "time",
+      step: 300,
+      value: fieldTime(rule.from),
+      ariaLabel: `${label}: from what time`,
+    });
+    const to = el("input", {
+      type: "time",
+      step: 300,
+      value: fieldTime(rule.to),
+      ariaLabel: `${label}: until what time`,
+    });
+    const between = el("span", {}, "to");
+    const show = () => {
+      from.hidden = select.value === "any" || select.value === "before";
+      to.hidden = select.value === "any" || select.value === "after";
+      between.hidden = select.value !== "between";
+    };
+    select.addEventListener("change", show);
+    show();
+    return {
+      node: el("div", { className: "pickup-times" }, select, from, between, to),
+      // Null when a time is missing or the two are the wrong way round.
+      read: () => {
+        const a = from.hidden ? null : minutesFrom(from.value);
+        const b = to.hidden ? null : minutesFrom(to.value);
+        if ((!from.hidden && a === null) || (!to.hidden && b === null))
+          return null;
+        if (a !== null && b !== null && a >= b) return null;
+        return { open: true, from: a, to: b };
+      },
+    };
+  }
+
+  function pickupCard(wall) {
+    const pickup = wall.pickup;
+    const card = el("section", { className: "manage-card" });
+    const summary = el(
+      "div",
+      {},
+      el("h3", {}, "When people can pick up"),
+      pickupLines(pickup).map((line) => el("p", {}, line)),
+      pickup?.note ? el("p", { className: "note" }, pickup.note) : null,
+    );
+    const form = el("form", {
+      className: "pickup-form",
+      hidden: true,
+      noValidate: true,
+    });
+    const change = el(
+      "button",
+      { type: "button", className: "btn btn-outline" },
+      "Change",
+    );
+    change.addEventListener("click", () => {
+      form.hidden = !form.hidden;
+      change.textContent = form.hidden ? "Change" : "Close";
+    });
+
+    const group = `pickup-${wall.id}`;
+    const any = el("input", { type: "radio", name: group, checked: !pickup });
+    const limited = el("input", {
+      type: "radio",
+      name: group,
+      checked: Boolean(pickup),
+    });
+    const detail = el("div", { className: "pickup-detail" });
+    const boxes = {};
+    const dayRow = el(
+      "div",
+      { className: "pickup-days" },
+      DAYS.map((day) => {
+        boxes[day] = el("input", {
+          type: "checkbox",
+          checked: pickup ? pickup.days[day].open : WEEKDAYS.includes(day),
+        });
+        return el(
+          "label",
+          { className: "pickup-day" },
+          boxes[day],
+          DAY_NAMES[day].slice(0, 3),
+        );
+      }),
+    );
+    const quick = (label, days) => {
+      const button = el(
+        "button",
+        { type: "button", className: "btn-link" },
+        label,
+      );
+      button.addEventListener("click", () => {
+        for (const day of DAYS) boxes[day].checked = days.includes(day);
+        drawTimes();
+      });
+      return button;
+    };
+    const perDay = el("input", {
+      type: "checkbox",
+      checked: Boolean(pickup) && groupsOf(pickup).length > 1,
+    });
+    const timesBox = el("div", { className: "pickup-rows" });
+    const blank = { open: true, from: null, to: null };
+    let editors = {};
+    const chosen = () => DAYS.filter((day) => boxes[day].checked);
+    const drawTimes = () => {
+      // Keep what is already typed when the days or the switch change.
+      const typed = {};
+      for (const [day, editor] of Object.entries(editors))
+        typed[day] = editor.read();
+      const startFor = (day) =>
+        typed[day] ??
+        typed.all ??
+        (pickup?.days[day]?.open ? pickup.days[day] : null);
+      editors = {};
+      if (perDay.checked) {
+        timesBox.replaceChildren(
+          ...chosen().map((day) => {
+            editors[day] = timesEditor(DAY_NAMES[day], startFor(day) ?? blank);
+            return el(
+              "div",
+              { className: "pickup-row" },
+              el("strong", {}, DAY_NAMES[day]),
+              editors[day].node,
+            );
+          }),
+        );
+      } else {
+        const first = chosen()[0];
+        editors.all = timesEditor(
+          "Pickup time",
+          typed.all ?? (first ? startFor(first) : null) ?? blank,
+        );
+        timesBox.replaceChildren(editors.all.node);
+      }
+    };
+    for (const day of DAYS) boxes[day].addEventListener("change", drawTimes);
+    perDay.addEventListener("change", drawTimes);
+    drawTimes();
+    const noteField = el("input", {
+      type: "text",
+      maxLength: 140,
+      value: pickup?.note ?? "",
+      placeholder: "Such as: ask at the counter",
+    });
+    detail.append(
+      el("p", { className: "field-label" }, "Which days?"),
+      el(
+        "div",
+        { className: "pickup-quick" },
+        quick("Every day", DAYS),
+        quick("Weekdays", WEEKDAYS),
+        quick("Weekends", WEEKEND),
+      ),
+      dayRow,
+      el("p", { className: "field-label" }, "What time?"),
+      timesBox,
+      el(
+        "label",
+        { className: "switch" },
+        perDay,
+        " Set different times for each day",
+      ),
+      el(
+        "div",
+        { className: "field" },
+        el(
+          "label",
+          {},
+          "Anything else people should know? ",
+          el("span", { className: "hint" }, "Optional."),
+          noteField,
+        ),
+      ),
+    );
+    const showDetail = () => {
+      detail.hidden = !limited.checked;
+    };
+    any.addEventListener("change", showDetail);
+    limited.addEventListener("change", showDetail);
+    showDetail();
+    const error = el("p", {
+      className: "form-error",
+      role: "alert",
+      hidden: true,
+    });
+    form.append(
+      el("label", { className: "switch" }, any, " Any time we are open"),
+      el("label", { className: "switch" }, limited, " Certain days or times"),
+      detail,
+      error,
+      el(
+        "button",
+        { type: "submit", className: "btn btn-navy" },
+        "Save pickup times",
+      ),
+    );
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      const fail = (text) => {
+        error.textContent = text;
+        error.hidden = false;
+      };
+      if (any.checked) {
+        return run(() =>
+          call(`/business/walls/${wall.id}/pickup`, { method: "DELETE" }),
+        );
+      }
+      const days = {};
+      if (chosen().length === 0) return fail("Choose at least one day.");
+      for (const day of DAYS) {
+        if (!boxes[day].checked) {
+          days[day] = { open: false, from: null, to: null };
+          continue;
+        }
+        const rule = (perDay.checked ? editors[day] : editors.all).read();
+        if (!rule) {
+          return fail(
+            `Check the times${perDay.checked ? ` for ${DAY_NAMES[day]}` : ""}: fill them in, with the earlier one first.`,
+          );
+        }
+        days[day] = rule;
+      }
+      let timeZone = "";
+      try {
+        timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+      } catch {}
+      return run(() =>
+        call(`/business/walls/${wall.id}/pickup`, {
+          method: "PUT",
+          body: { days, note: noteField.value.trim(), timeZone },
+        }),
+      );
+    });
+    card.append(el("div", { className: "manage-row" }, summary, change), form);
+    return card;
+  }
+
+  // ---- Items ----
+  function itemForm(wall, item) {
+    const name = el("input", {
+      type: "text",
+      maxLength: 60,
+      required: true,
+      value: item?.name ?? "",
+    });
+    const words = el("input", {
+      type: "text",
+      maxLength: 140,
+      value: item?.description ?? "",
+    });
+    const price = el("input", {
+      type: "text",
+      inputMode: "decimal",
+      maxLength: 8,
+      value: item?.priceCents ? (item.priceCents / 100).toFixed(2) : "",
+      placeholder: "0.00",
+    });
+    const error = el("p", {
+      className: "form-error",
+      role: "alert",
+      hidden: true,
+    });
+    const form = el(
+      "form",
+      { className: "item-form", noValidate: true },
+      el(
+        "div",
+        { className: "field" },
+        el(
+          "label",
+          {},
+          "What is it? ",
+          el("span", { className: "hint" }, "Such as: Breakfast plate."),
+          name,
+        ),
+      ),
+      el(
+        "div",
+        { className: "field" },
+        el(
+          "label",
+          {},
+          "A few words about it ",
+          el("span", { className: "hint" }, "Optional."),
+          words,
+        ),
+      ),
+      el(
+        "div",
+        { className: "field" },
+        el(
+          "label",
+          {},
+          "Price in dollars ",
+          el(
+            "span",
+            { className: "hint" },
+            "What a neighbor pays to cover one. Leave empty if you give it for free.",
+          ),
+          price,
+        ),
+      ),
+      error,
+      el(
+        "button",
+        { type: "submit", className: "btn btn-navy" },
+        item ? "Save" : "Add to the wall",
+      ),
+    );
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      const cents = centsFrom(price.value);
+      if (!name.value.trim() || cents === null) {
+        error.textContent = !name.value.trim()
+          ? "Give the item a name."
+          : "Write the price like 8 or 8.50.";
+        error.hidden = false;
+        return;
+      }
+      const body = {
+        name: name.value.trim(),
+        description: words.value.trim() || undefined,
+        priceCents: cents,
+        active: item?.active ?? true,
+      };
+      run(() =>
+        item
+          ? call(`/business/items/${item.id}`, { method: "PUT", body })
+          : call(`/business/walls/${wall.id}/items`, { body }),
+      );
+    });
+    return form;
+  }
+
+  // The business's own photo needs its session, so it is fetched and shown from
+  // memory. Each one is fetched once.
+  const pictures = new Map();
+  function thumb(item) {
+    const img = el("img", { className: "manage-thumb", alt: "" });
+    const known = pictures.get(item.media.url);
+    if (known) {
+      img.src = known;
+      return img;
+    }
+    fetch(item.media.url, {
+      headers: { authorization: `Bearer ${store.get(TOKEN)}` },
+    })
+      .then((response) => (response.ok ? response.blob() : null))
+      .then((blob) => {
+        if (!blob) return;
+        const address = URL.createObjectURL(blob);
+        pictures.set(item.media.url, address);
+        img.src = address;
+      })
+      .catch(() => {});
+    return img;
+  }
+
+  function itemCard(wall, item) {
+    const fromGivers = item.available - item.ownStock;
+    const counts = [
+      `${item.available} waiting`,
+      fromGivers > 0 ? `${fromGivers} paid for by neighbors` : null,
+      item.held ? `${item.held} being held` : null,
+      item.redeemed ? `${item.redeemed} handed over` : null,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const edit = itemForm(wall, item);
+    edit.hidden = true;
+    const button = (label, action, className = "btn-link") => {
+      const node = el("button", { type: "button", className }, label);
+      node.addEventListener("click", action);
+      return node;
+    };
+    const file = el("input", {
+      type: "file",
+      accept: "image/jpeg,image/png,image/webp,video/mp4",
+      hidden: true,
+    });
+    file.addEventListener("change", () => {
+      const chosen = file.files?.[0];
+      if (!chosen) return;
+      run(() =>
+        call(`/business/items/${item.id}/media`, {
+          method: "PUT",
+          type: chosen.type || "application/octet-stream",
+          body: chosen,
+        }),
+      );
+    });
+    const stock = (count) =>
+      run(() =>
+        call(`/business/items/${item.id}/stock`, {
+          method: "PUT",
+          body: { count },
+        }),
+      );
+    const less = button(
+      "−",
+      () => stock(item.ownStock - 1),
+      "btn btn-outline step",
+    );
+    less.disabled = item.ownStock === 0;
+    less.ariaLabel = `One fewer ${item.name} from you`;
+    const more = button(
+      "+",
+      () => stock(item.ownStock + 1),
+      "btn btn-outline step",
+    );
+    more.ariaLabel = `One more ${item.name} from you`;
+    return el(
+      "li",
+      { className: "manage-item" },
+      item.media?.kind === "photo" ? thumb(item) : null,
+      el(
+        "div",
+        { className: "manage-item-body" },
+        el(
+          "div",
+          { className: "manage-row" },
+          el("strong", {}, item.name),
+          el("span", { className: "manage-price" }, dollars(item.priceCents)),
+        ),
+        item.description ? el("p", {}, item.description) : null,
+        el("p", { className: "note" }, counts),
+        item.active
+          ? null
+          : el(
+              "p",
+              { className: "note" },
+              "Paused: neighbors cannot cover more.",
+            ),
+        el(
+          "div",
+          { className: "manage-stock" },
+          el("span", {}, "Put up by you, free to the person:"),
+          less,
+          el("strong", {}, String(item.ownStock)),
+          more,
+        ),
+        el(
+          "div",
+          { className: "manage-actions" },
+          button("Change", () => {
+            edit.hidden = !edit.hidden;
+          }),
+          button(
+            item.media ? `Replace the ${item.media.kind}` : "Add a photo",
+            () => file.click(),
+          ),
+          item.media
+            ? button(`Remove the ${item.media.kind}`, () =>
+                run(() =>
+                  call(`/business/items/${item.id}/media`, {
+                    method: "DELETE",
+                  }),
+                ),
+              )
+            : null,
+          button(item.active ? "Pause" : "Unpause", () =>
+            run(() =>
+              call(`/business/items/${item.id}`, {
+                method: "PUT",
+                body: {
+                  name: item.name,
+                  description: item.description || undefined,
+                  priceCents: item.priceCents,
+                  active: !item.active,
+                },
+              }),
+            ),
+          ),
+          button("Remove", () => {
+            if (confirm(`Remove ${item.name} from the wall?`)) {
+              run(() =>
+                call(`/business/items/${item.id}`, { method: "DELETE" }),
+              );
+            }
+          }),
+          file,
+        ),
+        edit,
+      ),
+    );
+  }
+
+  function handOverCard(wall) {
+    const code = el("input", {
+      type: "text",
+      maxLength: 8,
+      autocapitalize: "characters",
+      spellcheck: false,
+      placeholder: "Their code",
+      ariaLabel: "The code on the person's ticket",
+    });
+    const result = el("p", { role: "status" });
+    const form = el(
+      "form",
+      { className: "manage-row", noValidate: true },
+      code,
+      el("button", { type: "submit", className: "btn btn-navy" }, "Hand over"),
+    );
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      note(null);
+      try {
+        const { itemName } = await call(`/business/walls/${wall.id}/redeem`, {
+          body: { code: code.value.trim() },
+        });
+        await load();
+        note(null);
+        alert(`Hand over: ${itemName}. Marked as given.`);
+      } catch (err) {
+        if (err.message !== "signed_out") {
+          result.textContent =
+            PROBLEMS[err.message] ?? "That did not work. Please try again.";
+        }
+      }
+    });
+    return el(
+      "section",
+      { className: "manage-card" },
+      el("h3", {}, "Someone is at the counter"),
+      el(
+        "p",
+        { className: "note" },
+        "Type the code on their ticket. The Coverdit app can also scan it with the camera.",
+      ),
+      form,
+      result,
+    );
+  }
+
+  function wallSection(wall) {
+    const adding = itemForm(wall, null);
+    return el(
+      "article",
+      { className: "manage-wall" },
+      el("h2", {}, wall.name),
+      wall.live
+        ? el(
+            "p",
+            { className: "note" },
+            "Your wall is public. ",
+            el("a", { href: `/wall/${wall.id}` }, "See it as a neighbor does"),
+          )
+        : el(
+            "p",
+            { className: "manage-waiting" },
+            "Your wall is not public yet. Get it ready now: add what you offer and when people can pick up. People will see it once Coverdit has approved your business, and we will email you when that happens.",
+          ),
+      el(
+        "section",
+        { className: "manage-card" },
+        el("h3", {}, "What you offer"),
+        wall.items.length
+          ? el(
+              "ul",
+              { className: "manage-items" },
+              wall.items.map((item) => itemCard(wall, item)),
+            )
+          : el(
+              "p",
+              { className: "note" },
+              "Nothing yet. Add your first item below: something a neighbor can pay ahead for, like a meal, a haircut or a bag of groceries.",
+            ),
+        el("h4", {}, "Add an item"),
+        adding,
+      ),
+      pickupCard(wall),
+      wall.live ? handOverCard(wall) : null,
+    );
+  }
+
+  // ---- The page ----
+  function showSignIn() {
+    $("manage-loading").hidden = true;
+    $("manage-main").hidden = true;
+    $("manage-signin").hidden = false;
+    $("signin-email").value = store.get(EMAIL) ?? "";
+  }
+  async function load() {
+    if (!store.get(TOKEN)) return showSignIn();
+    const { walls } = await call("/business");
+    $("manage-loading").hidden = true;
+    $("manage-signin").hidden = true;
+    $("manage-main").hidden = false;
+    $("manage-empty").hidden = walls.length > 0;
+    $("manage-walls").replaceChildren(...walls.map(wallSection));
+  }
+
+  $("signin-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const fail = (text) => {
+      $("signin-error").textContent = text;
+      $("signin-error").hidden = false;
+    };
+    $("signin-error").hidden = true;
+    const email = $("signin-email").value.trim();
+    const password = $("signin-password").value;
+    if (!email || !password) return fail("Enter your email and password.");
+    $("signin-submit").disabled = true;
+    try {
+      const response = await fetch("/auth/sign-in", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          provider: "password",
+          email,
+          password,
+          create: false,
+        }),
+      });
+      if (!response.ok) {
+        return fail(
+          response.status === 429
+            ? "Too many tries. Wait a few minutes and try again."
+            : "That email and password do not match.",
+        );
+      }
+      const { token } = await response.json();
+      store.set(TOKEN, token);
+      store.set(EMAIL, email);
+      await load();
+    } catch {
+      fail("We could not reach Coverdit. Check your connection.");
+    } finally {
+      $("signin-submit").disabled = false;
+    }
+  });
+  $("manage-signout").addEventListener("click", () => {
+    const token = store.get(TOKEN);
+    store.set(TOKEN, null);
+    if (token) {
+      fetch("/auth/sign-out", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+    showSignIn();
+  });
+
+  load().catch((err) => {
+    if (err.message === "signed_out") return;
+    $("manage-loading").textContent =
+      "We could not load your business. Check your connection and reload the page.";
+  });
+})();

@@ -49,6 +49,16 @@
         body: JSON.stringify({ email, code, password }),
       });
       if (response.ok) {
+        // Signed in here too, so the business can start on its wall at once.
+        const { token } = await response.json().catch(() => ({}));
+        if (token) {
+          try {
+            localStorage.setItem("coverdit.session", token);
+            localStorage.setItem("coverdit.email", email);
+            location.assign("/manage");
+            return;
+          } catch {}
+        }
         return done(
           "Your sign-in is ready",
           `Open the Coverdit app, choose “Use email and a password”, then “Sign in”, and enter ${email} and the password you just chose. Your business is under “Your business”.`,

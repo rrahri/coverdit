@@ -231,6 +231,7 @@
                 <input id="app-per-day" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
               </div>
               <label class="switch"><input type="checkbox" id="app-scan-on" /> Show a QR code on tickets, and let a business scan it with the camera</label>
+              <label class="switch"><input type="checkbox" id="app-pickup-on" /> Refuse a claim made outside the pickup days and times a business has set</label>
               <label class="switch"><input type="checkbox" id="app-guest-on" /> People can claim without an account</label>
               <div class="field">
                 <label for="app-guest-hold">Minutes an item is held for someone without an account</label>
@@ -275,7 +276,8 @@
               </p>
 
               <label class="switch"><input type="checkbox" id="app-confirm-on" /> Email a business when its sign-up arrives</label>
-              <label class="switch"><input type="checkbox" id="app-invite-on" /> When a sign-up sent without an account is approved, email it a code to set up a sign-in</label>
+              <label class="switch"><input type="checkbox" id="app-setup-on" /> Let a business get its wall ready while it waits for approval: its first email carries a link and a one-time code. Nothing it adds is public until you approve it</label>
+              <label class="switch"><input type="checkbox" id="app-invite-on" /> Email a business when it is approved, with a code to set up a sign-in if it has none yet</label>
               <div class="field">
                 <label for="app-invite-days">Days a sign-in code lasts (1 to 30)</label>
                 <input id="app-invite-days" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />

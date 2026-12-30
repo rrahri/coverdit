@@ -28,6 +28,8 @@ function claimProblem(err: unknown): string {
       return "You have reached today's limit. Try again tomorrow.";
     case "account_needed":
       return "Claiming needs an account right now. Sign in to claim this.";
+    case "pickup_closed":
+      return "This place is not handing items over right now. Come back at one of its pickup times.";
     case "claims_off":
       return "Claiming is switched off right now.";
     case "unreachable":
@@ -114,6 +116,21 @@ export default function Wall() {
         </RiseIn>
       ) : null}
       {place?.description ? <Txt>{place.description}</Txt> : null}
+      {wall?.pickup.lines.length ? (
+        <View style={shared.notice}>
+          <View style={shared.grow}>
+            <Txt kind="strong">
+              {wall.pickup.openNow ? "Pickup" : "Pickup is closed right now"}
+            </Txt>
+            {wall.pickup.lines.map((line) => (
+              <Txt key={line}>{line}</Txt>
+            ))}
+            {wall.pickup.note ? (
+              <Txt kind="soft">{wall.pickup.note}</Txt>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
       {asking ? (
         <RiseIn style={shared.card}>
           <Txt kind="h2">Claim {asking.name}</Txt>
