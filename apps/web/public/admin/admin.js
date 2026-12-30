@@ -377,16 +377,56 @@ function managerControls(signup) {
     type: "email",
     maxLength: 254,
     autocomplete: "off",
-    placeholder: "Email of their app account",
+    placeholder: "Their email address",
   });
-  email.setAttribute("aria-label", "Email of the app account to add");
+  email.setAttribute("aria-label", "Email of the person to add");
+  const noEmail = el("input", { type: "checkbox" });
+  const codeBox = el("p", { className: "invite-code", hidden: true });
+  const waiting = el("ul", { className: "managers-list" });
   const add = el(
     "button",
     { type: "button", className: "btn btn-navy" },
     "Add",
   );
 
-  const show = (managers) => {
+  // People invited who have not used their code yet.
+  const showInvites = (invites = []) => {
+    waiting.replaceChildren(
+      ...invites.map((invite) => {
+        const cancel = el(
+          "button",
+          { type: "button", className: "btn btn-outline" },
+          "Cancel",
+        );
+        cancel.addEventListener("click", async () => {
+          cancel.disabled = true;
+          const result = await api(
+            `/signups/${signup.id}/invites/${invite.id}`,
+            { method: "DELETE" },
+          );
+          if (result.ok) {
+            show(result.data.managers, result.data.invites);
+            notify(`The invitation to ${invite.email} is cancelled.`);
+          } else {
+            cancel.disabled = false;
+            notify("That did not save. Try again.", true);
+          }
+        });
+        return el(
+          "li",
+          {},
+          el(
+            "span",
+            {},
+            `${invite.email} (invited; code good until ${new Date(invite.expiresAt).toLocaleDateString()})`,
+          ),
+          cancel,
+        );
+      }),
+    );
+  };
+  const show = (managers, invites) => {
+    showInvites(invites);
     list.replaceChildren(
       ...(managers.length
         ? managers.map((person) => {
@@ -402,7 +442,7 @@ function managerControls(signup) {
                 { method: "DELETE" },
               );
               if (result.ok) {
-                show(result.data.managers);
+                show(result.data.managers, result.data.invites);
                 notify(`${person.email} no longer manages this wall.`);
               } else {
                 remove.disabled = false;
@@ -434,7 +474,7 @@ function managerControls(signup) {
     }
     const result = await api(`/signups/${signup.id}/managers`);
     if (!result.ok) return notify("That did not load. Try again.", true);
-    show(result.data.managers);
+    show(result.data.managers, result.data.invites);
     panel.hidden = false;
   });
   add.addEventListener("click", async () => {
@@ -442,31 +482,55 @@ function managerControls(signup) {
     if (!value) return email.focus();
     add.disabled = true;
     const result = await api(`/signups/${signup.id}/managers`, {
-      body: { email: value },
+      body: { email: value, showCode: noEmail.checked },
     });
     add.disabled = false;
-    if (result.ok) {
-      email.value = "";
-      show(result.data.managers);
-      notify(`${value} can now manage this wall in the app, under You.`);
-    } else {
-      notify(
-        result.status === 404
-          ? "No app account has that email. Ask them to sign in to the app first."
-          : "That did not save. Check the email and try again.",
-        true,
+    codeBox.hidden = true;
+    if (!result.ok) {
+      return notify("That did not save. Check the email and try again.", true);
+    }
+    email.value = "";
+    show(result.data.managers, result.data.invites);
+    const invited = result.data.invited;
+    if (!invited) {
+      return notify(`${value} can now manage this wall in the app, under You.`);
+    }
+    if (invited.emailed) {
+      return notify(
+        `We emailed ${invited.email} a code to set up their sign-in.`,
       );
     }
+    // Shown once. Nothing keeps the code itself, so it cannot be shown again.
+    const code = `${invited.code.slice(0, 4)}-${invited.code.slice(4)}`;
+    codeBox.replaceChildren(
+      `Give ${invited.email} this code: `,
+      el("strong", {}, code),
+      ". They enter it at coverdit.org/invite, or in the app under “I have a sign-in code”. It is shown only this once.",
+    );
+    codeBox.hidden = false;
+    notify(
+      noEmail.checked
+        ? "Code made. Pass it on by phone or in person."
+        : "The email could not be sent. Pass the code on yourself.",
+    );
   });
 
   panel.append(
     el(
       "p",
       { className: "note" },
-      "These app accounts can add items and prices, put up their own, and hand over what people claim. Add only an account you know belongs to the business.",
+      "These people can add items and prices, put up their own, and hand over what people claim. Add only someone you know belongs to the business. If they have no app account yet, they are sent a one-time code to set up their sign-in.",
     ),
     list,
+    waiting,
     el("div", { className: "managers-add" }, email, add),
+    el(
+      "label",
+      { className: "switch" },
+      noEmail,
+      " Do not email. Show me a code to pass on.",
+    ),
+    codeBox,
   );
   wrap.append(open, panel);
   return wrap;
@@ -614,12 +678,17 @@ function signupRow(signup) {
       });
       if (result.ok) {
         const name = signup.organizationName ?? "The organization";
+        // Whether the business was sent a code to set up its sign-in.
+        const invited = result.data?.invited;
+        const sign = !invited
+          ? ""
+          : invited.emailed
+            ? ` We emailed ${invited.email} a code to set up their sign-in.`
+            : ` We could not email ${invited.email} a sign-in code. Open "Who manages the wall" to make one to pass on.`;
         notify(
           approved
             ? `${name} is no longer approved. Its logo is off the home page.`
-            : signup.hasLogo
-              ? `${name} is approved. Its logo will show on the home page within a few minutes.`
-              : `${name} is approved. It sent no logo, so nothing shows on the home page.`,
+            : `${name} is approved.${sign}`,
         );
         await loadSignups();
       } else {
@@ -1031,6 +1100,8 @@ async function loadApp() {
   $("app-logo-max").value = business.maxLogoMb;
   $("app-confirm-on").checked = business.confirmationEmailEnabled;
   $("app-prefill-on").checked = business.prefillEnabled;
+  $("app-invite-on").checked = business.inviteOnApproval;
+  $("app-invite-days").value = business.inviteDays;
   $("app-prefill-limit").value = business.prefillDailyLimit;
   $("app-prefill-model").value = business.prefillModel;
   // Kept whole, so wall settings this form does not show are saved back unchanged.
@@ -1095,6 +1166,8 @@ $("app-form").addEventListener("submit", async (event) => {
       maxLogoMb: number($("app-logo-max").value),
       confirmationEmailEnabled: $("app-confirm-on").checked,
       prefillEnabled: $("app-prefill-on").checked,
+      inviteOnApproval: $("app-invite-on").checked,
+      inviteDays: number($("app-invite-days").value),
       prefillDailyLimit: number($("app-prefill-limit").value),
       prefillModel: $("app-prefill-model").value.trim(),
     },
@@ -1149,6 +1222,11 @@ const ACTIONS = {
   user_hidden: ["Hid the app account of", "remove"],
   user_shown: ["Brought back the app account of", "add"],
   wall_manager_added: ["Let an app account manage a wall:", "add"],
+  wall_invite_sent: ["Invited someone to manage a wall:", "add"],
+  wall_invite_cancelled: [
+    "Cancelled an invitation to manage a wall:",
+    "remove",
+  ],
   wall_manager_removed: ["Stopped an app account managing a wall:", "remove"],
 };
 

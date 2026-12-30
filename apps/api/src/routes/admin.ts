@@ -23,6 +23,7 @@ import {
   userPasswords,
   userSessions,
   users,
+  wallInvites,
   wallItems,
   wallManagers,
   wallUnits,
@@ -37,6 +38,7 @@ import {
   startSession,
 } from "../lib/adminAuth";
 import { geocode } from "../lib/geocode";
+import { createInvite, invitesOf } from "../lib/invites";
 import { logger } from "../lib/logger";
 import { logoBytes, logoHeaders } from "../lib/logo";
 import { hashPassword, sameText, verifyPassword } from "../lib/passwords";
@@ -251,6 +253,7 @@ async function setApproval(id: string, approved: boolean, url: string) {
     .returning({
       name: signups.organizationName,
       applicant: signups.createdByUserId,
+      email: signups.email,
     });
   return row;
 }
@@ -288,6 +291,31 @@ admin.post("/signups/:id/approve", requireAdmin, async (c) => {
         `${who?.email ?? ""} (sent the sign-up)`,
       );
     }
+    return c.json({ ok: true });
+  }
+  // Nobody was signed in when this was sent. The address on it gets a one-time
+  // code to set up a sign-in, unless the wall already has someone or an
+  // invitation is already waiting.
+  const { business } = await readAppSettings(c.env.DATABASE_URL);
+  const [taken, waiting] = await Promise.all([
+    managersOf(c.env.DATABASE_URL, id),
+    invitesOf(c.env.DATABASE_URL, id),
+  ]);
+  if (business.inviteOnApproval && taken.length === 0 && waiting.length === 0) {
+    const { emailed } = await createInvite(c.env, {
+      signupId: id,
+      email: row.email,
+      send: true,
+      approved: true,
+    });
+    await recordAudit(
+      c,
+      c.var.admin.email,
+      "wall_invite_sent",
+      id,
+      `${row.email} (the sign-up's address)${emailed ? "" : ", not emailed"}`,
+    );
+    return c.json({ ok: true, invited: { email: row.email, emailed } });
   }
   return c.json({ ok: true });
 });
@@ -450,11 +478,16 @@ async function managersOf(databaseUrl: string, signupId: string) {
 admin.get("/signups/:id/managers", requireAdmin, async (c) => {
   const id = c.req.param("id");
   if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
-  return c.json({ managers: await managersOf(c.env.DATABASE_URL, id) });
+  return c.json({
+    managers: await managersOf(c.env.DATABASE_URL, id),
+    invites: await invitesOf(c.env.DATABASE_URL, id),
+  });
 });
 
-// Lets an existing app account manage the wall. The admin vouches that the account
-// belongs to the business; a matching email alone proves nothing.
+// Lets an app account manage the wall. The admin vouches that the account belongs
+// to the business; a matching email alone proves nothing. When no account has the
+// address yet, the person is invited: a one-time code goes to the address, or is
+// shown to the admin to pass on.
 admin.post("/signups/:id/managers", requireAdmin, async (c) => {
   const id = c.req.param("id");
   if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
@@ -474,7 +507,31 @@ admin.post("/signups/:id/managers", requireAdmin, async (c) => {
     .from(users)
     .where(eq(users.email, parsed.data.email))
     .limit(1);
-  if (!user) return c.json({ error: "no_account" }, 404);
+  if (!user) {
+    const { code, emailed } = await createInvite(c.env, {
+      signupId: id,
+      email: parsed.data.email,
+      send: !parsed.data.showCode,
+      approved: false,
+    });
+    await recordAudit(
+      c,
+      c.var.admin.email,
+      "wall_invite_sent",
+      id,
+      `${parsed.data.email} for ${place.name ?? "a business"}${emailed ? "" : ", not emailed"}`,
+    );
+    return c.json({
+      managers: await managersOf(c.env.DATABASE_URL, id),
+      invites: await invitesOf(c.env.DATABASE_URL, id),
+      invited: {
+        email: parsed.data.email,
+        emailed,
+        // Shown once, only when it was not emailed.
+        code: emailed ? null : code,
+      },
+    });
+  }
   await db
     .insert(wallManagers)
     .values({ signupId: id, userId: user.id })
@@ -486,7 +543,34 @@ admin.post("/signups/:id/managers", requireAdmin, async (c) => {
     id,
     `${user.email} for ${place.name ?? "a business"}`,
   );
-  return c.json({ managers: await managersOf(c.env.DATABASE_URL, id) });
+  return c.json({
+    managers: await managersOf(c.env.DATABASE_URL, id),
+    invites: await invitesOf(c.env.DATABASE_URL, id),
+  });
+});
+
+admin.delete("/signups/:id/invites/:inviteId", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  const inviteId = c.req.param("inviteId");
+  if (!UUID.test(id) || !UUID.test(inviteId)) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const [gone] = await getDb(c.env.DATABASE_URL)
+    .delete(wallInvites)
+    .where(and(eq(wallInvites.id, inviteId), eq(wallInvites.signupId, id)))
+    .returning({ email: wallInvites.email });
+  if (!gone) return c.json({ error: "not_found" }, 404);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "wall_invite_cancelled",
+    id,
+    gone.email,
+  );
+  return c.json({
+    managers: await managersOf(c.env.DATABASE_URL, id),
+    invites: await invitesOf(c.env.DATABASE_URL, id),
+  });
 });
 
 admin.delete("/signups/:id/managers/:userId", requireAdmin, async (c) => {
@@ -513,7 +597,10 @@ admin.delete("/signups/:id/managers/:userId", requireAdmin, async (c) => {
     id,
     user?.email,
   );
-  return c.json({ managers: await managersOf(c.env.DATABASE_URL, id) });
+  return c.json({
+    managers: await managersOf(c.env.DATABASE_URL, id),
+    invites: await invitesOf(c.env.DATABASE_URL, id),
+  });
 });
 
 // Removes a website sign-up for good, logo and map pin included. Refused while

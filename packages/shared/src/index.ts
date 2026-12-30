@@ -456,6 +456,10 @@ export const BusinessSettingsSchema = z.object({
     .regex(/^[\w.~:/-]{3,80}$/)
     .default("anthropic/claude-haiku-5.5"),
   prefillDailyLimit: z.number().int().min(0).max(5000).default(200),
+  // Approving a sign-up that was sent without an app account emails its address a
+  // one-time code to set up a sign-in. How many days any such code lasts.
+  inviteOnApproval: z.boolean().default(true),
+  inviteDays: z.number().int().min(1).max(30).default(7),
 });
 export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
 
@@ -737,7 +741,28 @@ export const ManagedWallsResponseSchema = z.object({
 export type ManagedWallsResponse = z.infer<typeof ManagedWallsResponseSchema>;
 
 // An admin naming the app account that may manage a business's wall.
-export const WallManagerInputSchema = z.object({ email });
+// When no account has that email yet, the person is invited instead: they get a
+// one-time code by email, or with `showCode` the admin is shown the code to pass
+// on by phone or in person.
+export const WallManagerInputSchema = z.object({
+  email,
+  showCode: z.boolean().default(false),
+});
+export const INVITE_CODE_LENGTH = 8;
+// An invitation still waiting to be used.
+export const WallInviteSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string(),
+  expiresAt: z.string(),
+});
+export type WallInvite = z.infer<typeof WallInviteSchema>;
+// What the invited person sends to set up their sign-in.
+export const RedeemInviteRequestSchema = z.object({
+  email,
+  code: z.string().trim().min(INVITE_CODE_LENGTH).max(20),
+  password: z.string().min(PASSWORD_MIN).max(200),
+});
+export type RedeemInviteRequest = z.infer<typeof RedeemInviteRequestSchema>;
 export const WallManagerSchema = z.object({
   userId: z.string().uuid(),
   email: z.string(),

@@ -1,5 +1,6 @@
 import {
   type Account,
+  RedeemInviteRequestSchema,
   type SignInRequest,
   SignInRequestSchema,
   type SignInResponse,
@@ -19,6 +20,7 @@ import {
   type VerifiedIdentity,
   verifyIdToken,
 } from "../lib/idTokens";
+import { redeemInvite } from "../lib/invites";
 import { logger } from "../lib/logger";
 import { hashPassword, sha256Hex, verifyPassword } from "../lib/passwords";
 import {
@@ -225,6 +227,30 @@ auth.post("/sign-in", async (c) => {
   const body: SignInResponse = {
     token: await startUserSession(c.env, user.id),
     account: user,
+  };
+  return c.json(body);
+});
+
+// Someone an admin invited to run a business's wall sets up their sign-in with the
+// one-time code they were sent or given.
+auth.post("/invite", async (c) => {
+  const parsed = RedeemInviteRequestSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const result = await redeemInvite(c.env, parsed.data);
+  if (!result.ok) {
+    const status =
+      result.reason === "sign_in_as_usual"
+        ? 409
+        : result.reason === "account_hidden"
+          ? 403
+          : 401;
+    return c.json({ error: result.reason }, status);
+  }
+  const body: SignInResponse = {
+    token: await startUserSession(c.env, result.account.id),
+    account: result.account,
   };
   return c.json(body);
 });

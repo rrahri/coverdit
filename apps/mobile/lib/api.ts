@@ -8,6 +8,7 @@ import {
   GiftsResponseSchema,
   ManagedWallsResponseSchema,
   MerchantsResponseSchema,
+  type RedeemInviteRequest,
   RedeemTicketResponseSchema,
   type SignInInput,
   SignInResponseSchema,
@@ -155,6 +156,8 @@ const live = {
     request(SignupPrefillResponseSchema, "/signup-prefill", { body: { url } }),
   signIn: (body: SignInInput) =>
     request(SignInResponseSchema, "/auth/sign-in", { body }),
+  redeemInvite: (body: RedeemInviteRequest) =>
+    request(SignInResponseSchema, "/auth/invite", { body }),
   me: () => request(AccountSchema, "/auth/me"),
   signOut: () => request<void>(null, "/auth/sign-out", { method: "POST" }),
   deleteAccount: () => request<void>(null, "/auth/me", { method: "DELETE" }),

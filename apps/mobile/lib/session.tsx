@@ -1,4 +1,8 @@
-import type { Account, SignInInput } from "@coverdit/shared";
+import type {
+  Account,
+  RedeemInviteRequest,
+  SignInInput,
+} from "@coverdit/shared";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
@@ -30,6 +34,8 @@ interface Session {
   guest: boolean;
   beGuest: () => Promise<void>;
   signIn: (request: SignInInput) => Promise<void>;
+  // Sets up a sign-in from the one-time code a business was sent, and signs in.
+  acceptInvite: (request: RedeemInviteRequest) => Promise<void>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<void>;
 }
@@ -90,6 +96,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     AsyncStorage.setItem(WELCOMED, "1").catch(() => {});
   }, []);
 
+  const begin = useCallback(
+    async ({ token, account: next }: { token: string; account: Account }) => {
+      await SecureStore.setItemAsync(TOKEN, token);
+      await SecureStore.setItemAsync(ACCOUNT, JSON.stringify(next));
+      setSessionToken(token);
+      setAccount(next);
+      finishWelcome();
+    },
+    [finishWelcome],
+  );
+
   const value = useMemo<Session>(
     () => ({
       ready,
@@ -104,14 +121,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setGuestToken(value);
         setGuest(true);
       },
-      signIn: async (request) => {
-        const { token, account: next } = await api.signIn(request);
-        await SecureStore.setItemAsync(TOKEN, token);
-        await SecureStore.setItemAsync(ACCOUNT, JSON.stringify(next));
-        setSessionToken(token);
-        setAccount(next);
-        finishWelcome();
-      },
+      signIn: async (request) => begin(await api.signIn(request)),
+      acceptInvite: async (request) => begin(await api.redeemInvite(request)),
       signOut: async () => {
         // Best effort: the phone forgets the session even with no connection.
         await api.signOut().catch(() => {});
@@ -122,7 +133,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         await forget();
       },
     }),
-    [ready, account, welcomed, guest, finishWelcome, forget],
+    [ready, account, welcomed, guest, begin, finishWelcome, forget],
   );
   return (
     <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

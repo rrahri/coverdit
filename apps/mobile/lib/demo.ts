@@ -261,6 +261,7 @@ export const demoApi = {
   signupPrefillStatus: async () => ({ enabled: false }),
   signupPrefill: off,
   signIn: async () => ({ token: "demo", account }),
+  redeemInvite: async () => ({ token: "demo", account }),
   me: async () => account,
   signOut: nothing,
   deleteAccount: nothing,

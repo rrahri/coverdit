@@ -189,6 +189,15 @@ export default function Email() {
           </Txt>
         </View>
       ) : null}
+      <PressScale
+        onPress={() => router.push("/invite")}
+        accessibilityRole="link"
+        style={styles.back}
+      >
+        <Txt kind="strong" style={styles.link}>
+          I have a sign-in code for my business
+        </Txt>
+      </PressScale>
     </Screen>
   );
 }
