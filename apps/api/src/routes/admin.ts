@@ -172,8 +172,10 @@ admin.get("/signups", requireAdmin, async (c) => {
       approvedAt: signups.approvedAt,
       hiddenAt: signups.hiddenAt,
       createdAt: signups.createdAt,
+      applicantEmail: users.email,
     })
     .from(signups)
+    .leftJoin(users, eq(users.id, signups.createdByUserId))
     .orderBy(desc(signups.createdAt))
     .limit(500);
 
@@ -212,7 +214,10 @@ async function setApproval(id: string, approved: boolean, url: string) {
     .update(signups)
     .set({ approvedAt: approved ? new Date() : null })
     .where(sql`${signups.id} = ${id} and ${signups.kind} = 'organization'`)
-    .returning({ name: signups.organizationName });
+    .returning({
+      name: signups.organizationName,
+      applicant: signups.createdByUserId,
+    });
   return row;
 }
 
@@ -228,6 +233,28 @@ admin.post("/signups/:id/approve", requireAdmin, async (c) => {
     id,
     row.name ?? "",
   );
+  // The account that sent the sign-up from the app now manages its wall.
+  if (row.applicant) {
+    const added = await getDb(c.env.DATABASE_URL)
+      .insert(wallManagers)
+      .values({ signupId: id, userId: row.applicant })
+      .onConflictDoNothing()
+      .returning({ userId: wallManagers.userId });
+    if (added.length > 0) {
+      const [who] = await getDb(c.env.DATABASE_URL)
+        .select({ email: users.email })
+        .from(users)
+        .where(eq(users.id, row.applicant))
+        .limit(1);
+      await recordAudit(
+        c,
+        c.var.admin.email,
+        "wall_manager_added",
+        id,
+        `${who?.email ?? ""} (sent the sign-up)`,
+      );
+    }
+  }
   return c.json({ ok: true });
 });
 

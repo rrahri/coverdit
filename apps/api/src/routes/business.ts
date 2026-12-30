@@ -1,5 +1,7 @@
 import {
+  type ChecklistStep,
   type ManagedWallsResponse,
+  OrganizationTypeSchema,
   RedeemTicketInputSchema,
   WALL_MEDIA_TYPES,
   WallItemInputSchema,
@@ -74,6 +76,7 @@ businessRoutes.get("/", async (c) => {
     .select({
       id: signups.id,
       name: signups.organizationName,
+      organizationType: signups.organizationType,
       approvedAt: signups.approvedAt,
       hiddenAt: signups.hiddenAt,
     })
@@ -82,9 +85,28 @@ businessRoutes.get("/", async (c) => {
     .where(eq(wallManagers.userId, c.var.user.id))
     .orderBy(asc(signups.organizationName));
   const ids = places.map((place) => place.id);
+  // Businesses this person sent from the app that are still waiting for an admin.
+  const pending = (
+    await db
+      .select({ id: signups.id, name: signups.organizationName })
+      .from(signups)
+      .where(
+        and(
+          eq(signups.createdByUserId, c.var.user.id),
+          eq(signups.kind, "organization"),
+          isNull(signups.approvedAt),
+        ),
+      )
+      .orderBy(asc(signups.createdAt))
+  )
+    .filter((row) => !ids.includes(row.id))
+    .map((row) => ({ id: row.id, name: row.name ?? "" }));
   if (ids.length === 0) {
-    return c.json({ walls: [] } satisfies ManagedWallsResponse);
+    return c.json({ walls: [], pending } satisfies ManagedWallsResponse);
   }
+  const { business, wall: wallSettings } = await readAppSettings(
+    c.env.DATABASE_URL,
+  );
 
   const items = await db
     .select({
@@ -100,6 +122,8 @@ businessRoutes.get("/", async (c) => {
       ownStock: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsWaiting} and ${wallUnits.giftId} is null))::int`,
       held: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsHeld}))::int`,
       redeemed: sql<number>`(count(${wallUnits.id}) filter (where ${wallUnits.status} = 'redeemed'))::int`,
+      // Every one the business has ever put up itself, whatever became of it.
+      ownEver: sql<number>`(count(${wallUnits.id}) filter (where ${wallUnits.giftId} is null))::int`,
     })
     .from(wallItems)
     .leftJoin(wallUnits, eq(wallUnits.itemId, wallItems.id))
@@ -119,24 +143,51 @@ businessRoutes.get("/", async (c) => {
     .orderBy(asc(wallUnits.heldUntil));
 
   const body: ManagedWallsResponse = {
-    walls: places.map((place) => ({
-      id: place.id,
-      name: place.name ?? "",
-      live: place.approvedAt !== null && place.hiddenAt === null,
-      items: items
-        .filter((item) => item.signupId === place.id)
-        .map(({ signupId: _, mediaKey, mediaType, ...item }) => ({
-          ...item,
-          media: itemMedia(mediaKey, mediaType),
-        })),
-      holds: holds
-        .filter((hold) => hold.signupId === place.id)
-        .map((hold) => ({
-          id: hold.id,
-          itemName: hold.itemName,
-          expiresAt: (hold.heldUntil ?? new Date()).toISOString(),
-        })),
-    })),
+    pending,
+    walls: places.map((place) => {
+      const own = items.filter((item) => item.signupId === place.id);
+      const kind =
+        OrganizationTypeSchema.safeParse(place.organizationType).data ??
+        "one_location";
+      const live = place.approvedAt !== null && place.hiddenAt === null;
+      // The first steps, in order. A group that gives for free fills its own wall,
+      // so it gets a step for that; nobody is asked for a photo while photos are off.
+      const steps: (ChecklistStep | false)[] = [
+        { id: "approved", done: live },
+        { id: "first_item", done: own.length > 0 },
+        wallSettings.mediaEnabled && {
+          id: "item_photo",
+          done: own.some((item) => item.mediaKey !== null),
+        },
+        kind === "gives_for_free" && {
+          id: "own_stock",
+          done: own.some((item) => item.ownEver > 0),
+        },
+        { id: "first_handover", done: own.some((item) => item.redeemed > 0) },
+      ];
+      return {
+        id: place.id,
+        name: place.name ?? "",
+        kind,
+        checklist: business.checklistEnabled
+          ? steps.filter((step) => step !== false)
+          : [],
+        live,
+        items: own.map(
+          ({ signupId: _, mediaKey, mediaType, ownEver: __, ...item }) => ({
+            ...item,
+            media: itemMedia(mediaKey, mediaType),
+          }),
+        ),
+        holds: holds
+          .filter((hold) => hold.signupId === place.id)
+          .map((hold) => ({
+            id: hold.id,
+            itemName: hold.itemName,
+            expiresAt: (hold.heldUntil ?? new Date()).toISOString(),
+          })),
+      };
+    }),
   };
   return c.json(body);
 });

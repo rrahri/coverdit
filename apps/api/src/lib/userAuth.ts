@@ -32,11 +32,13 @@ export async function startUserSession(env: Env, userId: string) {
   return token;
 }
 
-// Lets a request through only with a live session from the mobile app.
-export const requireUser: MiddlewareHandler<UserEnv> = async (c, next) => {
+// The person a request's session belongs to, or null. For routes that work signed
+// out but do a little more for someone signed in.
+export async function currentUser<E extends { Bindings: Env }>(
+  c: Context<E>,
+): Promise<Account | null> {
   const token = bearerToken(c);
-  if (!token) return c.json({ error: "signed_out" }, 401);
-
+  if (!token) return null;
   const [row] = await getDb(c.env.DATABASE_URL)
     .select({ id: users.id, email: users.email, name: users.name })
     .from(userSessions)
@@ -49,7 +51,13 @@ export const requireUser: MiddlewareHandler<UserEnv> = async (c, next) => {
       ),
     )
     .limit(1);
-  if (!row) return c.json({ error: "signed_out" }, 401);
-  c.set("user", row);
+  return row ?? null;
+}
+
+// Lets a request through only with a live session from the mobile app.
+export const requireUser: MiddlewareHandler<UserEnv> = async (c, next) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "signed_out" }, 401);
+  c.set("user", user);
   await next();
 };

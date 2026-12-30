@@ -566,6 +566,15 @@ function signupRow(signup) {
       {},
       isOrg && signup.name ? `${signup.name} · ${contact}` : contact,
     ),
+    isOrg && signup.applicantEmail
+      ? el(
+          "span",
+          {},
+          signup.approvedAt
+            ? `Sent from the app by ${signup.applicantEmail}, who manages the wall.`
+            : `Sent from the app by ${signup.applicantEmail}. Approving lets this account manage the wall.`,
+        )
+      : null,
     isOrg && signup.address
       ? el(
           "span",
@@ -974,7 +983,8 @@ let savedWall = {};
 async function loadApp() {
   const result = await api("/app-settings");
   if (!result.ok) return;
-  const { payments, wall, welcome, loading, motion } = result.data;
+  const { payments, wall, business, welcome, loading, motion } = result.data;
+  $("app-checklist-on").checked = business.checklistEnabled;
   // Kept whole, so wall settings this form does not show are saved back unchanged.
   savedWall = wall;
   $("app-claims-on").checked = wall.claimsEnabled;
@@ -1023,6 +1033,7 @@ $("app-form").addEventListener("submit", async (event) => {
       maxClaimsPerDay: number($("app-per-day").value),
       maxItemCents: toCents($("app-item-max").value),
     },
+    business: { checklistEnabled: $("app-checklist-on").checked },
     welcome: {
       videoEnabled: $("app-video-on").checked,
       videoUrl: $("app-video-url").value.trim(),

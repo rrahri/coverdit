@@ -209,6 +209,13 @@ const managed = (): ManagedWall[] => {
     {
       id: cafe.id,
       name: cafe.name,
+      kind: "one_location",
+      checklist: [
+        { id: "approved", done: true },
+        { id: "first_item", done: true },
+        { id: "item_photo", done: false },
+        { id: "first_handover", done: true },
+      ],
       live: true,
       items: (menus[cafe.id] ?? []).map((i, n) => ({
         ...i,
@@ -269,7 +276,7 @@ export const demoApi = {
   giveBack: async () => {
     tickets = [];
   },
-  myWalls: async () => ({ walls: managed() }),
+  myWalls: async () => ({ walls: managed(), pending: [] }),
   addItem: nothing,
   saveItem: nothing,
   removeItem: nothing,

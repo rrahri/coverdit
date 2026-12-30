@@ -139,6 +139,13 @@ export const signups = pgTable(
     // Set by an admin to put the sign-up away without deleting it. A hidden
     // organization is off the home page and the map whatever else is set.
     hiddenAt: timestamp("hidden_at", { withTimezone: true }),
+    // The app account that was signed in when a business sent this sign-up. Set
+    // only when the row is first made, never by signing up again, so nobody can
+    // attach themselves to someone else's sign-up. Approving it makes this account
+    // a manager of the wall.
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

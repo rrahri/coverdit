@@ -154,3 +154,11 @@ nearby addresses first and is not stored.
 The form always works by typing the whole address. For Apple Maps or Google quality on
 the website and Android too, add a paid or keyed service in `lib/addressSuggest.ts`;
 the app and the website do not change.
+
+## Business onboarding
+
+- A business signed up in the app by someone who is signed in is linked to that account. It shows under "Your business" as waiting until an admin approves it in the portal. Approving makes that account a manager of the wall, and the audit log records it.
+- A sign-up sent signed out, or from the website, is linked to nobody. An admin adds the manager by hand under "Who manages the wall", as before.
+- Signing up again with the same email never changes who the sign-up is linked to.
+- "Your business" lists the first steps: get approved, add an item, add a photo or video, hand over a first ticket. A group that gives for free is also asked to put some on its wall. The photo step is left out while photos are off. An admin can hide the list in the portal under App, "Business onboarding".
+- A business with many locations is treated like one location for now: each location signs up and keeps its own wall.

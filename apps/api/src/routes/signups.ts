@@ -10,6 +10,7 @@ import { signups } from "../db/schema";
 import type { Env } from "../env";
 import { geocode } from "../lib/geocode";
 import { logger } from "../lib/logger";
+import { currentUser } from "../lib/userAuth";
 
 // Room for a logo at its size limit as base64, plus the other fields.
 const MAX_BODY_BYTES = Math.ceil(LOGO_MAX_BYTES / 3) * 4 + 4096;
@@ -72,6 +73,9 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
   }
 
   const org = signup.kind === "organization" ? signup : null;
+  // A business sent from the app by someone signed in is theirs to manage once an
+  // admin approves it. The session decides this, never the email typed in the form.
+  const applicant = org ? await currentUser(c) : null;
   // Find the pin now, so an admin sees it when reviewing. Not finding one is fine.
   const pin = org ? await geocode(org) : null;
 
@@ -98,6 +102,8 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
       longitude: pin?.longitude ?? null,
       logoData: logo?.data ?? null,
       logoType: logo?.type ?? null,
+      // Kept only on a new row: the update below leaves it alone.
+      createdByUserId: applicant?.id ?? null,
     });
 
   if (org) {

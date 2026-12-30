@@ -38,7 +38,7 @@ export default function AccountScreen() {
       api
         .myWalls()
         .then((body) => {
-          if (current) setManages(body.walls.length > 0);
+          if (current) setManages(body.walls.length + body.pending.length > 0);
         })
         .catch(() => {});
       api
@@ -96,7 +96,7 @@ export default function AccountScreen() {
           style={styles.button}
         >
           <Txt kind="strong" style={{ color: colors.white }}>
-            Manage your wall
+            Your business
           </Txt>
         </PressScale>
       ) : null}

@@ -71,6 +71,13 @@
       "when": 1798518819391,
       "tag": "0009_misty_swarm",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798595495727,
+      "tag": "0010_superb_king_cobra",
+      "breakpoints": true
     }
   ]
 }
