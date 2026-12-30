@@ -75,7 +75,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Coverdit uses the camera so a business can take a photo of an item it offers.",
+          "cameraPermission": "Coverdit uses the camera so a business can scan a ticket's code, or take a photo of an item it offers.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -84,7 +84,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Coverdit uses your photos so a business can add its logo, or a photo or video of an item it offers.",
-          "cameraPermission": "Coverdit uses the camera so a business can take a photo of an item it offers.",
+          "cameraPermission": "Coverdit uses the camera so a business can scan a ticket's code, or take a photo of an item it offers.",
           "microphonePermission": false
         }
       ],

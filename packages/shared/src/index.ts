@@ -433,6 +433,9 @@ export const WallSettingsSchema = z.object({
   // Off shows a video's first picture with a play button, which uses less mobile
   // data. On plays it silently, over and over, as soon as it is on screen.
   videoAutoplay: z.boolean().default(false),
+  // Show a QR code on a ticket, and let a business scan it with the camera. Off
+  // leaves the code to be read and typed.
+  scanEnabled: z.boolean().default(true),
 });
 export type WallSettings = z.infer<typeof WallSettingsSchema>;
 
@@ -641,6 +644,13 @@ export type WallResponse = z.infer<typeof WallResponseSchema>;
 // A claimed item, held for one person until `expiresAt`. They show `code` at the
 // counter and the business enters it.
 export const TICKET_CODE_LENGTH = 6;
+// A ticket's code is also shown as a QR code holding this text, so a business can
+// scan it instead of typing. `ticketCodeFrom` reads it back from either.
+export const TICKET_QR_PREFIX = "COVERDIT:";
+export function ticketCodeFrom(scanned: string): string | null {
+  const match = /^(?:COVERDIT:)?([A-Z0-9]{6})$/i.exec(scanned.trim());
+  return match?.[1] ? match[1].toUpperCase() : null;
+}
 // Someone claiming without an account sends a long random value they made up once
 // and keep on their phone or in their browser, in this header.
 export const GUEST_HEADER = "x-coverdit-guest";

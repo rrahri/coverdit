@@ -1867,3 +1867,11 @@ section {
 .tickets {
   scroll-margin-top: 96px;
 }
+
+.ticket-qr {
+  align-self: center;
+  width: 200px;
+  height: 200px;
+  border-radius: var(--radius);
+  background: var(--white);
+}

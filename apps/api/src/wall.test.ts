@@ -740,6 +740,21 @@ describe("claiming without an account", () => {
     ).toBe(201);
   });
 
+  it("draws a ticket's code as a QR picture, and nothing else", async () => {
+    const picture = await call("/qr/k7m2qx");
+    expect(picture.status).toBe(200);
+    expect(picture.headers.get("content-type")).toBe("image/svg+xml");
+    const svg = await picture.text();
+    expect(svg.startsWith("<svg")).toBe(true);
+    expect(svg).toContain("<path");
+    // The same code always gives the same picture, and another code another.
+    expect(await (await call("/qr/K7M2QX")).text()).toBe(svg);
+    expect(await (await call("/qr/ABCDEF")).text()).not.toBe(svg);
+    for (const bad of ["short", "toolongcode", "ab<d>f", "abc%20ef"]) {
+      expect((await call(`/qr/${bad}`)).status, bad).toBe(404);
+    }
+  });
+
   it("serves a wall's web page at its link", async () => {
     const asked: string[] = [];
     const response = await app.request(
