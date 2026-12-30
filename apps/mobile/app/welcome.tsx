@@ -65,8 +65,12 @@ export default function Welcome() {
           ]}
         >
           <RiseIn style={styles.words}>
-            <Txt style={styles.name} accessibilityRole="header">
-              Coverdit
+            <Txt
+              style={styles.name}
+              accessibilityRole="header"
+              accessibilityLabel="Coverdit"
+            >
+              CoverdIt
             </Txt>
             <Txt kind="h2">Already paid for by a neighbor.</Txt>
           </RiseIn>

@@ -57,8 +57,12 @@ export default function Home() {
   return (
     <Screen>
       <RiseIn>
-        <Txt style={styles.name} accessibilityRole="header">
-          Coverdit
+        <Txt
+          style={styles.name}
+          accessibilityRole="header"
+          accessibilityLabel="Coverdit"
+        >
+          CoverdIt
         </Txt>
         <Txt style={{ color: colors.text }}>
           Food, clothes and services, already paid for by a neighbor.
