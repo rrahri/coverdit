@@ -117,6 +117,15 @@
             { className: "ticket-label" },
             "Show this code at the counter",
           ),
+          settings.scanEnabled === false
+            ? null
+            : el("img", {
+                className: "ticket-qr",
+                src: `/qr/${ticket.code}`,
+                alt: "",
+                width: 200,
+                height: 200,
+              }),
           el(
             "p",
             {

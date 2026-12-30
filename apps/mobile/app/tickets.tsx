@@ -1,12 +1,14 @@
 import type { Ticket } from "@coverdit/shared";
 import { PressScale, RiseIn, SkeletonHandoff, colors } from "@coverdit/ui";
+import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { BackLink } from "../components/BackLink";
 import { Screen } from "../components/Screen";
 import { Txt } from "../components/Txt";
-import { api } from "../lib/api";
+import { api, mediaUrl } from "../lib/api";
+import { useConfig } from "../lib/config";
 import { openDirections } from "../lib/places";
 import { useSession } from "../lib/session";
 import { shared } from "../lib/styles";
@@ -27,6 +29,7 @@ export default function Tickets() {
   const [failed, setFailed] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
+  const rules = useConfig().config.settings.wall;
 
   const load = useCallback(() => {
     if (!known) return;
@@ -97,12 +100,20 @@ export default function Tickets() {
                     accessible
                     accessibilityLabel={`Your code is ${ticket.code.split("").join(" ")}`}
                   >
+                    {rules.scanEnabled ? (
+                      <Image
+                        source={{ uri: mediaUrl(`/qr/${ticket.code}`) }}
+                        style={styles.qr}
+                        contentFit="contain"
+                        accessible={false}
+                      />
+                    ) : null}
                     <Txt style={styles.letters}>{ticket.code}</Txt>
                   </View>
                   <Txt kind="strong">{timeLeft(ticket.expiresAt, now)}</Txt>
                   <Txt kind="soft">
-                    Show this code at the counter. After the time is up it goes
-                    back on the wall for someone else.
+                    Show this at the counter. After the time is up it goes back
+                    on the wall for someone else.
                   </Txt>
                   <View style={shared.row}>
                     <PressScale
@@ -153,8 +164,10 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
     borderRadius: 12,
     alignItems: "center",
+    gap: 12,
     backgroundColor: colors.sky,
   },
+  qr: { width: 200, height: 200, borderRadius: 12, backgroundColor: "#fff" },
   letters: {
     fontFamily: "ExtraBold",
     fontSize: 44,

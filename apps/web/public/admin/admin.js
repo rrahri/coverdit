@@ -1112,6 +1112,7 @@ async function loadApp() {
   $("app-hold").value = wall.holdMinutes;
   $("app-holding").value = wall.maxActiveTickets;
   $("app-per-day").value = wall.maxClaimsPerDay;
+  $("app-scan-on").checked = wall.scanEnabled;
   $("app-guest-on").checked = wall.guestClaimsEnabled;
   $("app-guest-hold").value = wall.guestHoldMinutes;
   $("app-guest-per-day").value = wall.guestMaxClaimsPerDay;
@@ -1154,6 +1155,7 @@ $("app-form").addEventListener("submit", async (event) => {
       holdMinutes: number($("app-hold").value),
       maxActiveTickets: number($("app-holding").value),
       maxClaimsPerDay: number($("app-per-day").value),
+      scanEnabled: $("app-scan-on").checked,
       guestClaimsEnabled: $("app-guest-on").checked,
       guestHoldMinutes: number($("app-guest-hold").value),
       guestMaxClaimsPerDay: number($("app-guest-per-day").value),

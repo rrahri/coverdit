@@ -18,6 +18,7 @@
     "drizzle-orm": "^0.36.0",
     "hono": "^4.6.0",
     "jose": "^6.0.0",
+    "qrcode-generator": "^2.0.4",
     "stripe": "^17.0.0"
   },
   "devDependencies": {

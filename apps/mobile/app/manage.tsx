@@ -1,8 +1,9 @@
-import type {
-  ChecklistStep,
-  ManagedItem,
-  ManagedWall,
-  PendingBusiness,
+import {
+  type ChecklistStep,
+  type ManagedItem,
+  type ManagedWall,
+  type PendingBusiness,
+  ticketCodeFrom,
 } from "@coverdit/shared";
 import {
   PressScale,
@@ -10,12 +11,14 @@ import {
   SkeletonHandoff,
   ToggleSquash,
   colors,
+  radius,
   useMotion,
 } from "@coverdit/ui";
+import { CameraView, useCameraPermissions } from "expo-camera";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { BackLink } from "../components/BackLink";
 import { ItemMedia } from "../components/ItemMedia";
@@ -512,13 +515,41 @@ function WallPanel({
     }
   };
 
-  const handOver = () =>
+  const handOver = (given = code.trim()) =>
     run(async () => {
-      const { itemName } = await api.handOver(wall.id, code.trim());
+      const { itemName } = await api.handOver(wall.id, given);
       success();
       setCode("");
       setNote({ text: `Hand over: ${itemName}. Marked as given.`, bad: false });
     });
+
+  // Scanning the QR code on the person's ticket, instead of typing its letters.
+  const { scanEnabled } = useConfig().config.settings.wall;
+  const [permission, askPermission] = useCameraPermissions();
+  const [scanning, setScanning] = useState(false);
+  const reading = useRef(false);
+  const startScan = async () => {
+    setNote(null);
+    const allowed =
+      permission?.granted || (await askPermission().catch(() => null))?.granted;
+    if (!allowed) {
+      return setNote({
+        text: "The camera is off for Coverdit. Turn it on in Settings, or type the code.",
+        bad: true,
+      });
+    }
+    reading.current = false;
+    setScanning(true);
+  };
+  const scanned = ({ data }: { data: string }) => {
+    // The camera reports the same code many times a second; act on the first.
+    if (reading.current) return;
+    const found = ticketCodeFrom(data);
+    if (!found) return;
+    reading.current = true;
+    setScanning(false);
+    void handOver(found);
+  };
 
   return (
     <RiseIn style={{ gap: 14 }}>
@@ -540,6 +571,39 @@ function WallPanel({
       )}
 
       <Txt kind="strong">Someone is at the counter</Txt>
+      {scanEnabled ? (
+        scanning ? (
+          <View style={{ gap: 10 }}>
+            <CameraView
+              style={{ height: 280, borderRadius: radius, overflow: "hidden" }}
+              facing="back"
+              barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+              onBarcodeScanned={scanned}
+            />
+            <Txt kind="soft" accessibilityLiveRegion="polite">
+              Point the camera at the square code on their screen.
+            </Txt>
+            <PressScale
+              accessibilityRole="button"
+              onPress={() => setScanning(false)}
+              style={shared.outline}
+            >
+              <Txt kind="strong">Stop scanning</Txt>
+            </PressScale>
+          </View>
+        ) : (
+          <PressScale
+            accessibilityRole="button"
+            onPress={() => void startScan()}
+            style={shared.solid}
+          >
+            <Txt kind="strong" style={shared.white}>
+              Scan their code
+            </Txt>
+          </PressScale>
+        )
+      ) : null}
+      {scanEnabled ? <Txt kind="soft">Or type it:</Txt> : null}
       <View style={shared.row}>
         <TextInput
           value={code}
