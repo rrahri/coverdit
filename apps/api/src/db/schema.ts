@@ -291,6 +291,30 @@ export const wallUnits = pgTable(
   ],
 );
 
+// Someone invited to manage a business's wall who had no app account yet. They
+// prove themselves with a one-time code, of which only a hash is kept.
+export const wallInvites = pgTable(
+  "wall_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    signupId: uuid("signup_id")
+      .notNull()
+      .references(() => signups.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    codeHash: text("code_hash").notNull(),
+    failedAttempts: integer("failed_attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("wall_invites_signup_email_idx").on(t.signupId, t.email),
+    index("wall_invites_email_idx").on(t.email),
+  ],
+);
+
 // App accounts an admin has allowed to manage a business's wall.
 export const wallManagers = pgTable(
   "wall_managers",

@@ -319,9 +319,9 @@ export default function Business() {
             </Txt>
           ) : (
             <Txt>
-              You sent this without signing in, so Coverdit will link it to your
-              account by hand after you make one. Then you can add your logo
-              under "Your business".
+              You do not need an account yet. Once you are approved, we email{" "}
+              {email.trim()} a code to set up your sign-in, and your business
+              will be waiting under "Your business".
             </Txt>
           )}
           <PressScale
@@ -384,21 +384,6 @@ export default function Business() {
               Neighbors pay ahead, you serve. Joining is free and takes a few
               minutes.
             </Txt>
-            {account ? null : (
-              <View style={shared.notice}>
-                <Txt style={shared.grow}>
-                  Sign in first, and this business is linked to your account as
-                  soon as Coverdit approves it.
-                </Txt>
-                <PressScale
-                  onPress={() => router.push("/welcome")}
-                  accessibilityRole="link"
-                  style={shared.outline}
-                >
-                  <Txt kind="strong">Sign in</Txt>
-                </PressScale>
-              </View>
-            )}
             {field(
               "websiteUrl",
               "Your website (optional)",

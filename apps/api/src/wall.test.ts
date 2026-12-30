@@ -51,8 +51,16 @@ const MEDIA = {
   },
 };
 
+// Stands in for the email service, and keeps what was sent.
+const sent: { to: string; subject: string; text: string; html: string }[] = [];
 const ADMIN = "ada@example.org";
 const env = {
+  EMAIL: {
+    send: async (message: (typeof sent)[number]) => {
+      sent.push(message);
+      return { messageId: "m" };
+    },
+  },
   DATABASE_URL: "unused",
   STRIPE_SECRET_KEY: "sk_test_x",
   STRIPE_PUBLISHABLE_KEY: "pk_test_x",
@@ -221,6 +229,7 @@ beforeEach(async () => {
   await db.delete(schema.settings);
   await db.delete(schema.stripeEvents);
   files.clear();
+  sent.length = 0;
   createIntent.mockReset();
   createIntent.mockResolvedValue({ id: "pi_1", client_secret: "pi_1_secret" });
 });
@@ -914,8 +923,12 @@ describe("an admin naming who manages a wall", () => {
 
     expect((await call(path)).status).toBe(401);
     expect(
-      (await call(path, { cookie, body: { email: "nobody@example.org" } }))
-        .status,
+      (
+        await call(
+          "/admin/api/signups/0b5f6f0e-1111-4222-8333-444455556666/managers",
+          { cookie, body: { email: "nobody@example.org" } },
+        )
+      ).status,
     ).toBe(404);
     const added = await call(path, {
       cookie,
@@ -1098,6 +1111,234 @@ describe("a business getting started", () => {
       cookie,
     });
     expect(await db.select().from(schema.wallManagers)).toEqual([]);
+  });
+
+  type Invited = {
+    invites: { id: string; email: string }[];
+    invited?: { email: string; emailed: boolean; code: string | null };
+  };
+  const useCode = (email: string, code: string, password = "my own password") =>
+    call("/auth/invite", { body: { email, code, password } });
+  const codeIn = (text: string) =>
+    /code: ([A-Z2-9]{4}-[A-Z2-9]{4})/.exec(text)?.[1] ?? "";
+
+  it("emails a sign-in code on approval when the sign-up was sent signed out", async () => {
+    const cookie = await adminCookie();
+    await signUp();
+    sent.length = 0;
+    const [row] = await db.select().from(schema.signups);
+    const approved = await json<{
+      invited?: { email: string; emailed: boolean };
+    }>(
+      call(`/admin/api/signups/${row?.id}/approve`, { method: "POST", cookie }),
+    );
+    expect(approved.invited).toEqual({
+      email: "shop@example.org",
+      emailed: true,
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.to).toBe("shop@example.org");
+    expect(sent[0]?.subject).toBe("Corner Grocer is approved on Coverdit");
+    const code = codeIn(sent[0]?.text ?? "");
+    expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    // Only a hash of the code is kept.
+    const [invite] = await db.select().from(schema.wallInvites);
+    expect(invite?.codeHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(invite)).not.toContain(code.replace("-", ""));
+    // Approving again sends nothing more.
+    await call(`/admin/api/signups/${row?.id}/approve`, {
+      method: "POST",
+      cookie,
+    });
+    expect(sent).toHaveLength(1);
+
+    // A wrong code is refused; the right one, typed loosely, makes the account.
+    expect((await useCode("shop@example.org", "AAAA-AAAA")).status).toBe(401);
+    expect((await useCode("other@example.org", code)).status).toBe(401);
+    const used = await useCode(
+      "Shop@Example.org",
+      code.toLowerCase().replace("-", " "),
+    );
+    expect(used.status).toBe(200);
+    const { token, account } = (await used.json()) as {
+      token: string;
+      account: { email: string };
+    };
+    expect(account.email).toBe("shop@example.org");
+    expect((await mine(token)).walls).toMatchObject([
+      { id: row?.id, live: true },
+    ]);
+    // The code works once, and the password they chose is their sign-in.
+    expect((await useCode("shop@example.org", code)).status).toBe(401);
+    expect(
+      (
+        await call("/auth/sign-in", {
+          body: {
+            provider: "password",
+            email: "shop@example.org",
+            password: "my own password",
+          },
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("lets an admin invite an address with no account, by email or by a code to pass on", async () => {
+    const cookie = await adminCookie();
+    const wallId = await business("Corner Cafe");
+    const path = `/admin/api/signups/${wallId}/managers`;
+
+    const emailed = await json<Invited>(
+      call(path, { cookie, body: { email: "Cashier@Example.org" } }),
+    );
+    expect(emailed.invited).toEqual({
+      email: "cashier@example.org",
+      emailed: true,
+      code: null,
+    });
+    expect(sent[0]?.subject).toBe("Set up your sign-in for Corner Cafe");
+    expect(emailed.invites).toMatchObject([{ email: "cashier@example.org" }]);
+
+    // Asking again for a code to pass on replaces the emailed one.
+    const shown = await json<Invited>(
+      call(path, {
+        cookie,
+        body: { email: "cashier@example.org", showCode: true },
+      }),
+    );
+    expect(sent).toHaveLength(1);
+    const code = shown.invited?.code ?? "";
+    expect(code).toMatch(/^[A-Z2-9]{8}$/);
+    expect(shown.invites).toHaveLength(1);
+    expect(
+      (await useCode("cashier@example.org", codeIn(sent[0]?.text ?? "")))
+        .status,
+    ).toBe(401);
+    const used = await useCode("cashier@example.org", code);
+    expect(used.status).toBe(200);
+    const { token } = (await used.json()) as { token: string };
+    expect((await mine(token)).walls).toMatchObject([{ id: wallId }]);
+    expect((await json<Invited>(call(path, { cookie }))).invites).toEqual([]);
+
+    // The audit log names the address, never the code.
+    const { entries } = await json<{
+      entries: { action: string; detail: string }[];
+    }>(call("/admin/api/audit", { cookie }));
+    const mineOnly = entries.filter(
+      (entry) => entry.action === "wall_invite_sent",
+    );
+    expect(mineOnly.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(entries)).not.toContain(code);
+  });
+
+  it("gives up after five wrong codes, and an admin can cancel an invitation", async () => {
+    const cookie = await adminCookie();
+    const wallId = await business("Corner Cafe");
+    const path = `/admin/api/signups/${wallId}/managers`;
+    const first = await json<Invited>(
+      call(path, { cookie, body: { email: "a@example.org", showCode: true } }),
+    );
+    for (let i = 0; i < 5; i++) {
+      expect((await useCode("a@example.org", "ZZZZZZZZ")).status).toBe(401);
+    }
+    expect(
+      (await useCode("a@example.org", first.invited?.code ?? "")).status,
+    ).toBe(401);
+
+    const second = await json<Invited>(
+      call(path, { cookie, body: { email: "b@example.org", showCode: true } }),
+    );
+    const invite = second.invites.find((row) => row.email === "b@example.org");
+    const cancelled = await call(
+      `/admin/api/signups/${wallId}/invites/${invite?.id}`,
+      { method: "DELETE", cookie },
+    );
+    expect(cancelled.status).toBe(200);
+    expect(
+      (await useCode("b@example.org", second.invited?.code ?? "")).status,
+    ).toBe(401);
+    expect(await db.select().from(schema.wallManagers)).toEqual([]);
+  });
+
+  it("takes an account made by typing the address away from whoever made it", async () => {
+    const cookie = await adminCookie();
+    // Someone else made an account with the shop's address before it signed up.
+    const squatter = await person("shop@example.org");
+    await signUp();
+    const [row] = await db.select().from(schema.signups);
+    sent.length = 0;
+    await call(`/admin/api/signups/${row?.id}/approve`, {
+      method: "POST",
+      cookie,
+    });
+    // Nothing is linked on the strength of the typed address alone.
+    expect((await mine(squatter.token)).walls).toEqual([]);
+    const used = await useCode("shop@example.org", codeIn(sent[0]?.text ?? ""));
+    expect(used.status).toBe(200);
+    const { token } = (await used.json()) as { token: string };
+    expect((await mine(token)).walls).toHaveLength(1);
+    // The earlier session and password no longer work.
+    expect((await call("/business", { token: squatter.token })).status).toBe(
+      401,
+    );
+    expect(
+      (
+        await call("/auth/sign-in", {
+          body: {
+            provider: "password",
+            email: "shop@example.org",
+            password: "correct horse",
+          },
+        })
+      ).status,
+    ).toBe(401);
+  });
+
+  it("links the wall but sets no password for an address that signs in with Apple or Google", async () => {
+    const cookie = await adminCookie();
+    const [user] = await db
+      .insert(schema.users)
+      .values({ email: "shop@example.org" })
+      .returning();
+    await db.insert(schema.userIdentities).values({
+      provider: "apple",
+      subject: "apple-1",
+      userId: user?.id as string,
+    });
+    await signUp();
+    const [row] = await db.select().from(schema.signups);
+    sent.length = 0;
+    await call(`/admin/api/signups/${row?.id}/approve`, {
+      method: "POST",
+      cookie,
+    });
+    const used = await useCode("shop@example.org", codeIn(sent[0]?.text ?? ""));
+    expect(used.status).toBe(409);
+    expect(await used.json()).toEqual({ error: "sign_in_as_usual" });
+    expect(await db.select().from(schema.userPasswords)).toEqual([]);
+    expect(await db.select().from(schema.wallManagers)).toMatchObject([
+      { signupId: row?.id, userId: user?.id },
+    ]);
+  });
+
+  it("sends no code when an admin has switched that off", async () => {
+    const cookie = await adminCookie();
+    await db.insert(schema.settings).values({
+      key: "app",
+      value: {
+        ...DEFAULT_APP_SETTINGS,
+        business: { ...DEFAULT_APP_SETTINGS.business, inviteOnApproval: false },
+      },
+    });
+    await signUp();
+    sent.length = 0;
+    const [row] = await db.select().from(schema.signups);
+    await call(`/admin/api/signups/${row?.id}/approve`, {
+      method: "POST",
+      cookie,
+    });
+    expect(sent).toEqual([]);
+    expect(await db.select().from(schema.wallInvites)).toEqual([]);
   });
 
   it("lists the first steps for the kind of business, and ticks them off", async () => {

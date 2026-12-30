@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Set up your sign-in | Coverdit</title>
+    <meta name="description" content="Set up the sign-in for the person who runs a wall on Coverdit." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Coverdit" />
+    <meta property="og:title" content="It's Covered" />
+    <meta property="og:description" content="For Neighbors in Need" />
+    <meta property="og:image" content="https://coverdit.org/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A shop worker hands a meal to a customer who is showing a code on her phone." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700;800&display=swap"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+  </head>
+  <body class="page">
+    <div class="roof"></div>
+    <div class="awning" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Coverdit home">CoverdIt</a>
+        <nav class="site-nav" aria-label="Sections">
+          <a href="/#how">How it works</a>
+          <a href="/map">Partner map</a>
+          <a href="/locations">Locations</a>
+          <a href="/about">About</a>
+          <a href="/faq">FAQ</a>
+        </nav>
+        <a class="btn btn-navy" href="/signup?for=organization">Open your wall</a>
+      </div>
+    </header>
+    <main class="page-main">
+      <div class="wrap">
+        <div class="form-card invite-card">
+          <form id="invite-form" novalidate>
+            <h1>Set up your sign-in</h1>
+            <p class="note">
+              For the person who runs a business's wall. Enter the code Coverdit sent or gave you, and choose a password.
+            </p>
+            <div class="fields">
+              <div class="field">
+                <label for="invite-email">Email</label>
+                <input id="invite-email" type="email" autocomplete="email" required />
+              </div>
+              <div class="field">
+                <label for="invite-code">Sign-in code <span class="hint">Eight letters and numbers.</span></label>
+                <input id="invite-code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="20" required />
+              </div>
+              <div class="field">
+                <label for="invite-password">Choose a password <span class="hint">At least 8 characters.</span></label>
+                <input id="invite-password" type="password" autocomplete="new-password" minlength="8" required />
+              </div>
+            </div>
+            <p id="invite-error" class="form-error" role="alert" hidden></p>
+            <button class="btn btn-navy btn-wide" type="submit" id="invite-submit">Set up my sign-in</button>
+          </form>
+          <div id="invite-done" class="done" hidden tabindex="-1">
+            <svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            <h2 id="invite-done-title">Your sign-in is ready</h2>
+            <p id="invite-done-text"></p>
+          </div>
+        </div>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <span>Coverdit</span>
+        <a href="/map">Partner map</a>
+        <a data-contact href="mailto:hello@coverdit.org">hello@coverdit.org</a>
+      </div>
+    </footer>
+    <script src="/site.js" defer></script>
+    <script src="/app.js" defer></script>
+    <script src="/invite.js" defer></script>
+  </body>
+</html>
