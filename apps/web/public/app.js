@@ -54,6 +54,7 @@ const MESSAGES = {
   organizationName: "Enter the name of your business or group.",
   contactName: "Enter your name.",
   category: "Choose what kind of place it is.",
+  categoryOther: "Tell us what kind of place it is.",
   address: "Enter the street address.",
   city: "Enter the city.",
   state: "Choose a state.",
@@ -118,6 +119,10 @@ if (form) {
   const showStep = (motion) => {
     const stepped = kind() === "organization";
     stepsBox.hidden = !stepped;
+    // Asked only of a business that chose "Something else".
+    const own = form.elements.categoryOther;
+    own.disabled = !(stepped && form.elements.category.value === "other");
+    if (own.disabled) own.closest(".field").hidden = true;
     for (const field of fields.querySelectorAll(".field")) {
       // A field for another audience is disabled by showKind and stays hidden.
       if (field.querySelector("input, select").disabled) continue;
@@ -172,6 +177,12 @@ if (form) {
     else goToStep(step + 1);
   };
   nextButton.addEventListener("click", next);
+  form.elements.category.addEventListener("change", () => {
+    showStep("");
+    if (form.elements.category.value === "other") {
+      form.elements.categoryOther.focus();
+    }
+  });
   backButton.addEventListener("click", () => goToStep(step - 1));
 
   const setError = (name, message) => {

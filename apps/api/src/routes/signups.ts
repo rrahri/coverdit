@@ -101,6 +101,8 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
       city: org?.city ?? null,
       state: org?.state ?? null,
       category: org?.category ?? null,
+      categoryOther:
+        org?.category === "other" ? org.categoryOther || null : null,
       website: org?.websiteUrl || null,
       description: org?.description || null,
       hours: org?.hours || null,
@@ -125,6 +127,7 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
           state: sql`excluded.state`,
           postalCode: sql`excluded.postal_code`,
           category: sql`excluded.category`,
+          categoryOther: sql`excluded.category_other`,
           website: sql`excluded.website`,
           description: sql`excluded.description`,
           hours: sql`excluded.hours`,

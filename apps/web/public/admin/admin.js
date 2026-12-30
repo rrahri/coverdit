@@ -215,6 +215,8 @@ const CATEGORY = {
   transit: "Transit or rides",
   pantry: "Food pantry",
   shelter: "Shelter or services",
+  farm: "Community farm",
+  gas_station: "Gas station",
   other: "Something else",
 };
 
@@ -523,7 +525,11 @@ function signupRow(signup) {
   }
   if (isOrg && signup.category) {
     tags.append(
-      el("span", { className: "tag" }, CATEGORY[signup.category] ?? ""),
+      el(
+        "span",
+        { className: "tag" },
+        signup.categoryOther || (CATEGORY[signup.category] ?? ""),
+      ),
     );
   }
   if (signup.source) {

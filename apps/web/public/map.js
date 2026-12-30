@@ -13,8 +13,13 @@ const CATEGORY = {
   transit: "Transit or rides",
   pantry: "Food pantry",
   shelter: "Shelter or services",
+  farm: "Community farm",
+  gas_station: "Gas station",
   other: "Partner",
 };
+// A place that chose "Something else" is shown by what it called itself.
+const kindOf = (m) =>
+  m.categoryOther || (CATEGORY[m.category] ?? CATEGORY.other);
 const COUNTRY = [
   [-125, 24],
   [-66.5, 49.6],
@@ -117,7 +122,7 @@ function renderList() {
           "span",
           { className: "partner-text" },
           el("strong", {}, m.name),
-          el("span", {}, CATEGORY[m.category] ?? CATEGORY.other),
+          el("span", {}, kindOf(m)),
           el("span", {}, `${m.city}, ${m.state}`),
         ),
         m.away === undefined
@@ -145,9 +150,7 @@ function partnerCard(m) {
     el(
       "span",
       { className: "kind" },
-      m.givesForFree
-        ? `${CATEGORY[m.category] ?? CATEGORY.other} · gives things for free`
-        : (CATEGORY[m.category] ?? CATEGORY.other),
+      m.givesForFree ? `${kindOf(m)} · gives things for free` : kindOf(m),
     ),
     el("p", {}, addressText(m)),
   );

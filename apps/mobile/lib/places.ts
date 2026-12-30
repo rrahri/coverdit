@@ -12,6 +12,7 @@ const PICTURES: Record<string, ArtName> = {
   transit: "bus",
   pantry: "box",
   shelter: "house",
+  farm: "food",
 };
 export const categoryArt = (place: Merchant): ArtName =>
   PICTURES[place.category] ?? (place.givesForFree ? "box" : "shop");
