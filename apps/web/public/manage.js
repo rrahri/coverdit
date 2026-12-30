@@ -34,7 +34,8 @@
     has_covered_items:
       "Neighbors have paid for some of these. Pause it instead, and it leaves the wall when the last one is claimed.",
     media_off: "Photos are switched off right now.",
-    media_type_not_allowed: "Use a JPEG, PNG or WebP photo, or an MP4 video.",
+    media_type_not_allowed:
+      "Use a JPEG, PNG or WebP photo, or an MP4 or MOV video.",
     media_too_big: "That file is too big.",
     code_not_found: "That code is not for this place, or it was already used.",
     code_expired: "That code ran out of time. The item is back on the wall.",
@@ -419,6 +420,115 @@
   }
 
   // ---- Items ----
+  // Sends a photo or video for an item. A phone's camera can leave a file's kind
+  // empty, so the name's ending is used then.
+  const ENDINGS = {
+    mov: "video/quicktime",
+    mp4: "video/mp4",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp",
+  };
+  const kindOf = (file) =>
+    file.type ||
+    ENDINGS[file.name.split(".").pop().toLowerCase()] ||
+    "application/octet-stream";
+  const sendMedia = (itemId, file) =>
+    call(`/business/items/${itemId}/media`, {
+      method: "PUT",
+      type: kindOf(file),
+      body: file,
+    });
+  const ACCEPT = "image/jpeg,image/png,image/webp,video/mp4,video/quicktime";
+  // A phone or tablet can open its camera straight from a web page; a computer
+  // only offers its files.
+  const hasCamera = matchMedia("(pointer: coarse)").matches;
+
+  // The three ways to add a picture: take a photo, record a video, or choose a
+  // file. `onPick` is told at once; without it the choice is kept for `file()`.
+  function mediaChooser(what, onPick) {
+    let chosen = null;
+    const status = el("p", { className: "note", role: "status", hidden: true });
+    const preview = el("img", {
+      className: "media-preview",
+      alt: "",
+      hidden: true,
+    });
+    const clear = el(
+      "button",
+      { type: "button", className: "btn-link", hidden: true },
+      "Remove it",
+    );
+    const inputs = [];
+    const picker = (label, accept, capture) => {
+      const input = el("input", { type: "file", accept, hidden: true });
+      if (capture) input.setAttribute("capture", "environment");
+      inputs.push(input);
+      const button = el(
+        "button",
+        { type: "button", className: "btn btn-outline" },
+        label,
+      );
+      button.addEventListener("click", () => {
+        button.ariaLabel = `${label}: ${what()}`;
+        input.click();
+      });
+      input.addEventListener("change", () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        if (onPick) return onPick(file);
+        chosen = file;
+        if (preview.src) URL.revokeObjectURL(preview.src);
+        const video = kindOf(file).startsWith("video/");
+        preview.hidden = video;
+        if (!video) preview.src = URL.createObjectURL(file);
+        status.textContent = video
+          ? "Your video is ready to send."
+          : "Your photo is ready to send.";
+        status.hidden = false;
+        clear.hidden = false;
+      });
+      return [button, input];
+    };
+    clear.addEventListener("click", () => {
+      chosen = null;
+      for (const input of inputs) input.value = "";
+      preview.hidden = true;
+      status.hidden = true;
+      clear.hidden = true;
+    });
+    const node = el(
+      "div",
+      { className: "media-chooser" },
+      el(
+        "p",
+        { className: "field-label" },
+        "A photo or short video ",
+        el(
+          "span",
+          { className: "hint" },
+          "So people can see what it is without reading.",
+        ),
+      ),
+      el(
+        "div",
+        { className: "manage-actions" },
+        hasCamera ? picker("Take a photo", "image/*", true) : null,
+        hasCamera ? picker("Record a video", "video/*", true) : null,
+        picker(
+          hasCamera ? "Choose one" : "Choose a photo or video",
+          ACCEPT,
+          false,
+        ),
+      ),
+      preview,
+      status,
+      clear,
+    );
+    return { node, file: () => chosen };
+  }
+
   function itemForm(wall, item) {
     const name = el("input", {
       type: "text",
@@ -443,6 +553,10 @@
       role: "alert",
       hidden: true,
     });
+    // A new item can have its photo or video chosen before it is saved.
+    const media = item
+      ? null
+      : mediaChooser(() => name.value.trim() || "this item");
     const form = el(
       "form",
       { className: "item-form", noValidate: true },
@@ -483,6 +597,7 @@
           price,
         ),
       ),
+      media?.node,
       error,
       el(
         "button",
@@ -507,11 +622,24 @@
         priceCents: cents,
         active: item?.active ?? true,
       };
-      run(() =>
-        item
-          ? call(`/business/items/${item.id}`, { method: "PUT", body })
-          : call(`/business/walls/${wall.id}/items`, { body }),
-      );
+      const file = media?.file();
+      const button = form.querySelector("button[type=submit]");
+      button.disabled = true;
+      if (file) button.textContent = "Sending. A video can take a minute…";
+      run(async () => {
+        if (item) {
+          return call(`/business/items/${item.id}`, { method: "PUT", body });
+        }
+        const { id } = await call(`/business/walls/${wall.id}/items`, { body });
+        // The item is saved either way; a file that fails to send can be added
+        // again from the item itself.
+        if (file) await sendMedia(id, file);
+      }).then((ok) => {
+        if (!ok) {
+          button.disabled = false;
+          button.textContent = item ? "Save" : "Add to the wall";
+        }
+      });
     });
     return form;
   }
@@ -557,22 +685,10 @@
       node.addEventListener("click", action);
       return node;
     };
-    const file = el("input", {
-      type: "file",
-      accept: "image/jpeg,image/png,image/webp,video/mp4",
-      hidden: true,
-    });
-    file.addEventListener("change", () => {
-      const chosen = file.files?.[0];
-      if (!chosen) return;
-      run(() =>
-        call(`/business/items/${item.id}/media`, {
-          method: "PUT",
-          type: chosen.type || "application/octet-stream",
-          body: chosen,
-        }),
-      );
-    });
+    const chooser = mediaChooser(
+      () => item.name,
+      (file) => run(() => sendMedia(item.id, file)),
+    );
     const stock = (count) =>
       run(() =>
         call(`/business/items/${item.id}/stock`, {
@@ -629,10 +745,6 @@
           button("Change", () => {
             edit.hidden = !edit.hidden;
           }),
-          button(
-            item.media ? `Replace the ${item.media.kind}` : "Add a photo",
-            () => file.click(),
-          ),
           item.media
             ? button(`Remove the ${item.media.kind}`, () =>
                 run(() =>
@@ -662,8 +774,8 @@
               );
             }
           }),
-          file,
         ),
+        chooser.node,
         edit,
       ),
     );

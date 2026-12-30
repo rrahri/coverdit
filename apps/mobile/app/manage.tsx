@@ -22,6 +22,7 @@ import { useCallback, useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { BackLink } from "../components/BackLink";
 import { ItemMedia } from "../components/ItemMedia";
+import { MediaPicker, type PickedMedia } from "../components/MediaPicker";
 import { PickupEditor } from "../components/PickupEditor";
 import { Screen } from "../components/Screen";
 import { Txt } from "../components/Txt";
@@ -233,12 +234,16 @@ function ItemForm({
   saveLabel,
 }: {
   item?: ManagedItem;
-  onSave: (input: {
-    name: string;
-    description: string;
-    priceCents: number;
-    active: boolean;
-  }) => Promise<boolean>;
+  onSave: (
+    input: {
+      name: string;
+      description: string;
+      priceCents: number;
+      active: boolean;
+    },
+    // A photo or video chosen while adding a new item.
+    media: PickedMedia | null,
+  ) => Promise<boolean>;
   saveLabel: string;
 }) {
   const { config } = useConfig();
@@ -249,6 +254,8 @@ function ItemForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const max = config.settings.wall.maxItemCents;
+  const [media, setMedia] = useState<PickedMedia | null>(null);
+  const withMedia = !item && config.settings.wall.mediaEnabled;
 
   const save = async () => {
     const priceCents = centsFromText(price || "0");
@@ -260,14 +267,18 @@ function ItemForm({
     }
     setError(null);
     setBusy(true);
-    const saved = await onSave({
-      name: name.trim(),
-      description: description.trim(),
-      priceCents,
-      active,
-    });
+    const saved = await onSave(
+      {
+        name: name.trim(),
+        description: description.trim(),
+        priceCents,
+        active,
+      },
+      media,
+    );
     setBusy(false);
     if (saved && !item) {
+      setMedia(null);
       setName("");
       setDescription("");
       setPrice("");
@@ -314,6 +325,48 @@ function ItemForm({
           <Txt style={shared.grow}>Givers can cover more of this</Txt>
         </View>
       ) : null}
+      {withMedia ? (
+        media ? (
+          <View style={{ gap: 8 }}>
+            {media.kind === "photo" ? (
+              <Image
+                source={{ uri: media.uri }}
+                style={{
+                  width: "100%",
+                  aspectRatio: 4 / 3,
+                  borderRadius: radius,
+                }}
+                contentFit="cover"
+                accessibilityLabel="The photo you chose"
+              />
+            ) : (
+              <View style={shared.notice}>
+                <Txt style={shared.grow}>Your video is ready to send.</Txt>
+              </View>
+            )}
+            <PressScale
+              disabled={busy}
+              onPress={() => setMedia(null)}
+              style={shared.outline}
+            >
+              <Txt kind="strong">Use a different one</Txt>
+            </PressScale>
+          </View>
+        ) : (
+          <>
+            <Txt kind="soft">
+              Add a photo or a short video so people can see what this is
+              without reading.
+            </Txt>
+            <MediaPicker name={name} disabled={busy} onPick={setMedia} />
+          </>
+        )
+      ) : null}
+      {busy && media ? (
+        <Txt kind="soft" accessibilityLiveRegion="polite">
+          Sending it. A video can take a minute.
+        </Txt>
+      ) : null}
       {error ? <Txt style={shared.error}>{error}</Txt> : null}
       <PressScale
         disabled={busy}
@@ -336,37 +389,14 @@ function ItemCard({
   run: (action: () => Promise<unknown>) => Promise<boolean>;
 }) {
   const { config } = useConfig();
-  const { mediaEnabled, maxVideoSeconds } = config.settings.wall;
+  const { mediaEnabled } = config.settings.wall;
   const [editing, setEditing] = useState(false);
   const [sending, setSending] = useState(false);
-  const [denied, setDenied] = useState(false);
   const fromGivers = item.available - item.ownStock;
 
-  // A photo from the camera, or a photo or video already on the phone. Recording a
-  // video here would need the microphone, which the app does not ask for.
-  const choose = async (from: "camera" | "library") => {
-    setDenied(false);
-    if (from === "camera") {
-      const { granted } = await ImagePicker.requestCameraPermissionsAsync();
-      if (!granted) return setDenied(true);
-    }
-    const options: ImagePicker.ImagePickerOptions = {
-      mediaTypes: from === "camera" ? ["images"] : ["images", "videos"],
-      // Smaller files: quicker to send and kinder to the mobile data of the
-      // people who will look at them.
-      quality: 0.6,
-      videoMaxDuration: maxVideoSeconds,
-    };
-    const result = await (from === "camera"
-      ? ImagePicker.launchCameraAsync(options)
-      : ImagePicker.launchImageLibraryAsync(options)
-    ).catch(() => null);
-    const file = result?.assets?.[0];
-    if (!file) return;
-    const type =
-      file.mimeType ?? (file.type === "video" ? "video/mp4" : "image/jpeg");
+  const send = async (file: PickedMedia) => {
     setSending(true);
-    await run(() => api.uploadItemMedia(item.id, file.uri, type));
+    await run(() => api.uploadItemMedia(item.id, file.uri, file.type));
     setSending(false);
   };
 
@@ -381,33 +411,14 @@ function ItemCard({
               without reading.
             </Txt>
           )}
-          <View style={shared.row}>
-            <PressScale
-              disabled={sending}
-              accessibilityLabel={`Take a photo of ${item.name}`}
-              onPress={() => void choose("camera")}
-              style={[shared.outline, shared.grow, sending && shared.off]}
-            >
-              <Txt kind="strong">Take a photo</Txt>
-            </PressScale>
-            <PressScale
-              disabled={sending}
-              accessibilityLabel={`Choose a photo or video of ${item.name}`}
-              onPress={() => void choose("library")}
-              style={[shared.outline, shared.grow, sending && shared.off]}
-            >
-              <Txt kind="strong">Choose one</Txt>
-            </PressScale>
-          </View>
+          <MediaPicker
+            name={item.name}
+            disabled={sending}
+            onPick={(file) => void send(file)}
+          />
           {sending ? (
             <Txt kind="soft" accessibilityLiveRegion="polite">
               Sending it. A video can take a minute.
-            </Txt>
-          ) : null}
-          {denied ? (
-            <Txt style={shared.error}>
-              The camera is off for Coverdit. Turn it on in Settings, or choose
-              a photo you already have.
             </Txt>
           ) : null}
           {item.media && !sending ? (
@@ -660,7 +671,14 @@ function WallPanel({
       <Txt kind="strong">Add an item</Txt>
       <ItemForm
         saveLabel="Add to the wall"
-        onSave={(input) => run(() => api.addItem(wall.id, input))}
+        onSave={(input, media) =>
+          run(async () => {
+            const { id } = await api.addItem(wall.id, input);
+            // The item is saved either way; a file that fails to send can be
+            // added again from the item itself.
+            if (media) await api.uploadItemMedia(id, media.uri, media.type);
+          })
+        }
       />
     </RiseIn>
   );

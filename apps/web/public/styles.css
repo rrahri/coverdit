@@ -2014,3 +2014,14 @@ section {
     grid-template-columns: 1fr;
   }
 }
+
+.media-preview {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  margin: 8px 0;
+  border-radius: 10px;
+}
+.media-preview[hidden] {
+  display: none;
+}

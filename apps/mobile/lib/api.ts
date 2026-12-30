@@ -19,6 +19,7 @@ import {
   SignupResponseSchema,
   TicketSchema,
   TicketsResponseSchema,
+  WallItemCreatedSchema,
   type WallItemInput,
   WallResponseSchema,
 } from "@coverdit/shared";
@@ -175,7 +176,7 @@ const live = {
   // For an account an admin has let manage a business's wall.
   myWalls: () => request(ManagedWallsResponseSchema, "/business"),
   addItem: (wallId: string, body: WallItemInput) =>
-    request<void>(null, `/business/walls/${wallId}/items`, { body }),
+    request(WallItemCreatedSchema, `/business/walls/${wallId}/items`, { body }),
   saveItem: (itemId: string, body: WallItemInput) =>
     request<void>(null, `/business/items/${itemId}`, { method: "PUT", body }),
   removeItem: (itemId: string) =>
