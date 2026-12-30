@@ -107,9 +107,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#DFE8F5",
+          "backgroundColor": "#FDF8EE",
           "image": "./assets/images/splash.png",
-          "imageWidth": 120
+          "imageWidth": 240
         }
       ],
       "expo-localization",

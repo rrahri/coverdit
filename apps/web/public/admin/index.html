@@ -303,10 +303,14 @@
               <p class="note">Leave it empty to play the video that comes with the app.</p>
 
               <h2>Loading screen</h2>
-              <label class="switch"><input type="checkbox" id="app-logo-on" /> Play the logo video when the app opens</label>
+              <label class="switch"><input type="checkbox" id="app-splash-on" /> Play the logo when the app opens, before the sign-in screen</label>
               <div class="field">
-                <label for="app-logo-max">Longest wait, in seconds (0 to 6)</label>
-                <input id="app-logo-max" type="text" inputmode="decimal" maxlength="4" autocomplete="off" />
+                <label for="app-splash-length">How long the logo plays, in seconds (0.3 to 6)</label>
+                <input id="app-splash-length" type="text" inputmode="decimal" maxlength="4" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-splash-max">Longest wait, in seconds (0 to 6)</label>
+                <input id="app-splash-max" type="text" inputmode="decimal" maxlength="4" autocomplete="off" />
               </div>
 
               <h2>Movement</h2>
