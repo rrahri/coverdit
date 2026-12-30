@@ -72,6 +72,27 @@ export const userSessions = pgTable("user_sessions", {
     .defaultNow(),
 });
 
+// Where to send a person's notifications: one row for each phone that turned them
+// on. Expo hands the phone this address; it is not a sign-in and unlocks nothing.
+export const pushTokens = pgTable(
+  "push_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    token: text("token").notNull().unique(),
+    platform: text("platform").notNull(), // "ios" | "android"
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("push_tokens_user_idx").on(t.userId)],
+);
+
 // Money given through the app. Deleting an account keeps the row for the books but
 // removes the link to the person.
 export const gifts = pgTable("gifts", {

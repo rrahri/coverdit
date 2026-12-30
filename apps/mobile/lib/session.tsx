@@ -17,6 +17,7 @@ import {
 } from "react";
 import { ApiError, api, setGuestToken, setSessionToken } from "./api";
 import { DEMO, demoAccount } from "./demo";
+import { forgetPush, syncPush } from "./notifications";
 
 const TOKEN = "session-token";
 const ACCOUNT = "session-account";
@@ -78,6 +79,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!token || !saved) return;
       setSessionToken(token);
       setAccount(JSON.parse(saved) as Account);
+      void syncPush();
       // Checked in the background. Only a clear "no" signs the person out; being
       // offline does not.
       api
@@ -103,6 +105,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setSessionToken(token);
       setAccount(next);
       finishWelcome();
+      // A phone that already said yes to notifications now gets this person's.
+      void syncPush();
     },
     [finishWelcome],
   );
@@ -125,6 +129,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       acceptInvite: async (request) => begin(await api.redeemInvite(request)),
       signOut: async () => {
         // Best effort: the phone forgets the session even with no connection.
+        await forgetPush();
         await api.signOut().catch(() => {});
         await forget();
       },

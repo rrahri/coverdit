@@ -12,6 +12,7 @@ import { getDb } from "../db/client";
 import { gifts, signups, wallItems, wallUnits } from "../db/schema";
 import type { Env } from "../env";
 import { logger } from "../lib/logger";
+import { pushToManagers } from "../lib/push";
 import { type UserEnv, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import { isPublicBusiness } from "./wall";
@@ -195,10 +196,30 @@ export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
       where paid.item_id is not null
       returning 1
     )
-    select (select count(*) from paid)::int as paid
+    select
+      (select count(*) from paid)::int as paid,
+      (select item_id from paid) as item_id,
+      (select quantity from paid) as quantity
   `);
-  const [row] = result.rows as { paid: number }[];
-  if (!row?.paid) logger.warn("gift_not_pending", { giftId });
+  const [row] = result.rows as {
+    paid: number;
+    item_id: string | null;
+    quantity: number | null;
+  }[];
+  if (!row?.paid) return logger.warn("gift_not_pending", { giftId });
+  if (!row.item_id) return;
+  // Tell the business, so it knows something is waiting to be handed over.
+  const [item] = await getDb(env.DATABASE_URL)
+    .select({ name: wallItems.name, signupId: wallItems.signupId })
+    .from(wallItems)
+    .where(eq(wallItems.id, row.item_id))
+    .limit(1);
+  if (!item) return;
+  await pushToManagers(env, "coveredToBusiness", item.signupId, {
+    title: "A neighbor covered something",
+    body: `${row.quantity ?? 1} × ${item.name} is now waiting on your wall.`,
+    url: "/manage",
+  });
 }
 
 export async function markGiftRefunded(env: Env, charge: Stripe.Charge) {

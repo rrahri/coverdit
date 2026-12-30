@@ -473,8 +473,29 @@ export const BusinessSettingsSchema = z.object({
 });
 export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
 
+// Notifications sent to phones that have turned them on. Each kind has its own
+// switch; `enabled` off stops all of them and hides the choice in the app.
+export const NotificationSettingsSchema = z.object({
+  enabled: z.boolean().default(true),
+  // To a business, when someone claims one of its items.
+  claimToBusiness: z.boolean().default(true),
+  // To a business, when a neighbor covers one of its items.
+  coveredToBusiness: z.boolean().default(true),
+  // To a giver, when something they covered is handed over.
+  pickedUpToGiver: z.boolean().default(true),
+});
+export type NotificationSettings = z.infer<typeof NotificationSettingsSchema>;
+
+// The address Expo gives a phone for notifications.
+export const PushTokenInputSchema = z.object({
+  token: z.string().regex(/^Expo(nent)?PushToken\[[\w-]{10,200}\]$/),
+  platform: z.enum(["ios", "android"]),
+});
+export type PushTokenInput = z.infer<typeof PushTokenInputSchema>;
+
 export const AppSettingsSchema = z.object({
   payments: PaymentSettingsSchema.default({}),
+  notifications: NotificationSettingsSchema.default({}),
   wall: WallSettingsSchema.default({}),
   business: BusinessSettingsSchema.default({}),
   welcome: z

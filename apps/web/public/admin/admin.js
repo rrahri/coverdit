@@ -1094,7 +1094,12 @@ let savedWall = {};
 async function loadApp() {
   const result = await api("/app-settings");
   if (!result.ok) return;
-  const { payments, wall, business, welcome, loading, motion } = result.data;
+  const { payments, wall, business, welcome, loading, motion, notifications } =
+    result.data;
+  $("app-push-on").checked = notifications.enabled;
+  $("app-push-claim").checked = notifications.claimToBusiness;
+  $("app-push-covered").checked = notifications.coveredToBusiness;
+  $("app-push-picked").checked = notifications.pickedUpToGiver;
   $("app-checklist-on").checked = business.checklistEnabled;
   $("app-logo-on").checked = business.logoUploadEnabled;
   $("app-logo-max").value = business.maxLogoMb;
@@ -1178,6 +1183,12 @@ $("app-form").addEventListener("submit", async (event) => {
       inviteDays: number($("app-invite-days").value),
       prefillDailyLimit: number($("app-prefill-limit").value),
       prefillModel: $("app-prefill-model").value.trim(),
+    },
+    notifications: {
+      enabled: $("app-push-on").checked,
+      claimToBusiness: $("app-push-claim").checked,
+      coveredToBusiness: $("app-push-covered").checked,
+      pickedUpToGiver: $("app-push-picked").checked,
     },
     welcome: {
       videoEnabled: $("app-video-on").checked,

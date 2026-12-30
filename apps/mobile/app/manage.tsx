@@ -23,6 +23,7 @@ import { TextInput, View } from "react-native";
 import { BackLink } from "../components/BackLink";
 import { ItemMedia } from "../components/ItemMedia";
 import { MediaPicker, type PickedMedia } from "../components/MediaPicker";
+import { NotificationsCard } from "../components/NotificationsCard";
 import { PickupEditor } from "../components/PickupEditor";
 import { Screen } from "../components/Screen";
 import { Txt } from "../components/Txt";
@@ -713,6 +714,7 @@ export default function Manage() {
     <Screen form>
       <BackLink home="/account" />
       <Txt kind="h1">Your business</Txt>
+      <NotificationsCard business />
       {failed && !walls ? (
         <Txt>We couldn't load your business. Check your connection.</Txt>
       ) : (
