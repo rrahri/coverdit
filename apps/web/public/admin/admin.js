@@ -623,6 +623,29 @@ function signupRow(signup) {
     row.append(button);
     if (signup.address) row.append(...mapControls(signup));
     row.append(managerControls(signup));
+    if (signup.hasLogo) {
+      const remove = el(
+        "button",
+        { type: "button", className: "btn btn-outline" },
+        "Remove logo",
+      );
+      remove.addEventListener("click", async () => {
+        remove.disabled = true;
+        const result = await api(`/signups/${signup.id}/logo`, {
+          method: "DELETE",
+        });
+        if (result.ok) {
+          notify(
+            "The logo is removed. The business can add another in the app.",
+          );
+          await loadSignups();
+        } else {
+          remove.disabled = false;
+          notify("That did not save. Try again.", true);
+        }
+      });
+      row.append(remove);
+    }
   }
   const who = signup.organizationName ?? signup.name ?? signup.email;
   row.append(
@@ -985,6 +1008,8 @@ async function loadApp() {
   if (!result.ok) return;
   const { payments, wall, business, welcome, loading, motion } = result.data;
   $("app-checklist-on").checked = business.checklistEnabled;
+  $("app-logo-on").checked = business.logoUploadEnabled;
+  $("app-logo-max").value = business.maxLogoMb;
   // Kept whole, so wall settings this form does not show are saved back unchanged.
   savedWall = wall;
   $("app-claims-on").checked = wall.claimsEnabled;
@@ -1033,7 +1058,11 @@ $("app-form").addEventListener("submit", async (event) => {
       maxClaimsPerDay: number($("app-per-day").value),
       maxItemCents: toCents($("app-item-max").value),
     },
-    business: { checklistEnabled: $("app-checklist-on").checked },
+    business: {
+      checklistEnabled: $("app-checklist-on").checked,
+      logoUploadEnabled: $("app-logo-on").checked,
+      maxLogoMb: number($("app-logo-max").value),
+    },
     welcome: {
       videoEnabled: $("app-video-on").checked,
       videoUrl: $("app-video-url").value.trim(),
@@ -1070,6 +1099,7 @@ const ACTIONS = {
   admin_signed_in: ["Signed in", "sign"],
   admin_locked_out: ["Locked out after five wrong passwords", "remove"],
   signup_approved: ["Approved", "add"],
+  signup_logo_removed: ["Logo removed", "remove"],
   signup_approval_removed: ["Removed approval from", "remove"],
   site_settings_changed: ["Changed the website settings", "change"],
   app_settings_changed: ["Changed the mobile app settings", "change"],

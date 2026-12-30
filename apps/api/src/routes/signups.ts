@@ -124,6 +124,8 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
         longitude: sql`excluded.longitude`,
         logoData: sql`coalesce(excluded.logo_data, ${signups.logoData})`,
         logoType: sql`coalesce(excluded.logo_type, ${signups.logoType})`,
+        // A new logo from the form takes the place of one sent from the app.
+        logoKey: sql`case when excluded.logo_data is null then ${signups.logoKey} end`,
       },
       setWhere: isNull(signups.approvedAt),
     });

@@ -44,6 +44,7 @@ const MEDIA = {
     const part = all.slice(offset, end + 1);
     return {
       body: part,
+      arrayBuffer: async () => part.buffer as ArrayBuffer,
       size: all.length,
       range: { offset, length: part.length },
     };
@@ -994,5 +995,150 @@ describe("a business getting started", () => {
       })
       .where(eq(schema.settings.key, "app"));
     expect(await steps()).toEqual([]);
+  });
+});
+
+describe("a business's logo", () => {
+  const JPEG = new Uint8Array(64).fill(1);
+  JPEG.set([0xff, 0xd8, 0xff, 0xe0]);
+  const send = (
+    wallId: string,
+    token: string,
+    bytes = JPEG,
+    type = "image/jpeg",
+  ) =>
+    app.request(
+      `/business/walls/${wallId}/logo`,
+      {
+        method: "PUT",
+        headers: { "content-type": type, authorization: `Bearer ${token}` },
+        body: new Blob([bytes as BlobPart]),
+      },
+      env,
+    );
+  type Mine = {
+    walls: { logoUrl: string | null }[];
+    pending: { id: string; logoUrl: string | null }[];
+  };
+
+  it("is added, changed and removed by its manager, and is public once approved", async () => {
+    const { wallId, owner } = await managedWall();
+    const stranger = await person("stranger@example.org");
+    const publicLogo = () => call(`/partners/${wallId}/logo`);
+
+    expect((await publicLogo()).status).toBe(404);
+    expect((await send(wallId, stranger.token)).status).toBe(404);
+    // What the phone calls the file counts for nothing: the bytes must match.
+    expect(
+      (await send(wallId, owner.token, new Uint8Array(64), "image/png")).status,
+    ).toBe(415);
+    expect(
+      (await send(wallId, owner.token, JPEG, "image/svg+xml")).status,
+    ).toBe(415);
+
+    expect((await send(wallId, owner.token)).status).toBe(200);
+    expect(files.size).toBe(1);
+    const shown = await publicLogo();
+    expect(shown.status).toBe(200);
+    expect(shown.headers.get("content-type")).toBe("image/jpeg");
+    expect(new Uint8Array(await shown.arrayBuffer())).toEqual(JPEG);
+
+    const mine = await json<Mine>(call("/business", { token: owner.token }));
+    const own = mine.walls[0]?.logoUrl as string;
+    expect((await call(own, { token: owner.token })).status).toBe(200);
+    expect((await call(own, { token: stranger.token })).status).toBe(404);
+    expect((await call(own)).status).toBe(401);
+
+    // A new one replaces the old file, and removing it leaves none behind.
+    expect((await send(wallId, owner.token)).status).toBe(200);
+    expect(files.size).toBe(1);
+    expect(
+      (
+        await call(`/business/walls/${wallId}/logo`, {
+          method: "DELETE",
+          token: owner.token,
+        })
+      ).status,
+    ).toBe(204);
+    expect(files.size).toBe(0);
+    expect((await publicLogo()).status).toBe(404);
+  });
+
+  it("can be added while waiting for approval, and stays private until then", async () => {
+    const owner = await person("owner@example.org");
+    await call("/signups", {
+      token: owner.token,
+      body: {
+        kind: "organization",
+        email: "shop@example.org",
+        organizationName: "Corner Grocer",
+        organizationType: "one_location",
+        contactName: "Sam",
+        address: "230 Auburn Ave NE",
+        city: "Atlanta",
+        state: "GA",
+        postalCode: "30303",
+        category: "grocery",
+      },
+    });
+    const before = await json<Mine>(call("/business", { token: owner.token }));
+    const id = before.pending[0]?.id as string;
+    expect(before.pending[0]?.logoUrl).toBeNull();
+
+    expect((await send(id, owner.token)).status).toBe(200);
+    const after = await json<Mine>(call("/business", { token: owner.token }));
+    expect(after.pending[0]?.logoUrl).toContain(`/business/walls/${id}/logo`);
+    expect((await call(`/partners/${id}/logo`)).status).toBe(404);
+  });
+
+  it("keeps to the admin's size limit and switch, and an admin can take one down", async () => {
+    const { wallId, owner } = await managedWall();
+    const settings = (business: object) =>
+      db
+        .insert(schema.settings)
+        .values({
+          key: "app",
+          value: { ...DEFAULT_APP_SETTINGS, business },
+        })
+        .onConflictDoUpdate({
+          target: schema.settings.key,
+          set: { value: { ...DEFAULT_APP_SETTINGS, business } },
+        });
+    const big = new Uint8Array(1024 * 1024 + 1).fill(1);
+    big.set([0xff, 0xd8, 0xff, 0xe0]);
+    await settings({ maxLogoMb: 1 });
+    expect((await send(wallId, owner.token, big)).status).toBe(413);
+    await settings({ logoUploadEnabled: false });
+    expect((await send(wallId, owner.token)).status).toBe(503);
+    await settings({});
+    expect((await send(wallId, owner.token)).status).toBe(200);
+
+    const setup = await call("/admin/api/setup", {
+      body: {
+        email: ADMIN,
+        password: "a long enough password",
+        setupCode: env.ADMIN_SETUP_CODE,
+      },
+    });
+    const entry = setup.ok
+      ? setup
+      : await call("/admin/api/login", {
+          body: { email: ADMIN, password: "a long enough password" },
+        });
+    const cookie = (entry.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const path = `/admin/api/signups/${wallId}/logo`;
+    expect((await call(path, { cookie })).status).toBe(200);
+    expect((await call(path, { method: "DELETE" })).status).toBe(401);
+    expect((await call(path, { method: "DELETE", cookie })).status).toBe(200);
+    expect(files.size).toBe(0);
+    expect((await call(`/partners/${wallId}/logo`)).status).toBe(404);
+    const audit = await json<{
+      entries: { action: string; target: string | null }[];
+    }>(call("/admin/api/audit", { cookie }));
+    expect(
+      audit.entries.some(
+        (e) => e.action === "signup_logo_removed" && e.target === wallId,
+      ),
+    ).toBe(true);
   });
 });

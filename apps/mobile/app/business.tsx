@@ -165,18 +165,18 @@ export default function Business() {
             Coverdit will look it over and write to {email.trim()}.
           </Txt>
           <Txt kind="soft">
-            Once it is approved, you will be on the partner map. You can add a
-            logo by signing up again on coverdit.org with the same email.
+            Once it is approved, you will be on the partner map.
           </Txt>
           {account ? (
             <Txt>
-              It is linked to this account. Once it is approved, you manage its
-              wall under "Your business".
+              It is linked to this account. You can add your logo now under
+              "Your business", and manage your wall there once it is approved.
             </Txt>
           ) : (
             <Txt>
               You sent this without signing in, so Coverdit will link it to your
-              account by hand after you make one.
+              account by hand after you make one. Then you can add your logo
+              under "Your business".
             </Txt>
           )}
           <PressScale
