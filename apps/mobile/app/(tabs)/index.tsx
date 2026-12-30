@@ -3,6 +3,7 @@ import { type Href, router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Art } from "../../components/Art";
+import { Brand } from "../../components/Brand";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
 import { api } from "../../lib/api";
@@ -57,13 +58,7 @@ export default function Home() {
   return (
     <Screen>
       <RiseIn>
-        <Txt
-          style={styles.name}
-          accessibilityRole="header"
-          accessibilityLabel="Coverdit"
-        >
-          CoverdIt
-        </Txt>
+        <Brand size={44} />
         <Txt style={{ color: colors.text }}>
           Food, clothes and services, already paid for by a neighbor.
         </Txt>
@@ -93,12 +88,6 @@ export default function Home() {
 }
 
 const styles = StyleSheet.create({
-  name: {
-    fontFamily: "ExtraBold",
-    fontSize: 44,
-    lineHeight: 52,
-    letterSpacing: -1.5,
-  },
   doors: { flexDirection: "row", gap: 12 },
   door: { flex: 1, borderRadius: radius, padding: 16, gap: 14, minHeight: 190 },
   square: {

@@ -108,12 +108,25 @@ a {
   padding-bottom: 12px;
 }
 
+/* The logo sits above the name. The name is text for now; an image of it can
+   take the span's place. */
 .brand {
-  font-size: 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 22px;
+  line-height: 1.1;
   font-weight: 800;
   color: var(--navy);
   text-decoration: none;
   margin-right: auto;
+}
+
+.brand img {
+  display: block;
+  width: auto;
+  height: 44px;
 }
 
 .site-nav {

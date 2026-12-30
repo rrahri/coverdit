@@ -6,6 +6,7 @@ import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Brand } from "../components/Brand";
 import { Txt } from "../components/Txt";
 import { WelcomeVideo } from "../components/WelcomeVideo";
 import { ApiError } from "../lib/api";
@@ -70,13 +71,7 @@ export default function Welcome() {
           ]}
         >
           <RiseIn style={styles.words}>
-            <Txt
-              style={styles.name}
-              accessibilityRole="header"
-              accessibilityLabel="Coverdit"
-            >
-              CoverdIt
-            </Txt>
+            <Brand size={46} />
             <Txt kind="h2">Already paid for by a neighbor.</Txt>
           </RiseIn>
           <RiseIn order={2} style={styles.panel}>
@@ -163,12 +158,6 @@ const styles = StyleSheet.create({
     alignSelf: "center",
   },
   words: { paddingHorizontal: 8, paddingRight: 64 },
-  name: {
-    fontFamily: "ExtraBold",
-    fontSize: 46,
-    lineHeight: 54,
-    letterSpacing: -1.6,
-  },
   panel: {
     backgroundColor: colors.white,
     borderRadius: 18,
