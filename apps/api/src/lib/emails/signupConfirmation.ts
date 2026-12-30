@@ -71,7 +71,7 @@ export function signupConfirmation(details: {
 <tr><td height="10" style="background:${NAVY};font-size:0;line-height:0">&nbsp;</td></tr>
 <tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${awning}</tr></table></td></tr>
 <tr><td style="padding:28px 28px 8px">
-<div style="font-family:${FONT};font-size:24px;font-weight:800;letter-spacing:-0.5px;color:${NAVY}">Coverdit</div>
+<div style="font-family:${FONT};font-size:24px;font-weight:800;letter-spacing:-0.5px;color:${NAVY}">CoverdIt</div>
 </td></tr>
 <tr><td style="padding:8px 28px 0">
 <h1 style="margin:0 0 12px;font-family:${FONT};font-size:28px;line-height:1.15;font-weight:800;letter-spacing:-0.5px;color:${NAVY}">You are signed up, ${safe(name)}.</h1>
