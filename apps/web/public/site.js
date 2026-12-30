@@ -4,7 +4,7 @@
 (() => {
   const LINKS = [
     { href: "/#how", text: "How it works", header: true },
-    { href: "/#money", text: "For businesses" },
+    { href: "/for-businesses", text: "For businesses" },
     { href: "/map", text: "Partner map", header: true },
     { href: "/locations", text: "Locations", header: true },
     { href: "/about", text: "About", header: true },

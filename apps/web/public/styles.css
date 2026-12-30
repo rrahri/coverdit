@@ -1317,6 +1317,16 @@ section {
   margin-top: 28px;
 }
 
+/* A page of questions in groups: room above each group and after the buttons. */
+.prose .qa-list + h2,
+.prose .actions + h2 {
+  margin-top: 44px;
+}
+
+.prose .actions + p {
+  margin-top: 28px;
+}
+
 .team-list {
   list-style: none;
   margin: 8px 0 0;
