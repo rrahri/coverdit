@@ -12,6 +12,7 @@ import { giftRoutes } from "./routes/gifts";
 import { health } from "./routes/health";
 import { listMerchants } from "./routes/merchants";
 import { getPartnerLogo, listPartners } from "./routes/partners";
+import { pushRoutes } from "./routes/push";
 import { getTicketQr } from "./routes/qr";
 import {
   createSignupPrefill,
@@ -61,6 +62,7 @@ app.get("/site-settings", getSiteSettings);
 app.get("/app-config", getAppConfig);
 app.route("/auth", auth);
 app.route("/gifts", giftRoutes);
+app.route("/push", pushRoutes);
 app.get("/wall/media/:key", getWallMedia);
 // A business's wall as a web page. With the app installed the same link opens it
 // there instead.

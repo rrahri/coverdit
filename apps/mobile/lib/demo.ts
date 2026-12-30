@@ -288,6 +288,8 @@ export const demoApi = {
     tickets = [];
   },
   myWalls: async () => ({ walls: managed(), pending: [] }),
+  savePushToken: nothing,
+  removePushToken: nothing,
   addItem: async () => ({ id: "00000000-0000-4000-8000-000000000001" }),
   saveItem: nothing,
   removeItem: nothing,

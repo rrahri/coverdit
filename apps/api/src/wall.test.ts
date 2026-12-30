@@ -1754,3 +1754,239 @@ describe("a business's logo", () => {
     ).toBe(true);
   });
 });
+
+describe("notifications", () => {
+  // Stands in for Expo's service, and keeps what it was asked to send.
+  type Pushed = {
+    to: string;
+    title: string;
+    body: string;
+    data: { url: string };
+  };
+  const pushed: Pushed[] = [];
+  let answer: (messages: Pushed[]) => unknown = (messages) => ({
+    data: messages.map(() => ({ status: "ok" })),
+  });
+  beforeEach(() => {
+    pushed.length = 0;
+    answer = (messages) => ({ data: messages.map(() => ({ status: "ok" })) });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: { body: string }) => {
+        expect(url).toBe("https://exp.host/--/api/v2/push/send");
+        const messages = JSON.parse(init.body) as Pushed[];
+        pushed.push(...messages);
+        return Response.json(answer(messages));
+      }),
+    );
+    return () => vi.unstubAllGlobals();
+  });
+  const phone = (name: string) => `ExponentPushToken[${name}-0123456789]`;
+  const turnOn = (token: string, name: string) =>
+    call("/push/token", {
+      method: "PUT",
+      token,
+      body: { token: phone(name), platform: "ios" },
+    });
+  const phones = async () =>
+    (await db.select().from(schema.pushTokens)).map((row) => row.token);
+
+  it("keeps a phone's address for the person signed in on it, and lets it go", async () => {
+    const ana = await person("ana@example.org");
+    const ben = await person("ben@example.org");
+    expect(
+      (
+        await call("/push/token", {
+          method: "PUT",
+          body: { token: phone("ana"), platform: "ios" },
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await call("/push/token", {
+          method: "PUT",
+          token: ana.token,
+          body: { token: "not-an-address", platform: "ios" },
+        })
+      ).status,
+    ).toBe(400);
+    expect((await turnOn(ana.token, "shared")).status).toBe(200);
+    expect((await turnOn(ana.token, "shared")).status).toBe(200);
+    expect(await phones()).toEqual([phone("shared")]);
+    // Ben signs in on the same phone: it is his now, not also Ana's.
+    await turnOn(ben.token, "shared");
+    const rows = await db.select().from(schema.pushTokens);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.userId).toBe(ben.id);
+    // Ana cannot switch Ben's phone off; Ben can.
+    const off = (token: string) =>
+      call("/push/token", {
+        method: "DELETE",
+        token,
+        body: { token: phone("shared") },
+      });
+    await off(ana.token);
+    expect(await phones()).toHaveLength(1);
+    await off(ben.token);
+    expect(await phones()).toEqual([]);
+    // Only the newest few phones are kept for one person.
+    for (const name of ["a", "b", "c", "d", "e", "f", "g"]) {
+      await turnOn(ana.token, name);
+    }
+    expect(await phones()).toHaveLength(5);
+  });
+
+  it("tells the business about a claim and a gift, and the giver about the hand-over", async () => {
+    await saveSettings();
+    const { wallId, owner, addItem } = await managedWall();
+    const coffee = await addItem({ name: "Coffee", priceCents: 300 });
+    const giver = await person("giver@example.org");
+    const ana = await person("ana@example.org");
+    await turnOn(owner.token, "owner");
+    await turnOn(giver.token, "giver");
+    await turnOn(ana.token, "ana");
+
+    const { giftId } = await json<{ giftId: string }>(
+      call("/gifts", {
+        token: giver.token,
+        body: {
+          requestId: crypto.randomUUID(),
+          tipPercent: 0,
+          itemId: coffee,
+          giftCents: 600,
+          quantity: 2,
+        },
+      }),
+    );
+    expect(pushed).toEqual([]);
+    await hook({
+      id: "evt_push",
+      type: "payment_intent.succeeded",
+      data: { object: { id: "pi_1", metadata: { giftId } } },
+    });
+    expect(pushed).toMatchObject([
+      {
+        to: phone("owner"),
+        title: "A neighbor covered something",
+        body: "2 × Coffee is now waiting on your wall.",
+        data: { url: "/manage" },
+      },
+    ]);
+
+    pushed.length = 0;
+    const ticket = await json<Ticket>(
+      call(`/wall/items/${coffee}/claim`, { method: "POST", token: ana.token }),
+    );
+    expect(pushed).toMatchObject([
+      {
+        to: phone("owner"),
+        title: "Someone claimed an item",
+        body: "Coffee. They have 60 minutes to pick it up.",
+      },
+    ]);
+
+    pushed.length = 0;
+    await call(`/business/walls/${wallId}/redeem`, {
+      token: owner.token,
+      body: { code: ticket.code },
+    });
+    expect(pushed).toMatchObject([
+      {
+        to: phone("giver"),
+        title: "Your gift was picked up",
+        body: "Someone just picked up the Coffee you covered at Corner Cafe.",
+        data: { url: "/account" },
+      },
+    ]);
+    // Nothing sent anywhere says who claimed.
+    expect(JSON.stringify(pushed)).not.toContain("ana");
+  });
+
+  it("obeys the admin's switches, and forgets a phone the app was removed from", async () => {
+    const { owner, addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 0 });
+    await stock(soup, 3);
+    await turnOn(owner.token, "owner");
+    const ana = await person("ana@example.org");
+    const claim = () =>
+      call(`/wall/items/${soup}/claim`, { method: "POST", token: ana.token });
+    const settings = (notifications: object) =>
+      db
+        .insert(schema.settings)
+        .values({
+          key: "app",
+          value: {
+            ...DEFAULT_APP_SETTINGS,
+            wall: {
+              ...DEFAULT_APP_SETTINGS.wall,
+              maxActiveTickets: 5,
+              maxClaimsPerDay: 5,
+            },
+            notifications: {
+              ...DEFAULT_APP_SETTINGS.notifications,
+              ...notifications,
+            },
+          },
+        })
+        .onConflictDoUpdate({
+          target: schema.settings.key,
+          set: {
+            value: {
+              ...DEFAULT_APP_SETTINGS,
+              wall: {
+                ...DEFAULT_APP_SETTINGS.wall,
+                maxActiveTickets: 5,
+                maxClaimsPerDay: 5,
+              },
+              notifications: {
+                ...DEFAULT_APP_SETTINGS.notifications,
+                ...notifications,
+              },
+            },
+          },
+        });
+
+    await settings({ claimToBusiness: false });
+    expect((await claim()).status).toBe(201);
+    expect(pushed).toEqual([]);
+    await settings({ enabled: false });
+    expect((await claim()).status).toBe(201);
+    expect(pushed).toEqual([]);
+
+    // Expo says the app is gone from that phone. The claim still works.
+    await settings({});
+    answer = (messages) => ({
+      data: messages.map(() => ({
+        status: "error",
+        details: { error: "DeviceNotRegistered" },
+      })),
+    });
+    expect((await claim()).status).toBe(201);
+    expect(pushed).toHaveLength(1);
+    expect(await phones()).toEqual([]);
+  });
+
+  it("never lets a failing notification service break a claim", async () => {
+    const { owner, addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 0 });
+    await stock(soup, 1);
+    await turnOn(owner.token, "owner");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("down");
+      }),
+    );
+    const ana = await person("ana@example.org");
+    expect(
+      (
+        await call(`/wall/items/${soup}/claim`, {
+          method: "POST",
+          token: ana.token,
+        })
+      ).status,
+    ).toBe(201);
+    expect(await phones()).toEqual([phone("owner")]);
+  });
+});

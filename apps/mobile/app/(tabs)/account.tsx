@@ -13,6 +13,7 @@ import * as Updates from "expo-updates";
 import { useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Art } from "../../components/Art";
+import { NotificationsCard } from "../../components/NotificationsCard";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
 import { api } from "../../lib/api";
@@ -107,6 +108,8 @@ export default function AccountScreen() {
       >
         <Txt kind="strong">Your tickets</Txt>
       </PressScale>
+
+      <NotificationsCard business={manages} />
 
       <Txt kind="h2">Your gifts</Txt>
       {failed && !gifts ? (

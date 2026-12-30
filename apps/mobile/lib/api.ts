@@ -9,6 +9,7 @@ import {
   ManagedWallsResponseSchema,
   MerchantsResponseSchema,
   type Pickup,
+  type PushTokenInput,
   type RedeemInviteRequest,
   RedeemTicketResponseSchema,
   type SignInInput,
@@ -175,6 +176,11 @@ const live = {
     request<void>(null, `/tickets/${ticketId}`, { method: "DELETE" }),
   // For an account an admin has let manage a business's wall.
   myWalls: () => request(ManagedWallsResponseSchema, "/business"),
+  // Where this phone's notifications go, once the person turns them on.
+  savePushToken: (body: PushTokenInput) =>
+    request<void>(null, "/push/token", { method: "PUT", body }),
+  removePushToken: (token: string) =>
+    request<void>(null, "/push/token", { method: "DELETE", body: { token } }),
   addItem: (wallId: string, body: WallItemInput) =>
     request(WallItemCreatedSchema, `/business/walls/${wallId}/items`, { body }),
   saveItem: (itemId: string, body: WallItemInput) =>

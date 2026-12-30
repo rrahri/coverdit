@@ -13,9 +13,16 @@ import {
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { getDb } from "../db/client";
-import { signups, wallItems, wallManagers, wallUnits } from "../db/schema";
+import {
+  gifts,
+  signups,
+  wallItems,
+  wallManagers,
+  wallUnits,
+} from "../db/schema";
 import { logger } from "../lib/logger";
 import { logoBytes, logoHeaders } from "../lib/logo";
+import { afterResponse, pushToUsers } from "../lib/push";
 import { type UserEnv, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import {
@@ -590,9 +597,13 @@ businessRoutes.post("/walls/:wallId/redeem", requireWall, async (c) => {
       id: wallUnits.id,
       itemName: wallItems.name,
       live: sql<boolean>`${wallUnits.heldUntil} >= now()`,
+      giverId: gifts.userId,
+      businessName: signups.organizationName,
     })
     .from(wallUnits)
     .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
+    .innerJoin(signups, eq(signups.id, wallItems.signupId))
+    .leftJoin(gifts, eq(gifts.id, wallUnits.giftId))
     .where(
       and(
         eq(wallItems.signupId, wallId),
@@ -610,5 +621,16 @@ businessRoutes.post("/walls/:wallId/redeem", requireWall, async (c) => {
     .where(and(eq(wallUnits.id, unit.id), unitIsHeld))
     .returning({ id: wallUnits.id });
   if (!done) return c.json({ error: "code_expired" }, 410);
+  // Tell the giver their gift reached someone. It never says who.
+  await afterResponse(
+    c,
+    pushToUsers(c.env, "pickedUpToGiver", [unit.giverId], {
+      title: "Your gift was picked up",
+      body: `Someone just picked up the ${unit.itemName} you covered${
+        unit.businessName ? ` at ${unit.businessName}` : ""
+      }.`,
+      url: "/account",
+    }),
+  );
   return c.json({ itemName: unit.itemName });
 });

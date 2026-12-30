@@ -5,7 +5,8 @@ import { LibreFranklin_800ExtraBold } from "@expo-google-fonts/libre-franklin/80
 import * as Sentry from "@sentry/react-native";
 import { handleURLCallback } from "@stripe/stripe-react-native";
 import { useFonts } from "expo-font";
-import { Stack } from "expo-router";
+import * as Notifications from "expo-notifications";
+import { type Href, Stack, router } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
@@ -14,6 +15,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { LoadingScreen, SPLASH_COLOR } from "../components/LoadingScreen";
 import { ConfigProvider, useConfig } from "../lib/config";
+import { pathFrom } from "../lib/notifications";
 import { SessionProvider, useSession } from "../lib/session";
 import { useOtaUpdates } from "../lib/updates";
 
@@ -46,6 +48,16 @@ function App() {
   }, []);
 
   const ready = configReady && sessionReady && (fontsLoaded || !!fontError);
+
+  // Tapping a notification opens the screen it is about, also when the tap is
+  // what started the app.
+  const tap = Notifications.useLastNotificationResponse();
+  const tapped = pathFrom(tap);
+  const tapId = tap?.notification.request.identifier;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each tap
+  useEffect(() => {
+    if (ready && tapped) router.push(tapped as Href);
+  }, [ready, tapId]);
   const { loading, motion } = config.settings;
   return (
     <MotionProvider settings={motion}>

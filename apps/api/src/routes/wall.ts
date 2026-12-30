@@ -18,6 +18,7 @@ import { getDb } from "../db/client";
 import { signups, wallItems, wallUnits } from "../db/schema";
 import type { Env } from "../env";
 import { sha256Hex } from "../lib/passwords";
+import { afterResponse, pushToManagers } from "../lib/push";
 import { currentUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import { listCacheControl } from "./siteSettings";
@@ -307,7 +308,12 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
         holdMinutes: wall.holdMinutes,
       };
   const [item] = await db
-    .select({ id: wallItems.id, pickup: signups.pickup })
+    .select({
+      id: wallItems.id,
+      name: wallItems.name,
+      signupId: wallItems.signupId,
+      pickup: signups.pickup,
+    })
     .from(wallItems)
     .innerJoin(signups, eq(signups.id, wallItems.signupId))
     .where(
@@ -381,6 +387,15 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
   if (!held) return c.json({ error: "none_left" }, 409);
 
   const [ticket] = await ticketsOf(c.env.DATABASE_URL, claimer, held.id);
+  // Tell the business someone is on their way. It never says who.
+  await afterResponse(
+    c,
+    pushToManagers(c.env, "claimToBusiness", item.signupId, {
+      title: "Someone claimed an item",
+      body: `${item.name}. They have ${limits.holdMinutes} minutes to pick it up.`,
+      url: "/manage",
+    }),
+  );
   return c.json(ticket, 201);
 });
 

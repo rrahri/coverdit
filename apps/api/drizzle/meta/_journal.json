@@ -120,6 +120,13 @@
       "when": 1798665083009,
       "tag": "0016_slow_lady_vermin",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798669438456,
+      "tag": "0017_lucky_madame_web",
+      "breakpoints": true
     }
   ]
 }
