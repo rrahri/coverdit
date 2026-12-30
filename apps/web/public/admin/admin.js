@@ -515,6 +515,40 @@ function managerControls(signup) {
     );
   });
 
+  const resend = el(
+    "button",
+    { type: "button", className: "btn btn-outline" },
+    "Send the getting-started email again",
+  );
+  resend.addEventListener("click", async () => {
+    resend.disabled = true;
+    const result = await api(`/signups/${signup.id}/onboarding-email`, {
+      body: {},
+    });
+    resend.disabled = false;
+    codeBox.hidden = true;
+    if (!result.ok) return notify("That did not send. Try again.", true);
+    const { email: to, emailed, code } = result.data;
+    showInvites(result.data.invites);
+    if (emailed) {
+      return notify(`We sent ${to} the getting-started email again.`);
+    }
+    if (!code) {
+      return notify(
+        `The email to ${to} could not be sent. They can sign in at coverdit.org/manage.`,
+        true,
+      );
+    }
+    // Shown once. Nothing keeps the code itself, so it cannot be shown again.
+    codeBox.replaceChildren(
+      `The email could not be sent. Give ${to} this code: `,
+      el("strong", {}, `${code.slice(0, 4)}-${code.slice(4)}`),
+      ". They enter it at coverdit.org/invite, or in the app under “I have a sign-in code”. It is shown only this once.",
+    );
+    codeBox.hidden = false;
+    notify("The email could not be sent. Pass the code on yourself.", true);
+  });
+
   panel.append(
     el(
       "p",
@@ -531,6 +565,12 @@ function managerControls(signup) {
       " Do not email. Show me a code to pass on.",
     ),
     codeBox,
+    el(
+      "p",
+      { className: "note" },
+      `The getting-started email goes to ${signup.email}, the address on the sign-up. If nobody has set up a sign-in for this business yet, it carries a new one-time code and any earlier code for that address stops working.`,
+    ),
+    resend,
   );
   wrap.append(open, panel);
   return wrap;
@@ -1243,6 +1283,7 @@ const ACTIONS = {
   user_shown: ["Brought back the app account of", "add"],
   wall_manager_added: ["Let an app account manage a wall:", "add"],
   wall_invite_sent: ["Invited someone to manage a wall:", "add"],
+  onboarding_email_resent: ["Sent the getting-started email again to", "add"],
   wall_invite_cancelled: [
     "Cancelled an invitation to manage a wall:",
     "remove",

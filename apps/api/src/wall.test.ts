@@ -1221,6 +1221,82 @@ describe("a business getting started", () => {
   };
   const mine = (token: string) => json<Mine>(call("/business", { token }));
 
+  it("lets an admin send the getting-started email again, with a new code when one is needed", async () => {
+    const cookie = await adminCookie();
+    const resend = (id: string, withCookie = cookie) =>
+      call(`/admin/api/signups/${id}/onboarding-email`, {
+        cookie: withCookie,
+        body: {},
+      });
+    const codeIn = (text: string) =>
+      /code: ([A-Z2-9]{4})-([A-Z2-9]{4})/.exec(text)?.slice(1).join("") ?? "";
+
+    // Signed out, so the first email carries a code.
+    await signUp();
+    const [row] = await db.select().from(schema.signups);
+    const id = row?.id ?? "";
+    const first = codeIn(sent[0]?.text ?? "");
+    expect(first).toHaveLength(8);
+    expect((await resend(id, "")).status).toBe(401);
+    expect((await resend(crypto.randomUUID())).status).toBe(404);
+
+    sent.length = 0;
+    const again = await json<{ emailed: boolean; code: string | null }>(
+      resend(id),
+    );
+    expect(again).toMatchObject({ emailed: true, code: null });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.to).toBe("shop@example.org");
+    const second = codeIn(sent[0]?.text ?? "");
+    expect(second).toHaveLength(8);
+    expect(second).not.toBe(first);
+    // The earlier code stops working; the new one sets up the sign-in.
+    const redeem = (code: string) =>
+      call("/auth/invite", {
+        body: { email: "shop@example.org", code, password: "correct horse" },
+      });
+    expect((await redeem(first)).status).not.toBe(200);
+    expect((await redeem(second)).status).toBe(200);
+    // The code is never written to the audit log.
+    const audit = JSON.stringify(
+      await json(call("/admin/api/audit", { cookie })),
+    );
+    expect(audit).toContain("onboarding_email_resent");
+    expect(audit).not.toContain(second);
+
+    // Someone now signs in for the business: the email is a plain reminder.
+    sent.length = 0;
+    await resend(id);
+    expect(sent[0]?.text).not.toMatch(/code: /);
+    expect(sent[0]?.text).toContain("https://coverdit.org/manage");
+    // Once approved, it is the "you are approved" email.
+    await call(`/admin/api/signups/${id}/approve`, { cookie, body: {} });
+    sent.length = 0;
+    await resend(id);
+    expect(sent[0]?.subject).toContain("approved");
+  });
+
+  it("shows the admin the new code once when the email cannot be sent", async () => {
+    const cookie = await adminCookie();
+    await signUp();
+    const [row] = await db.select().from(schema.signups);
+    const response = await app.request(
+      `/admin/api/signups/${row?.id}/onboarding-email`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: "{}",
+      },
+      { ...env, EMAIL: undefined },
+    );
+    const body = (await response.json()) as {
+      emailed: boolean;
+      code: string | null;
+    };
+    expect(body.emailed).toBe(false);
+    expect(body.code).toMatch(/^[A-Z2-9]{8}$/);
+  });
+
   it("links a sign-up to the account that sent it, and approval makes it the manager", async () => {
     const cookie = await adminCookie();
     const owner = await person("owner@example.org");

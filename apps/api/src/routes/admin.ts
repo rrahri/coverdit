@@ -39,6 +39,7 @@ import {
 } from "../lib/adminAuth";
 import { sendEmail } from "../lib/email";
 import { businessApproved } from "../lib/emails/businessApproved";
+import { signupConfirmation } from "../lib/emails/signupConfirmation";
 import { geocode } from "../lib/geocode";
 import { createInvite, invitesOf } from "../lib/invites";
 import { logger } from "../lib/logger";
@@ -498,6 +499,89 @@ async function managersOf(databaseUrl: string, signupId: string) {
   }));
   return managers;
 }
+
+// Sends the business its getting-started email again, to the address on its
+// sign-up. With nobody managing the wall yet, it carries a fresh one-time code,
+// and any earlier code for that address stops working. When the email cannot be
+// sent, the code is shown to the admin once to pass on.
+admin.post("/signups/:id/onboarding-email", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const [place] = await getDb(c.env.DATABASE_URL)
+    .select({
+      email: signups.email,
+      contactName: signups.name,
+      name: signups.organizationName,
+      approvedAt: signups.approvedAt,
+    })
+    .from(signups)
+    .where(and(eq(signups.id, id), eq(signups.kind, "organization")))
+    .limit(1);
+  if (!place) return c.json({ error: "not_found" }, 404);
+  const [managers, site] = await Promise.all([
+    managersOf(c.env.DATABASE_URL, id),
+    readSiteSettings(c.env.DATABASE_URL),
+  ]);
+  const about = {
+    to: place.email,
+    organizationName: place.name ?? "",
+    contactEmail: site.contactEmail,
+  };
+  let emailed: boolean;
+  let code: string | null = null;
+  if (managers.length > 0) {
+    // Someone already signs in for this business, so no code is needed.
+    emailed = await sendEmail(
+      c.env,
+      place.approvedAt
+        ? businessApproved(about)
+        : signupConfirmation({
+            ...about,
+            contactName: place.contactName ?? "",
+            setup: "signed_in",
+          }),
+    );
+  } else if (place.approvedAt) {
+    const invite = await createInvite(c.env, {
+      signupId: id,
+      email: place.email,
+      send: true,
+      approved: true,
+    });
+    emailed = invite.emailed;
+    code = invite.code;
+  } else {
+    const invite = await createInvite(c.env, {
+      signupId: id,
+      email: place.email,
+      send: false,
+      approved: false,
+    });
+    code = invite.code;
+    emailed = await sendEmail(
+      c.env,
+      signupConfirmation({
+        ...about,
+        contactName: place.contactName ?? "",
+        setup: { code: invite.code, days: invite.days },
+      }),
+    );
+  }
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "onboarding_email_resent",
+    id,
+    `${place.email} for ${place.name ?? "a business"}${code ? ", with a new code" : ""}${emailed ? "" : ", not emailed"}`,
+  );
+  return c.json({
+    email: place.email,
+    emailed,
+    // Shown once, only when a code was made and could not be emailed.
+    code: emailed ? null : code,
+    invites: await invitesOf(c.env.DATABASE_URL, id),
+  });
+});
 
 admin.get("/signups/:id/managers", requireAdmin, async (c) => {
   const id = c.req.param("id");
