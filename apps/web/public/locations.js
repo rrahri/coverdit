@@ -28,6 +28,8 @@
     transit: "Transit or rides",
     pantry: "Food pantry",
     shelter: "Shelter or services",
+    farm: "Community farm",
+    gas_station: "Gas station",
     other: "Partner",
   };
 
@@ -124,7 +126,11 @@
             "span",
             {},
             node("strong", {}, m.name),
-            node("span", {}, KIND[m.category] ?? KIND.other),
+            node(
+              "span",
+              {},
+              m.categoryOther || (KIND[m.category] ?? KIND.other),
+            ),
             node("span", {}, `${m.address}, ${m.city}`),
           ),
         ),

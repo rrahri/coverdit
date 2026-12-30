@@ -176,6 +176,55 @@ describe("the email a business gets after signing up", () => {
   });
 });
 
+describe("the kind of place", () => {
+  it("takes the new kinds, and keeps a typed kind only for Something else", async () => {
+    expect(
+      (
+        await call("/signups", {
+          ...shop("farm@example.org"),
+          category: "farm",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call("/signups", {
+          ...shop("gas@example.org"),
+          category: "gas_station",
+          categoryOther: "ignored",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call("/signups", {
+          ...shop("bikes@example.org"),
+          category: "other",
+          categoryOther: "  Bike repair shop ",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call("/signups", {
+          ...shop("long@example.org"),
+          category: "other",
+          categoryOther: "x".repeat(61),
+        })
+      ).status,
+    ).toBe(400);
+    const rows = await db.select().from(schema.signups);
+    const typed = Object.fromEntries(
+      rows.map((row) => [row.email, [row.category, row.categoryOther]]),
+    );
+    expect(typed).toEqual({
+      "farm@example.org": ["farm", null],
+      "gas@example.org": ["gas_station", null],
+      "bikes@example.org": ["other", "Bike repair shop"],
+    });
+  });
+});
+
 describe("filling the sign-up form from a website", () => {
   const PAGE = `<html><head><title>Corner Cafe | Atlanta</title>
     <meta name="description" content="Breakfast and coffee on Auburn Avenue.">

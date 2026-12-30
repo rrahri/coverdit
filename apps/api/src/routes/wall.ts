@@ -94,6 +94,7 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
       id: place.id,
       name: place.organizationName ?? "",
       category: place.category ?? "other",
+      categoryOther: place.categoryOther,
       givesForFree: place.organizationType === "gives_for_free",
       address: place.address ?? "",
       city: place.city ?? "",

@@ -125,6 +125,8 @@ export const signups = pgTable(
     city: text("city"),
     state: text("state"),
     category: text("category"),
+    // The kind of place as the business typed it, when it chose "Something else".
+    categoryOther: text("category_other"),
     website: text("website"),
     // When people can come, as the business wrote it.
     hours: text("hours"),

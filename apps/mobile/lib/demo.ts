@@ -35,6 +35,7 @@ const place = (
   id: id(n),
   name,
   category,
+  categoryOther: null,
   givesForFree,
   address,
   city: "Atlanta",

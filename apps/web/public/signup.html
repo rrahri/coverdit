@@ -123,8 +123,15 @@
                   <option value="transit">Transit or rides</option>
                   <option value="pantry">Food pantry</option>
                   <option value="shelter">Shelter or services</option>
+                  <option value="farm">Community farm</option>
+                  <option value="gas_station">Gas station</option>
                   <option value="other">Something else</option>
                 </select>
+                <span class="error" role="alert" hidden></span>
+              </div>
+              <div data-step="1" class="field" data-only="organization" hidden>
+                <label for="categoryOther">Tell us what kind of place <span class="hint">In a few words, such as Bike repair shop.</span></label>
+                <input id="categoryOther" name="categoryOther" type="text" maxlength="60" required disabled />
                 <span class="error" role="alert" hidden></span>
               </div>
               <div data-step="3" class="field" data-only="organization">

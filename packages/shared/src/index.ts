@@ -65,6 +65,8 @@ export const MERCHANT_CATEGORIES = [
   "transit",
   "pantry",
   "shelter",
+  "farm",
+  "gas_station",
   "other",
 ] as const;
 export const MerchantCategorySchema = z.enum(MERCHANT_CATEGORIES);
@@ -102,6 +104,9 @@ export const SignupRequestSchema = z.discriminatedUnion("kind", [
     state: usState,
     postalCode: usZip,
     category: MerchantCategorySchema,
+    // The kind of place in the business's own words, kept only when it chose
+    // "Something else".
+    categoryOther: z.string().trim().max(60).optional(),
     websiteUrl,
     description: z.string().trim().max(140).optional(),
     // When people can come, in the business's own words.
@@ -223,6 +228,7 @@ export const AdminSignupSchema = z.object({
   city: z.string().nullable(),
   state: z.string().nullable(),
   category: z.string().nullable(),
+  categoryOther: z.string().nullable().default(null),
   website: z.string().nullable(),
   hours: z.string().nullable().default(null),
   description: z.string().nullable(),
@@ -336,6 +342,8 @@ export const MerchantSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
   category: z.string(),
+  // What a place that chose "Something else" calls itself.
+  categoryOther: z.string().nullable().default(null),
   givesForFree: z.boolean(),
   address: z.string(),
   city: z.string(),

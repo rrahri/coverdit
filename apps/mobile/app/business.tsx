@@ -31,6 +31,8 @@ const CATEGORIES: { value: MerchantCategory; label: string }[] = [
   { value: "transit", label: "Transit or rides" },
   { value: "pantry", label: "Food pantry" },
   { value: "shelter", label: "Shelter or services" },
+  { value: "farm", label: "Community farm" },
+  { value: "gas_station", label: "Gas station" },
   { value: "other", label: "Something else" },
 ];
 
@@ -39,6 +41,7 @@ const MESSAGES: Record<string, string> = {
   organizationName: "Enter the name of your business or group.",
   organizationType: "Choose how many locations you have.",
   category: "Choose what kind of place it is.",
+  categoryOther: "Tell us what kind of place it is.",
   contactName: "Enter your name.",
   email: "Enter an email address, like you@example.org.",
   address: "Enter the street address.",
@@ -61,6 +64,7 @@ const STEP_OF: Record<string, number> = {
   organizationName: 1,
   organizationType: 1,
   category: 1,
+  categoryOther: 1,
   address: 2,
   city: 2,
   state: 2,
@@ -129,6 +133,7 @@ export default function Business() {
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [description, setDescription] = useState("");
   const [hours, setHours] = useState("");
+  const [categoryOther, setCategoryOther] = useState("");
   const [step, setStep] = useState(1);
   const [canPrefill, setCanPrefill] = useState(false);
   const [filling, setFilling] = useState(false);
@@ -211,6 +216,7 @@ export default function Business() {
       organizationName,
       organizationType: organizationType ?? "",
       category: category ?? "",
+      categoryOther: category === "other" ? optional(categoryOther) : undefined,
       contactName,
       email,
       phone: optional(phone),
@@ -233,6 +239,14 @@ export default function Business() {
         if (only && STEP_OF[name] !== only) continue;
         found[name] ??= MESSAGES[name] ?? "Check this.";
       }
+    }
+    // The form asks for this; the API leaves it optional for older app versions.
+    if (
+      category === "other" &&
+      !categoryOther.trim() &&
+      (!only || only === 1)
+    ) {
+      found.categoryOther = MESSAGES.categoryOther ?? "Check this.";
     }
     return found;
   };
@@ -448,6 +462,15 @@ export default function Business() {
                 <Txt style={styles.error}>{errors.category}</Txt>
               ) : null}
             </View>
+            {category === "other"
+              ? field(
+                  "categoryOther",
+                  "Tell us what kind of place",
+                  categoryOther,
+                  setCategoryOther,
+                  { placeholder: "Bike repair shop", maxLength: 60 },
+                )
+              : null}
           </>
         ) : null}
 
