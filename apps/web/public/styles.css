@@ -1875,3 +1875,142 @@ section {
   border-radius: var(--radius);
   background: var(--white);
 }
+
+/* A wall's pickup times, and the page where a business sets up its wall. */
+.wall-pickup {
+  margin: 0 0 20px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--cream);
+}
+.wall-pickup p {
+  margin: 2px 0 0;
+}
+.manage h1 {
+  margin: 0;
+}
+.manage-top,
+.manage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.manage-wall {
+  margin: 24px 0 40px;
+}
+.manage-waiting {
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--cream);
+}
+.manage-card {
+  margin: 16px 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--white);
+}
+.manage-card h3,
+.manage-card h4 {
+  margin: 0 0 8px;
+}
+.manage-card h4 {
+  margin-top: 20px;
+}
+.manage-card p {
+  margin: 4px 0;
+}
+.manage-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.manage-item {
+  display: flex;
+  gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.manage-item-body {
+  flex: 1;
+  min-width: 0;
+}
+.manage-thumb {
+  width: 72px;
+  height: 72px;
+  flex: none;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--mist);
+}
+.manage-price {
+  font-weight: 800;
+  color: var(--navy);
+}
+.manage-stock,
+.manage-actions,
+.pickup-quick,
+.pickup-days,
+.pickup-times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 8px 0;
+}
+.manage .btn.step {
+  min-width: 44px;
+  padding: 6px 12px;
+}
+.manage input[type="text"],
+.manage input[type="time"],
+.manage select {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1.5px solid var(--field);
+  border-radius: 10px;
+  font: inherit;
+  color: var(--navy);
+  background: var(--white);
+}
+.manage .field input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.item-form,
+.pickup-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.item-form .btn,
+.pickup-form .btn {
+  justify-self: start;
+}
+.pickup-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1.5px solid var(--field);
+  border-radius: 10px;
+}
+.pickup-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.field-label {
+  margin: 8px 0 0;
+  font-weight: 700;
+  color: var(--navy);
+}
+@media (max-width: 560px) {
+  .pickup-row {
+    grid-template-columns: 1fr;
+  }
+}

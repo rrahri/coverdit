@@ -59,7 +59,7 @@ export async function invitesOf(
 export async function createInvite(
   env: Env,
   invite: { signupId: string; email: string; send: boolean; approved: boolean },
-): Promise<{ code: string; emailed: boolean }> {
+): Promise<{ code: string; emailed: boolean; days: number }> {
   const db = getDb(env.DATABASE_URL);
   const [{ business }, site] = await Promise.all([
     readAppSettings(env.DATABASE_URL),
@@ -106,7 +106,7 @@ export async function createInvite(
       }),
     );
   }
-  return { code, emailed };
+  return { code, emailed, days: business.inviteDays };
 }
 
 type Redeemed =

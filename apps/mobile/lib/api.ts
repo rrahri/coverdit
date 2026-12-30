@@ -8,6 +8,7 @@ import {
   GiftsResponseSchema,
   ManagedWallsResponseSchema,
   MerchantsResponseSchema,
+  type Pickup,
   type RedeemInviteRequest,
   RedeemTicketResponseSchema,
   type SignInInput,
@@ -193,6 +194,15 @@ const live = {
     request<void>(null, `/business/items/${itemId}/stock`, {
       method: "PUT",
       body: { count },
+    }),
+  savePickup: (wallId: string, body: Pickup) =>
+    request<void>(null, `/business/walls/${wallId}/pickup`, {
+      method: "PUT",
+      body,
+    }),
+  clearPickup: (wallId: string) =>
+    request<void>(null, `/business/walls/${wallId}/pickup`, {
+      method: "DELETE",
     }),
   handOver: (wallId: string, code: string) =>
     request(RedeemTicketResponseSchema, `/business/walls/${wallId}/redeem`, {

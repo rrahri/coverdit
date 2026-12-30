@@ -433,6 +433,9 @@ export const WallSettingsSchema = z.object({
   // Off shows a video's first picture with a play button, which uses less mobile
   // data. On plays it silently, over and over, as soon as it is on screen.
   videoAutoplay: z.boolean().default(false),
+  // Refuse a claim made outside the days and times a business set for pickup.
+  // Off still shows the times.
+  pickupTimesEnforced: z.boolean().default(true),
   // Show a QR code on a ticket, and let a business scan it with the camera. Off
   // leaves the code to be read and typed.
   scanEnabled: z.boolean().default(true),
@@ -462,6 +465,10 @@ export const BusinessSettingsSchema = z.object({
   // Approving a sign-up that was sent without an app account emails its address a
   // one-time code to set up a sign-in. How many days any such code lasts.
   inviteOnApproval: z.boolean().default(true),
+  // Let a business set up its wall (items, photos, pickup times) while it waits
+  // for approval: its first email carries a link and a one-time code. Nothing it
+  // adds is public until an admin approves it.
+  setupBeforeApproval: z.boolean().default(true),
   inviteDays: z.number().int().min(1).max(30).default(7),
 });
 export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
@@ -637,9 +644,155 @@ export const WallItemSchema = z.object({
 });
 export type WallItem = z.infer<typeof WallItemSchema>;
 
+// When a business hands covered items over. Each day of the week has its own rule,
+// so "weekdays after 2" and "Saturdays only, 9 to 12" are the same shape. No rule at
+// all (null) means any time the business is open.
+export const PICKUP_DAYS = [
+  "mon",
+  "tue",
+  "wed",
+  "thu",
+  "fri",
+  "sat",
+  "sun",
+] as const;
+export type PickupDay = (typeof PICKUP_DAYS)[number];
+// A time of day as minutes after midnight, in steps a person would pick.
+const pickupMinute = z.number().int().min(0).max(1439);
+export const PickupDayRuleSchema = z
+  .object({
+    open: z.boolean(),
+    // Null `from` is "from opening"; null `to` is "until closing".
+    from: pickupMinute.nullable().default(null),
+    to: pickupMinute.nullable().default(null),
+  })
+  .refine((day) => day.from === null || day.to === null || day.from < day.to);
+export type PickupDayRule = z.infer<typeof PickupDayRuleSchema>;
+export const PickupSchema = z
+  .object({
+    days: z.object({
+      mon: PickupDayRuleSchema,
+      tue: PickupDayRuleSchema,
+      wed: PickupDayRuleSchema,
+      thu: PickupDayRuleSchema,
+      fri: PickupDayRuleSchema,
+      sat: PickupDayRuleSchema,
+      sun: PickupDayRuleSchema,
+    }),
+    // Anything else a person should know, such as "Ask at the counter".
+    note: z.string().trim().max(140).default(""),
+    // The business's time zone, taken from the phone or browser that saved the
+    // rules, such as "America/Chicago". Empty means the times are shown but a
+    // claim is never refused for being outside them.
+    timeZone: z.string().trim().max(64).default(""),
+  })
+  .refine((pickup) => PICKUP_DAYS.some((day) => pickup.days[day].open));
+export type Pickup = z.infer<typeof PickupSchema>;
+
+const DAY_NAMES: Record<PickupDay, string> = {
+  mon: "Mon",
+  tue: "Tue",
+  wed: "Wed",
+  thu: "Thu",
+  fri: "Fri",
+  sat: "Sat",
+  sun: "Sun",
+};
+// 870 becomes "2:30 PM".
+export function pickupClock(minutes: number): string {
+  const hour = Math.floor(minutes / 60);
+  const minute = minutes % 60;
+  const shown = hour % 12 === 0 ? 12 : hour % 12;
+  return `${shown}${minute ? `:${String(minute).padStart(2, "0")}` : ":00"} ${hour < 12 ? "AM" : "PM"}`;
+}
+// "2pm", "2:30 PM", "14:30" and "1430" all become minutes after midnight.
+export function pickupMinutesFrom(typed: string): number | null {
+  const match = /^(\d{1,2})(?::?(\d{2}))?\s*([ap])?\.?m?\.?$/i.exec(
+    typed.trim(),
+  );
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = Number(match[2] ?? 0);
+  const half = match[3]?.toLowerCase();
+  if (minute > 59) return null;
+  if (half) {
+    if (hour < 1 || hour > 12) return null;
+    hour = (hour % 12) + (half === "p" ? 12 : 0);
+  } else if (hour > 23) {
+    return null;
+  }
+  return hour * 60 + minute;
+}
+function timesText(rule: PickupDayRule): string {
+  if (rule.from !== null && rule.to !== null) {
+    return `${pickupClock(rule.from)} to ${pickupClock(rule.to)}`;
+  }
+  if (rule.from !== null) return `after ${pickupClock(rule.from)}`;
+  if (rule.to !== null) return `before ${pickupClock(rule.to)}`;
+  return "any time we are open";
+}
+function daysText(days: PickupDay[]): string {
+  const key = days.join(",");
+  if (days.length === 7) return "Every day";
+  if (key === "mon,tue,wed,thu,fri") return "Weekdays";
+  if (key === "sat,sun") return "Weekends";
+  return days.map((day) => DAY_NAMES[day]).join(", ");
+}
+// The rules in words, one line for each group of days that share a rule:
+// "Weekdays, after 2:00 PM" and "Sat, 9:00 AM to 12:00 PM".
+export function pickupLines(pickup: Pickup | null): string[] {
+  if (!pickup) return ["Any time we are open"];
+  const groups = new Map<string, PickupDay[]>();
+  for (const day of PICKUP_DAYS) {
+    const rule = pickup.days[day];
+    if (!rule.open) continue;
+    const key = `${rule.from}-${rule.to}`;
+    groups.set(key, [...(groups.get(key) ?? []), day]);
+  }
+  return [...groups.values()].map((days) => {
+    const rule = pickup.days[days[0] as PickupDay];
+    return `${daysText(days)}, ${timesText(rule)}`;
+  });
+}
+// Whether the rules allow a pickup at this moment. With no rules, or no time zone
+// to read the clock in, the answer is yes.
+export function pickupOpenAt(pickup: Pickup | null, when: Date): boolean {
+  if (!pickup?.timeZone) return true;
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: pickup.timeZone,
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(when);
+  } catch {
+    return true;
+  }
+  const part = (type: string) =>
+    parts.find((piece) => piece.type === type)?.value ?? "";
+  const day = part("weekday").toLowerCase().slice(0, 3) as PickupDay;
+  const rule = pickup.days[day];
+  if (!rule) return true;
+  if (!rule.open) return false;
+  const now = Number(part("hour")) * 60 + Number(part("minute"));
+  return (
+    (rule.from === null || now >= rule.from) &&
+    (rule.to === null || now < rule.to)
+  );
+}
+// What a wall tells the public about pickup.
+export const WallPickupSchema = z.object({
+  lines: z.array(z.string()),
+  note: z.string().default(""),
+  openNow: z.boolean().default(true),
+});
+
 export const WallResponseSchema = z.object({
   merchant: MerchantSchema,
   items: z.array(WallItemSchema),
+  pickup: WallPickupSchema.default({ lines: [] }),
 });
 export type WallResponse = z.infer<typeof WallResponseSchema>;
 
@@ -736,6 +889,8 @@ export const ManagedWallSchema = z.object({
   // On the map and open to the public. False while waiting for approval or hidden.
   live: z.boolean(),
   items: z.array(ManagedItemSchema),
+  // When it hands items over. Null is any time it is open.
+  pickup: PickupSchema.nullable().default(null),
   // Items being held for someone right now.
   holds: z.array(
     z.object({

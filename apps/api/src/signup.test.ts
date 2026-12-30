@@ -107,7 +107,17 @@ describe("the email a business gets after signing up", () => {
     expect(sent[0]?.html).toContain("Corner &lt;b&gt;Grocer&lt;/b&gt;");
     expect(sent[0]?.html).not.toContain("<b>Grocer</b>");
     expect(sent[0]?.html).toContain("You are signed up, Sam.");
-    expect(sent[0]?.text).toContain("What happens next");
+    // The business can get its wall ready straight away: the email carries a
+    // one-time code and a link, and only a hash of the code is kept.
+    expect(sent[0]?.text).toContain("Get your wall ready");
+    const code = /code: ([A-Z2-9]{4})-([A-Z2-9]{4})/.exec(sent[0]?.text ?? "");
+    expect(code).not.toBeNull();
+    expect(sent[0]?.text).toContain(
+      `https://coverdit.org/invite?email=shop%40example.org&code=${code?.[1]}${code?.[2]}`,
+    );
+    const invites = await db.select().from(schema.wallInvites);
+    expect(invites).toHaveLength(1);
+    expect(JSON.stringify(invites)).not.toContain(`${code?.[1]}${code?.[2]}`);
 
     // Signing up again changes the sign-up but sends nothing more.
     expect((await call("/signups", shop())).status).toBe(200);

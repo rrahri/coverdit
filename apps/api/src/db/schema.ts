@@ -130,6 +130,9 @@ export const signups = pgTable(
     website: text("website"),
     // When people can come, as the business wrote it.
     hours: text("hours"),
+    // When the business hands covered items over (`PickupSchema`). Null is any
+    // time it is open.
+    pickup: jsonb("pickup"),
     description: text("description"),
     latitude: doublePrecision("latitude"),
     longitude: doublePrecision("longitude"),

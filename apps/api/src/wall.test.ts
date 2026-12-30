@@ -173,6 +173,7 @@ type Managed = {
       ownStock: number;
       held: number;
       redeemed: number;
+      media?: { kind: string; url: string } | null;
     }[];
     holds: { itemName: string }[];
   }[];
@@ -372,6 +373,36 @@ describe("a photo or video of an item", () => {
   const mediaOf = async (wallId: string) =>
     (await wallOf(wallId)).items[0]?.media;
 
+  it("can be seen by the business itself before approval, and by nobody else", async () => {
+    const wallId = await business("Waiting Cafe", false);
+    const owner = await person("waiting-owner@example.org");
+    await db
+      .insert(schema.wallManagers)
+      .values({ signupId: wallId, userId: owner.id });
+    const { id: soup } = await json<{ id: string }>(
+      call(`/business/walls/${wallId}/items`, {
+        token: owner.token,
+        body: { name: "Soup", priceCents: 0 },
+      }),
+    );
+    const sent = await upload(soup, owner.token, JPEG, "image/jpeg");
+    expect(sent.status).toBe(200);
+    const { media: open } = (await sent.json()) as { media: { url: string } };
+    // The public address does nothing until the business is approved.
+    expect((await call(open.url)).status).toBe(404);
+
+    const mine = await json<Managed>(call("/business", { token: owner.token }));
+    const own = mine.walls[0]?.items[0]?.media?.url ?? "";
+    expect(own).toContain(`/business/items/${soup}/media`);
+    const served = await call(own, { token: owner.token });
+    expect(served.status).toBe(200);
+    expect(served.headers.get("cache-control")).toContain("private");
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(JPEG);
+    const stranger = await person("stranger@example.org");
+    expect((await call(own, { token: stranger.token })).status).toBe(404);
+    expect((await call(own)).status).toBe(401);
+  });
+
   it("is added by the business, shown on the wall, replaced and removed", async () => {
     const { wallId, owner, addItem } = await managedWall();
     const soup = await addItem({ name: "Soup", priceCents: 0 });
@@ -406,7 +437,7 @@ describe("a photo or video of an item", () => {
     expect(
       (await json<Managed>(call("/business", { token: owner.token }))).walls[0]
         ?.items[0],
-    ).toMatchObject({ media: photo });
+    ).toMatchObject({ media: { kind: "photo" } });
 
     // A video takes its place; the old file is gone and its address stops working.
     expect(
@@ -775,6 +806,129 @@ describe("claiming without an account", () => {
   });
 });
 
+describe("when a business hands items over", () => {
+  const closed = { open: false, from: null, to: null };
+  const allDay = { open: true, from: null, to: null };
+  const week = (rule: object) => ({
+    mon: rule,
+    tue: rule,
+    wed: rule,
+    thu: rule,
+    fri: rule,
+    sat: rule,
+    sun: rule,
+  });
+  // Rules that are shut today and open tomorrow, wherever the clock stands.
+  const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+  const today = DAYS[new Date().getUTCDay()] as string;
+  const shutToday = { ...week(allDay), [today]: closed };
+  const save = (wallId: string, token: string, body: unknown) =>
+    call(`/business/walls/${wallId}/pickup`, { method: "PUT", token, body });
+  type Wall = { pickup: { lines: string[]; note: string; openNow: boolean } };
+
+  it("says any time until the business sets rules, then shows them in words", async () => {
+    const { wallId, owner } = await managedWall();
+    const wall = () => json<Wall>(call(`/merchants/${wallId}/wall`));
+    expect((await wall()).pickup).toEqual({
+      lines: ["Any time we are open"],
+      note: "",
+      openNow: true,
+    });
+
+    const days = {
+      ...week({ open: true, from: 14 * 60, to: null }),
+      sat: { open: true, from: 9 * 60, to: 12 * 60 },
+      sun: closed,
+    };
+    const saved = await save(wallId, owner.token, {
+      days,
+      note: "Ask at the counter",
+      timeZone: "America/Chicago",
+    });
+    expect(saved.status).toBe(200);
+    const shown = (await wall()).pickup;
+    expect(shown.lines).toEqual([
+      "Weekdays, after 2:00 PM",
+      "Sat, 9:00 AM to 12:00 PM",
+    ]);
+    expect(shown.note).toBe("Ask at the counter");
+    const mine = await json<{ walls: { pickup: { days: object } | null }[] }>(
+      call("/business", { token: owner.token }),
+    );
+    expect(mine.walls[0]?.pickup?.days).toEqual(days);
+
+    // Back to any time.
+    expect(
+      (
+        await call(`/business/walls/${wallId}/pickup`, {
+          method: "DELETE",
+          token: owner.token,
+        })
+      ).status,
+    ).toBe(204);
+    expect((await wall()).pickup.lines).toEqual(["Any time we are open"]);
+  });
+
+  it("takes only rules that make sense, and only from the wall's manager", async () => {
+    const { wallId, owner } = await managedWall();
+    const stranger = await person("stranger@example.org");
+    const good = { days: week(allDay), timeZone: "UTC" };
+    expect((await save(wallId, stranger.token, good)).status).toBe(404);
+    const bad = [
+      { days: week(closed) },
+      { days: week({ open: true, from: 600, to: 540 }) },
+      { days: week({ open: true, from: 1440, to: null }) },
+      { days: { mon: allDay } },
+      { days: week(allDay), timeZone: "Mars/Olympus" },
+      { days: week(allDay), note: "x".repeat(141) },
+    ];
+    for (const body of bad) {
+      expect(
+        (await save(wallId, owner.token, body)).status,
+        JSON.stringify(body),
+      ).toBe(400);
+    }
+    expect((await save(wallId, owner.token, good)).status).toBe(200);
+  });
+
+  it("refuses a claim outside the times, unless an admin has switched that off", async () => {
+    const { wallId, owner, addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 500 });
+    await stock(soup, 2);
+    const neighbor = await person("neighbor@example.org");
+    const claim = () =>
+      call(`/wall/items/${soup}/claim`, {
+        method: "POST",
+        token: neighbor.token,
+      });
+    await save(wallId, owner.token, { days: shutToday, timeZone: "UTC" });
+    const wall = await json<Wall>(call(`/merchants/${wallId}/wall`));
+    expect(wall.pickup.openNow).toBe(false);
+    const refused = await claim();
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: "pickup_closed" });
+
+    // With no time zone the times are shown but never enforced.
+    await save(wallId, owner.token, { days: shutToday });
+    expect((await claim()).status).toBe(201);
+
+    await save(wallId, owner.token, { days: shutToday, timeZone: "UTC" });
+    await db.insert(schema.settings).values({
+      key: "app",
+      value: {
+        ...DEFAULT_APP_SETTINGS,
+        wall: {
+          ...DEFAULT_APP_SETTINGS.wall,
+          pickupTimesEnforced: false,
+          maxActiveTickets: 5,
+          maxClaimsPerDay: 5,
+        },
+      },
+    });
+    expect((await claim()).status).toBe(201);
+  });
+});
+
 describe("covering an item", () => {
   const paid = (giftId: string, event = "evt_1") =>
     hook({
@@ -1076,20 +1230,21 @@ describe("a business getting started", () => {
     // Signing up again as someone else, with the same email, changes nothing.
     expect((await signUp(other.token)).status).toBe(200);
 
+    // The sender can get the wall ready while it waits; nobody else can, and
+    // none of it is public yet.
     const waiting = await mine(owner.token);
-    expect(waiting.walls).toEqual([]);
-    expect(waiting.pending).toMatchObject([{ name: "Corner Grocer" }]);
-    expect((await mine(other.token)).pending).toEqual([]);
-    const id = waiting.pending[0]?.id as string;
-    // Not a manager yet: nothing can be added before an admin approves.
-    expect(
-      (
-        await call(`/business/walls/${id}/items`, {
-          token: owner.token,
-          body: { name: "Bag of groceries", priceCents: 1500 },
-        })
-      ).status,
-    ).toBe(404);
+    expect(waiting.walls).toMatchObject([{ live: false }]);
+    expect(waiting.pending).toEqual([]);
+    expect((await mine(other.token)).walls).toEqual([]);
+    const id = waiting.walls[0]?.id as string;
+    const add = (token: string) =>
+      call(`/business/walls/${id}/items`, {
+        token,
+        body: { name: "Bag of groceries", priceCents: 1500 },
+      });
+    expect((await add(other.token)).status).toBe(404);
+    expect((await add(owner.token)).status).toBe(201);
+    expect((await call(`/merchants/${id}/wall`)).status).toBe(404);
 
     const list = await json<{
       signups: { id: string; applicantEmail: string | null }[];
@@ -1109,11 +1264,13 @@ describe("a business getting started", () => {
     const audit = await json<{
       entries: { action: string; target: string | null }[];
     }>(call("/admin/api/audit", { cookie }));
+    // The sender was made the manager by signing up, not by an admin, so the
+    // record of what admins did has no line for it.
     expect(
       audit.entries.filter(
         (entry) => entry.action === "wall_manager_added" && entry.target === id,
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
   });
 
   it("links nothing when the sign-up is sent signed out", async () => {
@@ -1160,7 +1317,7 @@ describe("a business getting started", () => {
     const [invite] = await db.select().from(schema.wallInvites);
     expect(invite?.codeHash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(invite)).not.toContain(code.replace("-", ""));
-    // Approving again sends nothing more.
+    // Approving again sends nothing more, and leaves the code working.
     await call(`/admin/api/signups/${row?.id}/approve`, {
       method: "POST",
       cookie,
@@ -1353,7 +1510,60 @@ describe("a business getting started", () => {
       cookie,
     });
     expect(sent).toEqual([]);
+  });
+
+  it("gives the business a code with its first email, and tells it when it is approved", async () => {
+    const cookie = await adminCookie();
+    sent.length = 0;
+    await signUp();
+    expect(sent).toHaveLength(1);
+    const used = await useCode("shop@example.org", codeIn(sent[0]?.text ?? ""));
+    expect(used.status).toBe(200);
+    const { token } = (await used.json()) as { token: string };
+    const [row] = await db.select().from(schema.signups);
+    // Before approval the wall is theirs to fill, and private.
+    expect(
+      (
+        await call(`/business/walls/${row?.id}/items`, {
+          token,
+          body: { name: "Bag of groceries", priceCents: 1500 },
+        })
+      ).status,
+    ).toBe(201);
+    expect((await mine(token)).walls).toMatchObject([{ live: false }]);
+    expect((await call(`/merchants/${row?.id}/wall`)).status).toBe(404);
+
+    // Approval writes to them once, with no new code: they already have a sign-in.
+    sent.length = 0;
+    const approve = () =>
+      call(`/admin/api/signups/${row?.id}/approve`, { method: "POST", cookie });
+    await approve();
+    await approve();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.subject).toBe("Corner Grocer is approved on Coverdit");
+    expect(codeIn(sent[0]?.text ?? "")).toBe("");
+    expect((await mine(token)).walls).toMatchObject([{ live: true }]);
+  });
+
+  it("sends no code with the first email when an admin has switched that off", async () => {
+    await db.insert(schema.settings).values({
+      key: "app",
+      value: {
+        ...DEFAULT_APP_SETTINGS,
+        business: {
+          ...DEFAULT_APP_SETTINGS.business,
+          setupBeforeApproval: false,
+        },
+      },
+    });
+    const owner = await person("owner@example.org");
+    sent.length = 0;
+    await signUp(owner.token);
+    expect(sent).toHaveLength(1);
+    expect(codeIn(sent[0]?.text ?? "")).toBe("");
     expect(await db.select().from(schema.wallInvites)).toEqual([]);
+    expect(await db.select().from(schema.wallManagers)).toEqual([]);
+    expect((await mine(owner.token)).pending).toHaveLength(1);
   });
 
   it("lists the first steps for the kind of business, and ticks them off", async () => {
@@ -1419,7 +1629,7 @@ describe("a business's logo", () => {
       env,
     );
   type Mine = {
-    walls: { logoUrl: string | null }[];
+    walls: { id: string; logoUrl: string | null }[];
     pending: { id: string; logoUrl: string | null }[];
   };
 
@@ -1484,12 +1694,12 @@ describe("a business's logo", () => {
       },
     });
     const before = await json<Mine>(call("/business", { token: owner.token }));
-    const id = before.pending[0]?.id as string;
-    expect(before.pending[0]?.logoUrl).toBeNull();
+    const id = before.walls[0]?.id as string;
+    expect(before.walls[0]?.logoUrl).toBeNull();
 
     expect((await send(id, owner.token)).status).toBe(200);
     const after = await json<Mine>(call("/business", { token: owner.token }));
-    expect(after.pending[0]?.logoUrl).toContain(`/business/walls/${id}/logo`);
+    expect(after.walls[0]?.logoUrl).toContain(`/business/walls/${id}/logo`);
     expect((await call(`/partners/${id}/logo`)).status).toBe(404);
   });
 
