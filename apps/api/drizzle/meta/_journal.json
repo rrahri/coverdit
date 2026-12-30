@@ -78,6 +78,13 @@
       "when": 1798595495727,
       "tag": "0010_superb_king_cobra",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798610802028,
+      "tag": "0011_overrated_harpoon",
+      "breakpoints": true
     }
   ]
 }

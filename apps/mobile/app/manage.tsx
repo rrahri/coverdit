@@ -12,6 +12,7 @@ import {
   colors,
   useMotion,
 } from "@coverdit/ui";
+import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
@@ -20,7 +21,7 @@ import { BackLink } from "../components/BackLink";
 import { ItemMedia } from "../components/ItemMedia";
 import { Screen } from "../components/Screen";
 import { Txt } from "../components/Txt";
-import { ApiError, api } from "../lib/api";
+import { ApiError, api, privateImage } from "../lib/api";
 import { useConfig } from "../lib/config";
 import { centsFromText, usdShort } from "../lib/format";
 import { shared } from "../lib/styles";
@@ -82,10 +83,107 @@ function Checklist({ wall }: { wall: ManagedWall }) {
   );
 }
 
-function Waiting({ business }: { business: PendingBusiness }) {
+// The business's logo, with buttons to add, change or remove it. Works while the
+// business waits for approval too, so the logo is ready when it goes public.
+function Logo({
+  id,
+  name,
+  logoUrl,
+  reload,
+}: {
+  id: string;
+  name: string;
+  logoUrl: string | null;
+  reload: () => Promise<void>;
+}) {
+  const { config } = useConfig();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (!config.settings.business.logoUploadEnabled && !logoUrl) return null;
+
+  const run = async (action: () => Promise<unknown>) => {
+    setProblem(null);
+    setBusy(true);
+    try {
+      await action();
+      await reload();
+    } catch (err) {
+      setProblem(problemText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const choose = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      // A square crop, and a smaller file: a logo is shown small.
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.6,
+    }).catch(() => null);
+    const file = result?.assets?.[0];
+    if (!file) return;
+    await run(() =>
+      api.uploadLogo(id, file.uri, file.mimeType ?? "image/jpeg"),
+    );
+  };
+
+  return (
+    <View style={shared.row}>
+      {logoUrl ? (
+        <Image
+          source={privateImage(logoUrl)}
+          accessibilityLabel={`Logo of ${name}`}
+          contentFit="contain"
+          style={{
+            width: 64,
+            height: 64,
+            borderRadius: 10,
+            backgroundColor: colors.mist,
+          }}
+        />
+      ) : null}
+      <View style={[shared.grow, { gap: 8 }]}>
+        {config.settings.business.logoUploadEnabled ? (
+          <PressScale
+            disabled={busy}
+            accessibilityRole="button"
+            onPress={() => void choose()}
+            style={[shared.outline, busy && shared.off]}
+          >
+            <Txt kind="strong">
+              {busy ? "Sending…" : logoUrl ? "Change logo" : "Add your logo"}
+            </Txt>
+          </PressScale>
+        ) : null}
+        {logoUrl && !busy ? (
+          <PressScale
+            accessibilityRole="button"
+            accessibilityLabel="Remove logo"
+            onPress={() => void run(() => api.removeLogo(id))}
+          >
+            <Txt kind="soft">Remove logo</Txt>
+          </PressScale>
+        ) : null}
+        {problem ? <Txt style={shared.error}>{problem}</Txt> : null}
+      </View>
+    </View>
+  );
+}
+
+function Waiting({
+  business,
+  reload,
+}: { business: PendingBusiness; reload: () => Promise<void> }) {
   return (
     <View style={shared.card}>
       <Txt kind="h2">{business.name}</Txt>
+      <Logo
+        id={business.id}
+        name={business.name}
+        logoUrl={business.logoUrl}
+        reload={reload}
+      />
       <Txt kind="strong">Waiting for Coverdit to approve it</Txt>
       <Txt kind="soft">
         Someone from Coverdit looks at every sign-up. Once it is approved, your
@@ -425,6 +523,12 @@ function WallPanel({
   return (
     <RiseIn style={{ gap: 14 }}>
       <Txt kind="h2">{wall.name}</Txt>
+      <Logo
+        id={wall.id}
+        name={wall.name}
+        logoUrl={wall.logoUrl}
+        reload={reload}
+      />
       <Checklist wall={wall} />
       {wall.live ? null : (
         <View style={shared.notice}>
@@ -526,7 +630,7 @@ export default function Manage() {
           {walls?.length || pending.length ? (
             <View style={{ gap: 28 }}>
               {pending.map((business) => (
-                <Waiting key={business.id} business={business} />
+                <Waiting key={business.id} business={business} reload={load} />
               ))}
               {walls?.map((wall) => (
                 <WallPanel key={wall.id} wall={wall} reload={load} />

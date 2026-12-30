@@ -34,15 +34,15 @@ const UPLOAD_TIMEOUT_MS = 180_000;
 // The full address of a photo or video the API names by path.
 export const mediaUrl = (path: string) => `${API_URL}${path}`;
 
-// Sends a file from the phone as an item's photo or video.
-async function uploadItemMedia(itemId: string, uri: string, type: string) {
+// Sends a file from the phone: an item's photo or video, or a business's logo.
+async function upload(path: string, uri: string, type: string) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
   let response: Response;
   let data: unknown;
   try {
     const file = await (await fetch(uri)).blob();
-    response = await fetch(`${API_URL}/business/items/${itemId}/media`, {
+    response = await fetch(`${API_URL}${path}`, {
       method: "PUT",
       headers: {
         "content-type": type,
@@ -77,6 +77,12 @@ export class ApiError extends Error {
 }
 
 let sessionToken: string | null = null;
+// A picture only the signed-in person may see, for the app's image component.
+export const privateImage = (path: string) => ({
+  uri: `${API_URL}${path}`,
+  headers: { authorization: `Bearer ${sessionToken ?? ""}` },
+});
+
 export function setSessionToken(token: string | null) {
   sessionToken = token;
 }
@@ -152,7 +158,12 @@ const live = {
     request<void>(null, `/business/items/${itemId}`, { method: "PUT", body }),
   removeItem: (itemId: string) =>
     request<void>(null, `/business/items/${itemId}`, { method: "DELETE" }),
-  uploadItemMedia,
+  uploadItemMedia: (itemId: string, uri: string, type: string) =>
+    upload(`/business/items/${itemId}/media`, uri, type),
+  uploadLogo: (wallId: string, uri: string, type: string) =>
+    upload(`/business/walls/${wallId}/logo`, uri, type),
+  removeLogo: (wallId: string) =>
+    request<void>(null, `/business/walls/${wallId}/logo`, { method: "DELETE" }),
   removeItemMedia: (itemId: string) =>
     request<void>(null, `/business/items/${itemId}/media`, {
       method: "DELETE",

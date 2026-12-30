@@ -38,6 +38,7 @@ import {
 } from "../lib/adminAuth";
 import { geocode } from "../lib/geocode";
 import { logger } from "../lib/logger";
+import { logoBytes, logoHeaders } from "../lib/logo";
 import { hashPassword, sameText, verifyPassword } from "../lib/passwords";
 import { APP_SETTINGS_KEY, readAppSettings } from "./appConfig";
 import { SITE_SETTINGS_KEY, readSiteSettings } from "./siteSettings";
@@ -168,7 +169,7 @@ admin.get("/signups", requireAdmin, async (c) => {
       latitude: signups.latitude,
       longitude: signups.longitude,
       showOnMap: signups.showOnMap,
-      hasLogo: sql<boolean>`${signups.logoData} is not null`,
+      hasLogo: sql<boolean>`${signups.logoType} is not null`,
       approvedAt: signups.approvedAt,
       hiddenAt: signups.hiddenAt,
       createdAt: signups.createdAt,
@@ -196,17 +197,48 @@ admin.get("/signups/:id/logo", requireAdmin, async (c) => {
   const id = c.req.param("id");
   if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
   const [row] = await getDb(c.env.DATABASE_URL)
-    .select({ data: signups.logoData, type: signups.logoType })
+    .select({
+      data: signups.logoData,
+      key: signups.logoKey,
+      type: signups.logoType,
+    })
     .from(signups)
     .where(eq(signups.id, id))
     .limit(1);
-  if (!row?.data || !row.type) return c.json({ error: "not_found" }, 404);
-  const bytes = Uint8Array.from(atob(row.data), (ch) => ch.charCodeAt(0));
-  return c.body(bytes, 200, {
-    "Content-Type": row.type,
-    "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": "default-src 'none'",
-  });
+  const logo = await logoBytes(c.env, row);
+  if (!logo) return c.json({ error: "not_found" }, 404);
+  return c.body(logo.bytes, 200, logoHeaders(logo.type, "no-store"));
+});
+
+// Takes a logo down, for one that should not be public. The business can send
+// another from the app.
+admin.delete("/signups/:id/logo", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const db = getDb(c.env.DATABASE_URL);
+  const [before] = await db
+    .select({
+      key: signups.logoKey,
+      type: signups.logoType,
+      name: signups.organizationName,
+    })
+    .from(signups)
+    .where(eq(signups.id, id))
+    .limit(1);
+  if (!before?.type) return c.json({ error: "not_found" }, 404);
+  await db
+    .update(signups)
+    .set({ logoData: null, logoType: null, logoKey: null })
+    .where(eq(signups.id, id));
+  if (before.key) await c.env.MEDIA?.delete(before.key).catch(() => {});
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "signup_logo_removed",
+    id,
+    before.name ?? "",
+  );
+  return c.json({ ok: true });
 });
 
 async function setApproval(id: string, approved: boolean, url: string) {
@@ -507,8 +539,10 @@ admin.delete("/signups/:id", requireAdmin, async (c) => {
     .returning({
       email: signups.email,
       organizationName: signups.organizationName,
+      logoKey: signups.logoKey,
     });
   if (!row) return c.json({ error: "not_found" }, 404);
+  if (row.logoKey) await c.env.MEDIA?.delete(row.logoKey).catch(() => {});
   await recordAudit(
     c,
     c.var.admin.email,

@@ -210,6 +210,7 @@ const managed = (): ManagedWall[] => {
       id: cafe.id,
       name: cafe.name,
       kind: "one_location",
+      logoUrl: null,
       checklist: [
         { id: "approved", done: true },
         { id: "first_item", done: true },
@@ -281,6 +282,8 @@ export const demoApi = {
   saveItem: nothing,
   removeItem: nothing,
   uploadItemMedia: nothing,
+  uploadLogo: nothing,
+  removeLogo: nothing,
   removeItemMedia: nothing,
   setStock: nothing,
   handOver: async () => ({ itemName: "Breakfast plate" }),

@@ -1,5 +1,6 @@
 import {
   type ChecklistStep,
+  LogoTypeSchema,
   type ManagedWallsResponse,
   OrganizationTypeSchema,
   RedeemTicketInputSchema,
@@ -13,6 +14,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { getDb } from "../db/client";
 import { signups, wallItems, wallManagers, wallUnits } from "../db/schema";
 import { logger } from "../lib/logger";
+import { logoBytes, logoHeaders } from "../lib/logo";
 import { type UserEnv, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import { itemMedia, unitIsHeld, unitIsWaiting } from "./wall";
@@ -44,6 +46,39 @@ const requireWall: MiddlewareHandler<UserEnv> = async (c, next) => {
   }
   await next();
 };
+
+// The business's logo: for its managers, and for the account that sent a sign-up
+// that is still waiting, so a logo can be ready before an admin looks.
+const requireOwnBusiness: MiddlewareHandler<UserEnv> = async (c, next) => {
+  const wallId = c.req.param("wallId") ?? "";
+  if (!UUID.test(wallId)) return c.json({ error: "not_found" }, 404);
+  if (!(await manages(c.env.DATABASE_URL, c.var.user.id, wallId))) {
+    const [waiting] = await getDb(c.env.DATABASE_URL)
+      .select({ id: signups.id })
+      .from(signups)
+      .where(
+        and(
+          eq(signups.id, wallId),
+          eq(signups.createdByUserId, c.var.user.id),
+          isNull(signups.approvedAt),
+        ),
+      )
+      .limit(1);
+    if (!waiting) return c.json({ error: "not_found" }, 404);
+  }
+  await next();
+};
+
+// Where the app fetches a business's own logo. The end changes with the logo, so
+// a phone never shows an old one.
+const ownLogoUrl = (row: {
+  id: string;
+  logoType: string | null;
+  logoKey: string | null;
+}) =>
+  row.logoType
+    ? `/business/walls/${row.id}/logo?v=${(row.logoKey ?? "form").slice(0, 8)}`
+    : null;
 
 // Routes with :itemId in the path: only for an item on a wall the person manages.
 type ItemEnv = UserEnv & {
@@ -77,6 +112,8 @@ businessRoutes.get("/", async (c) => {
       id: signups.id,
       name: signups.organizationName,
       organizationType: signups.organizationType,
+      logoType: signups.logoType,
+      logoKey: signups.logoKey,
       approvedAt: signups.approvedAt,
       hiddenAt: signups.hiddenAt,
     })
@@ -88,7 +125,12 @@ businessRoutes.get("/", async (c) => {
   // Businesses this person sent from the app that are still waiting for an admin.
   const pending = (
     await db
-      .select({ id: signups.id, name: signups.organizationName })
+      .select({
+        id: signups.id,
+        name: signups.organizationName,
+        logoType: signups.logoType,
+        logoKey: signups.logoKey,
+      })
       .from(signups)
       .where(
         and(
@@ -100,7 +142,11 @@ businessRoutes.get("/", async (c) => {
       .orderBy(asc(signups.createdAt))
   )
     .filter((row) => !ids.includes(row.id))
-    .map((row) => ({ id: row.id, name: row.name ?? "" }));
+    .map((row) => ({
+      id: row.id,
+      name: row.name ?? "",
+      logoUrl: ownLogoUrl(row),
+    }));
   if (ids.length === 0) {
     return c.json({ walls: [], pending } satisfies ManagedWallsResponse);
   }
@@ -169,6 +215,7 @@ businessRoutes.get("/", async (c) => {
         id: place.id,
         name: place.name ?? "",
         kind,
+        logoUrl: ownLogoUrl(place),
         checklist: business.checklistEnabled
           ? steps.filter((step) => step !== false)
           : [],
@@ -310,6 +357,82 @@ function looksLike(type: WallMediaType, bytes: Uint8Array): boolean {
       return at(4, "ftyp");
   }
 }
+
+businessRoutes.get("/walls/:wallId/logo", requireOwnBusiness, async (c) => {
+  const [row] = await getDb(c.env.DATABASE_URL)
+    .select({
+      data: signups.logoData,
+      key: signups.logoKey,
+      type: signups.logoType,
+    })
+    .from(signups)
+    .where(eq(signups.id, c.req.param("wallId")))
+    .limit(1);
+  const logo = await logoBytes(c.env, row);
+  if (!logo) return c.json({ error: "not_found" }, 404);
+  return c.body(
+    logo.bytes,
+    200,
+    logoHeaders(logo.type, "private, max-age=86400"),
+  );
+});
+
+// Adds or replaces the business's logo. The picture is the request body and its
+// kind is the Content-Type header. It is public as soon as the business is.
+businessRoutes.put("/walls/:wallId/logo", requireOwnBusiness, async (c) => {
+  const bucket = c.env.MEDIA;
+  const { business } = await readAppSettings(c.env.DATABASE_URL);
+  if (!bucket || !business.logoUploadEnabled) {
+    return c.json({ error: "media_off" }, 503);
+  }
+  const type = LogoTypeSchema.safeParse(
+    (c.req.header("content-type") ?? "").split(";")[0]?.trim().toLowerCase(),
+  ).data;
+  if (!type) return c.json({ error: "media_type_not_allowed" }, 415);
+  const maxBytes = business.maxLogoMb * 1024 * 1024;
+  const tooBig = () =>
+    c.json({ error: "media_too_big", maxBytes, kind: "photo" }, 413);
+  if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  if (bytes.byteLength > maxBytes) return tooBig();
+  if (bytes.byteLength < 16 || !looksLike(type, bytes)) {
+    return c.json({ error: "media_type_not_allowed" }, 415);
+  }
+
+  const wallId = c.req.param("wallId");
+  const db = getDb(c.env.DATABASE_URL);
+  const [before] = await db
+    .select({ key: signups.logoKey })
+    .from(signups)
+    .where(eq(signups.id, wallId))
+    .limit(1);
+  const key = crypto.randomUUID();
+  await bucket.put(key, bytes, { httpMetadata: { contentType: type } });
+  await db
+    .update(signups)
+    .set({ logoKey: key, logoType: type, logoData: null })
+    .where(eq(signups.id, wallId));
+  await forgetFile(bucket, before?.key ?? null);
+  return c.json({
+    logoUrl: ownLogoUrl({ id: wallId, logoType: type, logoKey: key }),
+  });
+});
+
+businessRoutes.delete("/walls/:wallId/logo", requireOwnBusiness, async (c) => {
+  const wallId = c.req.param("wallId");
+  const db = getDb(c.env.DATABASE_URL);
+  const [before] = await db
+    .select({ key: signups.logoKey })
+    .from(signups)
+    .where(eq(signups.id, wallId))
+    .limit(1);
+  await db
+    .update(signups)
+    .set({ logoKey: null, logoType: null, logoData: null })
+    .where(eq(signups.id, wallId));
+  await forgetFile(c.env.MEDIA, before?.key ?? null);
+  return c.body(null, 204);
+});
 
 // Adds or replaces the item's photo or video. The file is the request body and its
 // kind is the Content-Type header.

@@ -133,6 +133,9 @@ export const signups = pgTable(
     // The logo as base64, with its MIME type. Small enough to keep in the row.
     logoData: text("logo_data"),
     logoType: text("logo_type"),
+    // A logo sent from the app is a file in the MEDIA bucket instead, and this is
+    // its name there. Only one of logo_data and logo_key is set.
+    logoKey: text("logo_key"),
     // Set by hand once someone has looked at the sign-up. Only approved
     // organizations with a logo are shown on the website.
     approvedAt: timestamp("approved_at", { withTimezone: true }),

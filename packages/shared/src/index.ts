@@ -390,6 +390,10 @@ export type WallSettings = z.infer<typeof WallSettingsSchema>;
 export const BusinessSettingsSchema = z.object({
   // The list of first steps on "Your business". Off hides it for everyone.
   checklistEnabled: z.boolean().default(true),
+  // Whether a business can add or change its own logo from the app, and the
+  // biggest file it may send.
+  logoUploadEnabled: z.boolean().default(true),
+  maxLogoMb: z.number().int().min(1).max(10).default(2),
 });
 export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
 
@@ -635,6 +639,9 @@ export type ChecklistStep = z.infer<typeof ChecklistStepSchema>;
 export const PendingBusinessSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
+  // The business's own logo, for its managers only: a path on the API that needs
+  // the session. Null when it has none.
+  logoUrl: z.string().nullable().default(null),
 });
 export type PendingBusiness = z.infer<typeof PendingBusinessSchema>;
 
@@ -644,6 +651,7 @@ export const ManagedWallSchema = z.object({
   kind: OrganizationTypeSchema.default("one_location"),
   // Empty when an admin has switched the list off.
   checklist: z.array(ChecklistStepSchema).default([]),
+  logoUrl: z.string().nullable().default(null),
   // On the map and open to the public. False while waiting for approval or hidden.
   live: z.boolean(),
   items: z.array(ManagedItemSchema),
