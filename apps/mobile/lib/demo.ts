@@ -131,6 +131,8 @@ const item = (
   priceCents,
   active: true,
   available,
+  // Photos for the screenshots go here once there are some to use.
+  media: null,
 });
 
 const menus: Record<string, WallItem[]> = {
@@ -271,6 +273,8 @@ export const demoApi = {
   addItem: nothing,
   saveItem: nothing,
   removeItem: nothing,
+  uploadItemMedia: nothing,
+  removeItemMedia: nothing,
   setStock: nothing,
   handOver: async () => ({ itemName: "Breakfast plate" }),
 };
