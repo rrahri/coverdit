@@ -1,5 +1,6 @@
 import type { Account, SignInInput } from "@coverdit/shared";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import {
   type ReactNode,
@@ -10,12 +11,13 @@ import {
   useMemo,
   useState,
 } from "react";
-import { ApiError, api, setSessionToken } from "./api";
+import { ApiError, api, setGuestToken, setSessionToken } from "./api";
 import { DEMO, demoAccount } from "./demo";
 
 const TOKEN = "session-token";
 const ACCOUNT = "session-account";
 const WELCOMED = "welcomed";
+const GUEST = "guest-token";
 
 interface Session {
   ready: boolean;
@@ -23,6 +25,10 @@ interface Session {
   // True once someone has got past the welcome screen, signed in or not.
   welcomed: boolean;
   finishWelcome: () => void;
+  // True once this phone has claimed without an account, so it may be holding
+  // something. `beGuest` makes the phone a guest before its first such claim.
+  guest: boolean;
+  beGuest: () => Promise<void>;
   signIn: (request: SignInInput) => Promise<void>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<void>;
@@ -34,6 +40,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
   const [welcomed, setWelcomed] = useState(false);
+  const [guest, setGuest] = useState(false);
 
   const forget = useCallback(async () => {
     setSessionToken(null);
@@ -53,12 +60,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return;
     }
     (async () => {
-      const [token, saved, seen] = await Promise.all([
+      const [token, saved, seen, guestValue] = await Promise.all([
         SecureStore.getItemAsync(TOKEN),
         SecureStore.getItemAsync(ACCOUNT),
         AsyncStorage.getItem(WELCOMED),
+        SecureStore.getItemAsync(GUEST),
       ]);
       setWelcomed(seen === "1");
+      setGuestToken(guestValue);
+      setGuest(Boolean(guestValue));
       if (!token || !saved) return;
       setSessionToken(token);
       setAccount(JSON.parse(saved) as Account);
@@ -86,6 +96,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       account,
       welcomed,
       finishWelcome,
+      guest,
+      beGuest: async () => {
+        if (guest) return;
+        const value = `${Crypto.randomUUID()}${Crypto.randomUUID()}`;
+        await SecureStore.setItemAsync(GUEST, value);
+        setGuestToken(value);
+        setGuest(true);
+      },
       signIn: async (request) => {
         const { token, account: next } = await api.signIn(request);
         await SecureStore.setItemAsync(TOKEN, token);
@@ -104,7 +122,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         await forget();
       },
     }),
-    [ready, account, welcomed, finishWelcome, forget],
+    [ready, account, welcomed, guest, finishWelcome, forget],
   );
   return (
     <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

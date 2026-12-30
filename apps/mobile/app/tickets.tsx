@@ -20,14 +20,16 @@ function timeLeft(expiresAt: string, now: number): string {
 
 // What the person is holding: a code to show at the counter, and how long it lasts.
 export default function Tickets() {
-  const { account } = useSession();
+  const { account, guest } = useSession();
+  // Someone who claimed without an account has tickets too.
+  const known = Boolean(account) || guest;
   const [tickets, setTickets] = useState<Ticket[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
   const load = useCallback(() => {
-    if (!account) return;
+    if (!known) return;
     api
       .tickets()
       .then((body) => {
@@ -35,7 +37,7 @@ export default function Tickets() {
         setFailed(false);
       })
       .catch(() => setFailed(true));
-  }, [account]);
+  }, [known]);
   useFocusEffect(load);
   // The countdown, and a fresh list when a hold may have run out or been handed over.
   useEffect(() => {
@@ -56,7 +58,7 @@ export default function Tickets() {
     load();
   };
 
-  if (!account) {
+  if (!known) {
     return (
       <Screen>
         <BackLink home="/account" />

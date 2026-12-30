@@ -172,7 +172,14 @@ function partnerCard(m) {
     el(
       "p",
       { className: "wall-note" },
-      "A Coverdit partner. Look at their wall to see what is covered right now.",
+      m.available > 0
+        ? `${m.available} covered and waiting right now.`
+        : "A Coverdit partner. Look at their wall to see what is covered right now.",
+    ),
+    el(
+      "a",
+      { className: "btn btn-navy", href: `/wall/${m.id}` },
+      "See their wall",
     ),
   );
   return card;

@@ -61,6 +61,11 @@ app.get("/app-config", getAppConfig);
 app.route("/auth", auth);
 app.route("/gifts", giftRoutes);
 app.get("/wall/media/:key", getWallMedia);
+// A business's wall as a web page. With the app installed the same link opens it
+// there instead.
+app.get("/wall/:id{[0-9a-f-]{36}}", (c) =>
+  c.env.ASSETS.fetch(new Request(new URL("/wall", c.req.url), c.req.raw)),
+);
 app.route("/wall", wallRoutes);
 app.route("/tickets", ticketRoutes);
 app.route("/business", businessRoutes);

@@ -4,6 +4,7 @@ import {
   AppConfigSchema,
   type CreateGiftRequest,
   CreateGiftResponseSchema,
+  GUEST_HEADER,
   GiftsResponseSchema,
   ManagedWallsResponseSchema,
   MerchantsResponseSchema,
@@ -89,6 +90,13 @@ export function setSessionToken(token: string | null) {
   sessionToken = token;
 }
 
+// Someone claiming without an account is known by a long random value kept on
+// this phone. It is sent only while nobody is signed in.
+let guestToken: string | null = null;
+export function setGuestToken(token: string | null) {
+  guestToken = token;
+}
+
 async function request<T>(
   schema: Schema<T> | null,
   path: string,
@@ -103,7 +111,11 @@ async function request<T>(
       method: options.method ?? (options.body ? "POST" : "GET"),
       headers: {
         ...(options.body ? { "content-type": "application/json" } : {}),
-        ...(sessionToken ? { authorization: `Bearer ${sessionToken}` } : {}),
+        ...(sessionToken
+          ? { authorization: `Bearer ${sessionToken}` }
+          : guestToken
+            ? { [GUEST_HEADER]: guestToken }
+            : {}),
       },
       body: options.body ? JSON.stringify(options.body) : undefined,
       signal: controller.signal,

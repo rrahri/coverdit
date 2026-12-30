@@ -1690,3 +1690,180 @@ section {
     animation: none;
   }
 }
+
+/* A business's wall on the web. */
+.wall-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 720px;
+}
+
+.wall-head {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.wall-head img {
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+  object-fit: contain;
+  background: var(--white);
+  flex: none;
+}
+
+.wall-head h1 {
+  font-size: 32px;
+}
+
+.wall-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wall-item {
+  background: var(--white);
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.wall-item img,
+.wall-item video {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  background: var(--mist);
+  display: block;
+}
+
+.wall-item .no-picture {
+  display: none;
+}
+
+.wall-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px 4px;
+}
+
+.wall-item-text strong {
+  font-size: 20px;
+  color: var(--navy);
+}
+
+.wall-item .waiting {
+  font-weight: 700;
+  color: var(--teal-dark);
+}
+
+.wall-item.is-out .waiting {
+  color: var(--text);
+}
+
+.wall-item .btn {
+  margin: 12px 18px 18px;
+}
+
+.tickets {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ticket {
+  background: var(--navy);
+  color: var(--white);
+  border-radius: 16px;
+  padding: 22px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+  animation: pop 0.5s var(--ease);
+}
+
+.ticket p,
+.ticket .note {
+  color: var(--white);
+}
+
+.ticket-label {
+  font-weight: 700;
+}
+
+.ticket-code {
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  background: var(--white);
+  color: var(--navy) !important;
+  border-radius: var(--radius);
+  padding: 10px 0 10px 0.18em;
+}
+
+.ticket strong {
+  font-size: 20px;
+}
+
+.btn-link {
+  background: none;
+  border: 0;
+  padding: 10px 0;
+  min-height: 44px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--teal-dark);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ticket .btn-link {
+  color: var(--white);
+}
+
+.claim-dialog {
+  border: 0;
+  border-radius: 18px;
+  padding: 24px 20px;
+  width: min(440px, calc(100vw - 24px));
+  color: var(--text);
+}
+
+.claim-dialog::backdrop {
+  background: rgba(31, 51, 89, 0.55);
+}
+
+.claim-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.claim-dialog h2 {
+  font-size: 24px;
+  color: var(--navy);
+}
+
+.claim-dialog #claim-guest-part {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.claim-dialog .or {
+  text-align: center;
+  font-weight: 700;
+}
+
+.tickets {
+  scroll-margin-top: 96px;
+}

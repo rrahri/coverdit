@@ -1002,6 +1002,18 @@ const APP_FIELDS = [
   ["wall.holdMinutes", "how long a claim is held (5 to 1440 minutes)"],
   ["wall.maxActiveTickets", "how many a person may hold at once (1 to 5)"],
   ["wall.maxClaimsPerDay", "the claims a person may make in a day (1 to 20)"],
+  [
+    "wall.guestHoldMinutes",
+    "how long a claim without an account is held (5 to 1440 minutes)",
+  ],
+  [
+    "wall.guestMaxClaimsPerDay",
+    "the claims without an account in a day (1 to 20)",
+  ],
+  [
+    "wall.guestMaxClaimsPerNetworkPerDay",
+    "the claims without an account from one connection (1 to 500)",
+  ],
   ["wall.maxItemCents", "the highest price for one item (up to $1,000)"],
   ["welcome.videoUrl", "the video address (it must start with https://)"],
   ["loading.maxMs", "the longest wait (0 to 6 seconds)"],
@@ -1029,6 +1041,10 @@ async function loadApp() {
   $("app-hold").value = wall.holdMinutes;
   $("app-holding").value = wall.maxActiveTickets;
   $("app-per-day").value = wall.maxClaimsPerDay;
+  $("app-guest-on").checked = wall.guestClaimsEnabled;
+  $("app-guest-hold").value = wall.guestHoldMinutes;
+  $("app-guest-per-day").value = wall.guestMaxClaimsPerDay;
+  $("app-guest-per-net").value = wall.guestMaxClaimsPerNetworkPerDay;
   $("app-item-max").value = dollars(wall.maxItemCents);
   $("app-pay-on").checked = payments.enabled;
   $("app-presets").value = payments.presetCents.map(dollars).join(", ");
@@ -1067,6 +1083,10 @@ $("app-form").addEventListener("submit", async (event) => {
       holdMinutes: number($("app-hold").value),
       maxActiveTickets: number($("app-holding").value),
       maxClaimsPerDay: number($("app-per-day").value),
+      guestClaimsEnabled: $("app-guest-on").checked,
+      guestHoldMinutes: number($("app-guest-hold").value),
+      guestMaxClaimsPerDay: number($("app-guest-per-day").value),
+      guestMaxClaimsPerNetworkPerDay: number($("app-guest-per-net").value),
       maxItemCents: toCents($("app-item-max").value),
     },
     business: {

@@ -412,6 +412,14 @@ export const WallSettingsSchema = z.object({
   // Tickets one person may hold at the same time, and claims in any 24 hours.
   maxActiveTickets: z.number().int().min(1).max(5).default(1),
   maxClaimsPerDay: z.number().int().min(1).max(20).default(2),
+  // Claiming without an account. A guest is a phone or browser, so the limits are
+  // tighter: one item held at a time, for less long, fewer in any 24 hours, and a
+  // cap on how many one internet connection may claim in 24 hours (a shelter or
+  // library shares one connection, so this one is roomy).
+  guestClaimsEnabled: z.boolean().default(true),
+  guestHoldMinutes: z.number().int().min(5).max(1440).default(30),
+  guestMaxClaimsPerDay: z.number().int().min(1).max(20).default(1),
+  guestMaxClaimsPerNetworkPerDay: z.number().int().min(1).max(500).default(20),
   // The most a business may charge for one item, items on one wall, and items of
   // one kind a business may put up from its own stock.
   maxItemCents: cents.max(PAYMENT_CEILING_CENTS).default(10_000),
@@ -629,6 +637,9 @@ export type WallResponse = z.infer<typeof WallResponseSchema>;
 // A claimed item, held for one person until `expiresAt`. They show `code` at the
 // counter and the business enters it.
 export const TICKET_CODE_LENGTH = 6;
+// Someone claiming without an account sends a long random value they made up once
+// and keep on their phone or in their browser, in this header.
+export const GUEST_HEADER = "x-coverdit-guest";
 export const TicketSchema = z.object({
   id: z.string().uuid(),
   code: z.string(),

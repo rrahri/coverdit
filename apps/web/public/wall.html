@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A wall on Coverdit</title>
+    <meta name="description" content="What neighbors have covered at this place, waiting for someone who needs it." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Coverdit" />
+    <meta property="og:title" content="It's Covered" />
+    <meta property="og:description" content="For Neighbors in Need" />
+    <meta property="og:image" content="https://coverdit.org/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A shop worker hands a meal to a customer who is showing a code on her phone." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700;800&display=swap"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+  </head>
+  <body class="page">
+    <div class="roof"></div>
+    <div class="awning" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Coverdit home">CoverdIt</a>
+        <nav class="site-nav" aria-label="Sections">
+          <a href="/#how">How it works</a>
+          <a href="/map">Partner map</a>
+          <a href="/locations">Locations</a>
+          <a href="/about">About</a>
+          <a href="/faq">FAQ</a>
+        </nav>
+        <a class="btn btn-navy" href="/signup?for=organization">Open your wall</a>
+      </div>
+    </header>
+    <main class="page-main">
+      <div class="wrap wall-page">
+        <p id="wall-loading" class="note" role="status">Loading the wall…</p>
+        <div id="wall-missing" hidden>
+          <h1>This wall is not here</h1>
+          <p>The place may have closed its wall, or the link may be wrong.</p>
+          <p><a class="btn btn-navy" href="/map">See the partner map</a></p>
+        </div>
+
+        <div id="wall" hidden>
+          <header class="wall-head">
+            <img id="wall-logo" alt="" hidden />
+            <div>
+              <h1 id="wall-name"></h1>
+              <p id="wall-kind" class="note"></p>
+              <p id="wall-address"></p>
+              <p><a id="wall-directions" target="_blank" rel="noopener">Get directions</a></p>
+            </div>
+          </header>
+
+          <section id="tickets" class="tickets" aria-live="polite" hidden></section>
+
+          <p id="wall-status" class="form-error" role="alert" hidden></p>
+          <h2 id="wall-title">Covered and waiting</h2>
+          <p id="wall-lede" class="note">
+            A neighbor has already paid for these. Claim one, then show your code at the counter. Nobody asks why.
+          </p>
+          <ul id="wall-items" class="wall-items"></ul>
+          <p id="wall-empty" class="note" hidden>
+            Nothing is waiting on this wall right now. Look again later.
+          </p>
+          <p id="who" class="note"></p>
+        </div>
+      </div>
+    </main>
+
+    <dialog id="claim-dialog" class="claim-dialog" aria-labelledby="claim-title">
+      <form id="claim-form" novalidate>
+        <h2 id="claim-title">Claim this</h2>
+        <p id="claim-lede" class="note"></p>
+        <div class="field">
+          <label for="claim-email">Email</label>
+          <input id="claim-email" type="email" autocomplete="email" required />
+        </div>
+        <div class="field">
+          <label for="claim-password">Password <span class="hint" id="claim-password-hint">At least 8 characters.</span></label>
+          <input id="claim-password" type="password" autocomplete="new-password" minlength="8" required />
+        </div>
+        <p id="claim-error" class="form-error" role="alert" hidden></p>
+        <button class="btn btn-navy btn-wide" type="submit" id="claim-submit">Create my account and claim</button>
+        <button class="btn-link" type="button" id="claim-switch">I already have an account</button>
+        <div id="claim-guest-part">
+          <p class="or"><span>or</span></p>
+          <button class="btn btn-outline btn-wide" type="button" id="claim-guest">Claim without an account</button>
+          <p class="note" id="claim-guest-note"></p>
+        </div>
+        <button class="btn-link" type="button" id="claim-cancel">Not now</button>
+      </form>
+    </dialog>
+    <footer class="site-footer">
+      <div class="wrap">
+        <span>Coverdit</span>
+        <a href="/map">Partner map</a>
+        <a data-contact href="mailto:hello@coverdit.org">hello@coverdit.org</a>
+      </div>
+    </footer>
+    <script src="/site.js" defer></script>
+    <script src="/app.js" defer></script>
+    <script src="/wall.js" defer></script>
+  </body>
+</html>

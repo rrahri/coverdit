@@ -605,6 +605,152 @@ describe("claiming", () => {
   });
 });
 
+describe("claiming without an account", () => {
+  const guest = (n: number, ip = "9.9.9.9") => ({
+    "x-coverdit-guest": `guest-${n}-${"x".repeat(32)}`,
+    "cf-connecting-ip": ip,
+  });
+
+  it("holds one item for a phone or browser, for less long, and hands it over by code", async () => {
+    const { wallId, owner, addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 0 });
+    await stock(soup, 3);
+    const claim = `/wall/items/${soup}/claim`;
+
+    // A value too short to be a guest's is treated as signed out.
+    expect(
+      (
+        await call(claim, {
+          method: "POST",
+          headers: { "x-coverdit-guest": "short" },
+        })
+      ).status,
+    ).toBe(401);
+    const made = await call(claim, { method: "POST", headers: guest(1) });
+    expect(made.status).toBe(201);
+    const ticket = (await made.json()) as Ticket;
+    const minutes =
+      (new Date(ticket.expiresAt).getTime() - Date.now()) / 60_000;
+    expect(minutes).toBeGreaterThan(28);
+    expect(minutes).toBeLessThan(31);
+    // Only a hash of the guest's value and address is kept.
+    const [unit] = await db
+      .select()
+      .from(schema.wallUnits)
+      .where(eq(schema.wallUnits.id, ticket.id));
+    expect(unit?.heldBy).toBeNull();
+    expect(unit?.heldByGuest).toMatch(/^[0-9a-f]{64}$/);
+    expect(unit?.heldByNet).toMatch(/^[0-9a-f]{64}$/);
+
+    // Their ticket is theirs alone.
+    const mine = await json<{ tickets: Ticket[] }>(
+      call("/tickets", { headers: guest(1) }),
+    );
+    expect(mine.tickets).toMatchObject([{ id: ticket.id }]);
+    expect(
+      (
+        await json<{ tickets: Ticket[] }>(
+          call("/tickets", { headers: guest(2) }),
+        )
+      ).tickets,
+    ).toEqual([]);
+    expect(
+      (
+        await call(`/tickets/${ticket.id}`, {
+          method: "DELETE",
+          headers: guest(2),
+        })
+      ).status,
+    ).toBe(404);
+
+    // One at a time, and one a day by default.
+    expect(
+      (await call(claim, { method: "POST", headers: guest(1) })).status,
+    ).toBe(409);
+    const done = await call(`/business/walls/${wallId}/redeem`, {
+      token: owner.token,
+      body: { code: ticket.code },
+    });
+    expect(done.status).toBe(200);
+    expect(
+      (await call(claim, { method: "POST", headers: guest(1) })).status,
+    ).toBe(429);
+    // Someone else on the same connection still can.
+    expect(
+      (await call(claim, { method: "POST", headers: guest(2) })).status,
+    ).toBe(201);
+  });
+
+  it("keeps to the admin's switch and limits, and a guest can put an item back", async () => {
+    const { addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 0 });
+    await stock(soup, 5);
+    const claim = `/wall/items/${soup}/claim`;
+
+    await saveSettings({ guestClaimsEnabled: false });
+    const off = await call(claim, { method: "POST", headers: guest(1) });
+    expect(off.status).toBe(401);
+    expect(await off.json()).toEqual({ error: "account_needed" });
+    // Someone signed in is not affected.
+    const ana = await person("ana@example.org");
+    expect(
+      (await call(claim, { method: "POST", token: ana.token })).status,
+    ).toBe(201);
+
+    await saveSettings({
+      guestMaxClaimsPerDay: 5,
+      guestMaxClaimsPerNetworkPerDay: 2,
+      guestHoldMinutes: 10,
+    });
+    const first = await call(claim, { method: "POST", headers: guest(1) });
+    const ticket = (await first.json()) as Ticket;
+    expect(
+      (new Date(ticket.expiresAt).getTime() - Date.now()) / 60_000,
+    ).toBeLessThan(11);
+    expect(
+      (
+        await call(`/tickets/${ticket.id}`, {
+          method: "DELETE",
+          headers: guest(1),
+        })
+      ).status,
+    ).toBe(204);
+    expect(
+      (await call(claim, { method: "POST", headers: guest(1) })).status,
+    ).toBe(201);
+    expect(
+      (await call(claim, { method: "POST", headers: guest(2) })).status,
+    ).toBe(201);
+    // The connection has had its two; another connection has not.
+    expect(
+      (await call(claim, { method: "POST", headers: guest(3) })).status,
+    ).toBe(429);
+    expect(
+      (await call(claim, { method: "POST", headers: guest(3, "8.8.8.8") }))
+        .status,
+    ).toBe(201);
+  });
+
+  it("serves a wall's web page at its link", async () => {
+    const asked: string[] = [];
+    const response = await app.request(
+      "/wall/0b5f6f0e-1111-4222-8333-444455556666",
+      {},
+      {
+        ...env,
+        ASSETS: {
+          fetch: async (request: Request) => {
+            asked.push(new URL(request.url).pathname);
+            return new Response("<html>wall</html>");
+          },
+        },
+      },
+    );
+    expect(await response.text()).toContain("wall");
+    expect(asked).toEqual(["/wall"]);
+  });
+});
+
 describe("covering an item", () => {
   const paid = (giftId: string, event = "evt_1") =>
     hook({

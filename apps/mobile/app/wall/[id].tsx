@@ -26,6 +26,8 @@ function claimProblem(err: unknown): string {
       return "You are already holding something. Pick it up or give it back first.";
     case "daily_limit":
       return "You have reached today's limit. Try again tomorrow.";
+    case "account_needed":
+      return "Claiming needs an account right now. Sign in to claim this.";
     case "claims_off":
       return "Claiming is switched off right now.";
     case "unreachable":
@@ -39,7 +41,9 @@ function claimProblem(err: unknown): string {
 export default function Wall() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { config } = useConfig();
-  const { account } = useSession();
+  const { account, beGuest } = useSession();
+  // The item someone signed out has asked for, while they choose how to claim it.
+  const [asking, setAsking] = useState<WallItem | null>(null);
   const [wall, setWall] = useState<WallResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -65,11 +69,17 @@ export default function Wall() {
     }, [load]),
   );
 
-  const claim = async (item: WallItem) => {
-    if (!account) return router.push("/welcome");
+  const claim = async (item: WallItem, asGuest = false) => {
+    if (!account && !asGuest) {
+      // An account is the usual way. Without one is offered beside it.
+      if (!rules.guestClaimsEnabled) return router.push("/welcome");
+      return setAsking(item);
+    }
+    setAsking(null);
     setProblem(null);
     setBusy(item.id);
     try {
+      if (!account) await beGuest();
       await api.claim(item.id);
       router.push("/tickets");
     } catch (err) {
@@ -104,6 +114,42 @@ export default function Wall() {
         </RiseIn>
       ) : null}
       {place?.description ? <Txt>{place.description}</Txt> : null}
+      {asking ? (
+        <RiseIn style={shared.card}>
+          <Txt kind="h2">Claim {asking.name}</Txt>
+          <Txt>
+            With an account your claims follow you to any phone, and items are
+            held for longer.
+          </Txt>
+          <PressScale
+            accessibilityRole="button"
+            onPress={() => router.push("/welcome")}
+            style={shared.solid}
+          >
+            <Txt kind="strong" style={shared.white}>
+              Sign in or create an account
+            </Txt>
+          </PressScale>
+          <PressScale
+            accessibilityRole="button"
+            onPress={() => void claim(asking, true)}
+            style={shared.outline}
+          >
+            <Txt kind="strong">Claim without an account</Txt>
+          </PressScale>
+          <Txt kind="soft">
+            Without an account it is held for {rules.guestHoldMinutes} minutes,
+            on this phone only.
+          </Txt>
+          <PressScale
+            accessibilityRole="button"
+            onPress={() => setAsking(null)}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Txt kind="strong">Not now</Txt>
+          </PressScale>
+        </RiseIn>
+      ) : null}
       {place ? (
         <PressScale
           accessibilityLabel={`Directions to ${place.name}`}

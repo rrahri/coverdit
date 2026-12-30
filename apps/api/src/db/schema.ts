@@ -271,6 +271,10 @@ export const wallUnits = pgTable(
       onDelete: "set null",
     }),
     heldUntil: timestamp("held_until", { withTimezone: true }),
+    // Set instead of heldBy when someone claims without an account: a hash of the
+    // value their phone or browser keeps, and a hash of their internet address.
+    heldByGuest: text("held_by_guest"),
+    heldByNet: text("held_by_net"),
     // Shown on the person's phone and typed in by the business. Not a secret worth
     // hashing: it is useless once redeemed or expired.
     code: text("code"),
@@ -283,6 +287,7 @@ export const wallUnits = pgTable(
   (t) => [
     index("wall_units_item_status_idx").on(t.itemId, t.status),
     index("wall_units_held_by_idx").on(t.heldBy),
+    index("wall_units_held_by_guest_idx").on(t.heldByGuest),
   ],
 );
 
