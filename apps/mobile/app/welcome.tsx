@@ -14,6 +14,11 @@ import { useSession } from "../lib/session";
 import { askApple, askGoogle, googleReady } from "../lib/signIn";
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace("/"));
+// After signing in, everyone starts on the home tab, a business included.
+const home = () => {
+  if (router.canDismiss()) router.dismissAll();
+  router.replace("/");
+};
 
 export default function Welcome() {
   const insets = useSafeAreaInsets();
@@ -39,7 +44,7 @@ export default function Welcome() {
       const request = await ask();
       if (!request) return;
       await signIn(request);
-      leave();
+      home();
     } catch (err) {
       setError(
         err instanceof ApiError && err.code === "email_in_use"

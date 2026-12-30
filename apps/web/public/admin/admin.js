@@ -1126,8 +1126,9 @@ async function loadApp() {
   $("app-tip").value = payments.defaultTipPercent;
   $("app-video-on").checked = welcome.videoEnabled;
   $("app-video-url").value = welcome.videoUrl;
-  $("app-logo-on").checked = loading.videoEnabled;
-  $("app-logo-max").value = loading.maxMs / 1000;
+  $("app-splash-on").checked = loading.videoEnabled;
+  $("app-splash-length").value = loading.logoMs / 1000;
+  $("app-splash-max").value = loading.maxMs / 1000;
   $("app-motion-on").checked = motion.enabled;
   $("app-haptics-on").checked = motion.haptics;
   $("app-speed").value = motion.speed;
@@ -1137,7 +1138,8 @@ $("app-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const error = $("app-form").querySelector(".form-error");
   error.hidden = true;
-  const seconds = number($("app-logo-max").value);
+  const seconds = number($("app-splash-max").value);
+  const logoSeconds = number($("app-splash-length").value);
   const body = {
     payments: {
       enabled: $("app-pay-on").checked,
@@ -1178,7 +1180,8 @@ $("app-form").addEventListener("submit", async (event) => {
       videoUrl: $("app-video-url").value.trim(),
     },
     loading: {
-      videoEnabled: $("app-logo-on").checked,
+      videoEnabled: $("app-splash-on").checked,
+      logoMs: logoSeconds === null ? null : Math.round(logoSeconds * 1000),
       maxMs: seconds === null ? null : Math.round(seconds * 1000),
     },
     motion: {

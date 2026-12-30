@@ -489,8 +489,10 @@ export const AppSettingsSchema = z.object({
   loading: z
     .object({
       videoEnabled: z.boolean().default(true),
-      // The logo video never holds the app back longer than this.
+      // The logo never holds the app back longer than this.
       maxMs: z.number().int().min(0).max(6000).default(2500),
+      // How long the logo takes to arrive and settle before the app shows.
+      logoMs: z.number().int().min(300).max(6000).default(1600),
     })
     .default({}),
   motion: z

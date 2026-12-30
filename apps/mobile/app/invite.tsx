@@ -55,7 +55,7 @@ export default function Invite() {
     try {
       await acceptInvite({ email: address, code: code.trim(), password });
       if (router.canDismiss()) router.dismissAll();
-      router.replace("/manage");
+      router.replace("/");
     } catch (err) {
       setError(message(err));
     } finally {

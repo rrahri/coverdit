@@ -12,7 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Linking } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { LoadingScreen } from "../components/LoadingScreen";
+import { LoadingScreen, SPLASH_COLOR } from "../components/LoadingScreen";
 import { ConfigProvider, useConfig } from "../lib/config";
 import { SessionProvider, useSession } from "../lib/session";
 import { useOtaUpdates } from "../lib/updates";
@@ -64,7 +64,8 @@ function App() {
       {covered ? (
         <LoadingScreen
           ready={ready}
-          playVideo={loading.videoEnabled}
+          play={loading.videoEnabled}
+          logoMs={loading.logoMs}
           maxMs={loading.maxMs}
           onGone={uncover}
         />
@@ -75,7 +76,7 @@ function App() {
 
 function RootLayout() {
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.sky }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: SPLASH_COLOR }}>
       <KeyboardProvider>
         <ConfigProvider>
           <SessionProvider>

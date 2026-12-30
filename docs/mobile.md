@@ -40,7 +40,7 @@ An update only reaches binaries with the same `version`. The Google and Maps var
 
 | File in `apps/mobile/assets/` | Shown | Make it |
 |---|---|---|
-| `video/logo.mp4` | While the app opens, once | Square, about 2 seconds, on a flat `#DFE8F5` background, which is the splash screen's colour |
+| `images/splash.png` | While the app opens, once, before the sign-in screen | The logo on its own flat `#FDF8EE` background, which is also the splash screen's colour. The app animates it; there is no logo video. |
 | `video/welcome.mp4` | Behind the sign-in screen, looping, silent | Tall (9:16), 5 to 15 seconds, last frame matching the first. The lower half is behind the buttons |
 | `images/welcome-poster.jpg` | Before that video starts, or in place of it | The video's first frame |
 
