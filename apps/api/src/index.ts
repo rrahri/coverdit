@@ -13,6 +13,7 @@ import { giftRoutes } from "./routes/gifts";
 import { health } from "./routes/health";
 import {
   getGivePlaceLogo,
+  listGiveCities,
   listGivePlaces,
   listMerchants,
 } from "./routes/merchants";
@@ -67,6 +68,7 @@ app.get("/partners", listPartners);
 app.get("/partners/:id/logo", getPartnerLogo);
 app.get("/merchants", listMerchants);
 app.get("/give/places", listGivePlaces);
+app.get("/give/cities", listGiveCities);
 app.get("/give/places/:id/logo", getGivePlaceLogo);
 app.post("/outreach/unsubscribe", unsubscribe);
 app.get("/outreach/logo/:key", prospectLogo);

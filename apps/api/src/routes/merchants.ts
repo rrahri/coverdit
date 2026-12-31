@@ -1,4 +1,8 @@
-import type { GivePlacesResponse, MerchantsResponse } from "@coverdit/shared";
+import type {
+  GiftCitiesResponse,
+  GivePlacesResponse,
+  MerchantsResponse,
+} from "@coverdit/shared";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { getDb } from "../db/client";
@@ -123,6 +127,41 @@ export async function listGivePlaces(c: Context<{ Bindings: Env }>) {
     .map(({ free: _free, ...place }) => place)
     .sort((a, b) => Number(b.ready) - Number(a.ready));
   const body: GivePlacesResponse = { places };
+  c.header("Cache-Control", await listCacheControl(c.env.DATABASE_URL));
+  return c.json(body);
+}
+
+// The cities a gift that is not tied to one place can be given to: wherever an
+// approved business is. Empty when an admin has switched the choice off.
+export async function listGiveCities(c: Context<{ Bindings: Env }>) {
+  const { payments } = await readAppSettings(c.env.DATABASE_URL);
+  const rows = payments.cityChoiceEnabled
+    ? await getDb(c.env.DATABASE_URL)
+        .select({ city: signups.city, state: signups.state })
+        .from(signups)
+        .where(
+          and(
+            eq(signups.kind, "organization"),
+            isNotNull(signups.approvedAt),
+            isNull(signups.hiddenAt),
+          ),
+        )
+        .limit(2000)
+    : [];
+  // One spelling of each city, whatever case each business typed it in.
+  const seen = new Map<string, { city: string; state: string }>();
+  for (const row of rows) {
+    const city = row.city?.trim();
+    const state = row.state?.trim();
+    if (!city || !state) continue;
+    const key = `${city}|${state}`.toLowerCase();
+    if (!seen.has(key)) seen.set(key, { city, state });
+  }
+  const body: GiftCitiesResponse = {
+    cities: [...seen.values()].sort(
+      (a, b) => a.state.localeCompare(b.state) || a.city.localeCompare(b.city),
+    ),
+  };
   c.header("Cache-Control", await listCacheControl(c.env.DATABASE_URL));
   return c.json(body);
 }

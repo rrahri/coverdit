@@ -6,6 +6,7 @@ import {
   type CreateGiftRequest,
   CreateGiftResponseSchema,
   GUEST_HEADER,
+  GiftCitiesResponseSchema,
   GiftsResponseSchema,
   GivePlacesResponseSchema,
   ManagedWallsResponseSchema,
@@ -181,6 +182,8 @@ const live = {
   createGift: (body: CreateGiftRequest) =>
     request(CreateGiftResponseSchema, "/gifts", { body }),
   gifts: () => request(GiftsResponseSchema, "/gifts"),
+  // The cities a gift not tied to one place can be given to.
+  giveCities: () => request(GiftCitiesResponseSchema, "/give/cities"),
   // Walls: what a place has waiting, claiming one, and the tickets a person holds.
   wall: (id: string) => request(WallResponseSchema, `/merchants/${id}/wall`),
   claim: (itemId: string) =>

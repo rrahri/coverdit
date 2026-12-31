@@ -75,6 +75,19 @@
   // The same choice keeps the same id, so trying again after a dropped
   // connection carries on with one gift. A new choice gets a new id.
   let attempt = { choice: "", id: "" };
+  // Cities a gift not tied to a place can be given to, and the one chosen, as
+  // its place in that list. "" is anywhere in the nation.
+  let cities = [];
+  const THANKS = "coverdit.thanks";
+  const areaChosen = () => cities[Number($("area").value)] ?? null;
+  const areaText = (area) => (area ? `${area.city}, ${area.state}` : null);
+  // The same words as giftThanks in packages/shared; keep the two in step.
+  const giftThanks = (name, area) =>
+    `${name?.trim() ? `Thanks, ${name.trim().split(/\s+/)[0]}.` : "Thank you."} Your gift has been received. We will apply it first come, first served to a person in need${area ? ` in ${area}` : ""}.`;
+  async function thanksText(area) {
+    const me = signedIn() ? await call("/auth/me") : null;
+    return giftThanks(me?.data?.account?.name ?? me?.data?.name ?? null, area);
+  }
   // Stripe's parts, made when a payment is started.
   let stripe = null;
   let elements = null;
@@ -330,7 +343,8 @@
       : "Give any amount";
     $("order-note").textContent = item
       ? `${usd(item.priceCents)} each, at ${place.name}.`
-      : "Not tied to one place. Coverdit puts it toward covering essentials.";
+      : "Not tied to one place. Coverdit applies it, first come, first served, to a person in need.";
+    show("area-part", !item && cities.length > 0);
     show("quantity-part", Boolean(item));
     show("amount-part", !item);
     $("quantity").textContent = String(quantity);
@@ -515,7 +529,8 @@
     try {
       if (!(await account())) return;
       const t = totals();
-      const choice = `${item?.id ?? ""}/${quantity}/${t.gift}/${tip}/${t.feeCents}`;
+      const area = item ? null : areaChosen();
+      const choice = `${item?.id ?? ""}/${quantity}/${t.gift}/${tip}/${t.feeCents}/${areaText(area) ?? ""}`;
       if (attempt.choice !== choice) {
         attempt = { choice, id: crypto.randomUUID() };
       }
@@ -526,8 +541,15 @@
           tipPercent: tip,
           coverFee: coverFee(),
           ...(item ? { itemId: item.id, quantity } : {}),
+          ...(area ? { area } : {}),
         },
       });
+      // Kept for the thank-you, which may be shown after a trip to the bank's
+      // own page and back.
+      sessionStorage.setItem(
+        THANKS,
+        JSON.stringify({ gift: !item, area: areaText(area) }),
+      );
       if (!result.ok) {
         const { error, left } = result.data;
         if (error === "request_id_used") attempt = { choice: "", id: "" };
@@ -566,11 +588,12 @@
     }
   }
 
-  function thank() {
+  async function thank() {
     const what =
       item && place
         ? `${quantity} × ${item.name} will be on the wall at ${place.name} in a moment.`
-        : "Your gift is on its way.";
+        : await thanksText(areaText(areaChosen()));
+    sessionStorage.removeItem(THANKS);
     $("give-thanks-text").textContent =
       `${what} We are emailing your receipt to ${store.get(EMAIL) ?? "you"}.`;
     $("give-thanks-links").replaceChildren(
@@ -630,7 +653,9 @@
             {},
             gift.itemName
               ? `${gift.quantity} × ${gift.itemName}`
-              : "A gift of money",
+              : gift.area
+                ? `A gift for someone in ${gift.area}`
+                : "A gift of money",
           ),
           el(
             "span",
@@ -730,6 +755,7 @@
       payments.minCents;
     startOrder();
   });
+  $("area").addEventListener("change", changed);
   $("amount-typed").addEventListener("input", () => {
     const text = $("amount-typed").value.trim().replace(/^\$/, "");
     amountCents = /^\d+(\.\d{1,2})?$/.test(text)
@@ -776,13 +802,29 @@
     if (params.get("paid")) {
       history.replaceState(null, "", "/give");
       if (params.get("redirect_status") === "succeeded") {
+        let kept = null;
+        try {
+          kept = JSON.parse(sessionStorage.getItem(THANKS) ?? "null");
+        } catch {}
+        sessionStorage.removeItem(THANKS);
+        const what = kept?.gift
+          ? await thanksText(kept.area ?? null)
+          : "Your gift went through.";
         $("give-thanks-text").textContent =
-          `Your gift went through. We are emailing your receipt to ${store.get(EMAIL) ?? "you"}.`;
+          `${what} We are emailing your receipt to ${store.get(EMAIL) ?? "you"}.`;
         show("give-thanks", true);
       } else {
         notPaid = true;
       }
     }
+    const where = await call("/give/cities");
+    cities = where.ok ? (where.data.cities ?? []) : [];
+    $("area").replaceChildren(
+      el("option", { value: "" }, "Anywhere in the nation"),
+      ...cities.map((area, i) =>
+        el("option", { value: String(i) }, areaText(area)),
+      ),
+    );
     const list = await call("/give/places");
     places = list.ok ? list.data.places : [];
     renderPlaces();
