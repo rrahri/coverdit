@@ -1373,6 +1373,7 @@ async function loadApp() {
   $("app-fee").value = payments.feePercent;
   $("app-fee-optional").checked = payments.feeOptional;
   $("app-receipt-email").checked = payments.receiptEmail;
+  $("app-web-giving").checked = payments.webEnabled;
   $("app-video-on").checked = welcome.videoEnabled;
   $("app-video-url").value = welcome.videoUrl;
   $("app-splash-on").checked = loading.videoEnabled;
@@ -1401,6 +1402,7 @@ $("app-form").addEventListener("submit", async (event) => {
       feePercent: Number($("app-fee").value.trim() || Number.NaN),
       feeOptional: $("app-fee-optional").checked,
       receiptEmail: $("app-receipt-email").checked,
+      webEnabled: $("app-web-giving").checked,
     },
     wall: {
       ...savedWall,

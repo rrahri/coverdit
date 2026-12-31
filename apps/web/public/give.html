@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Give | Coverdit</title>
+    <meta name="description" content="Cover a meal, a haircut or another essential at a local business, for a neighbor who needs it." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Coverdit" />
+    <meta property="og:title" content="It's Covered" />
+    <meta property="og:description" content="For Neighbors in Need" />
+    <meta property="og:image" content="https://coverdit.org/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A shop worker hands a meal to a customer who is showing a code on her phone." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.png" type="image/png" sizes="64x64" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700;800&display=swap"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+  </head>
+  <body class="page">
+    <div class="roof"></div>
+    <div class="awning" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Coverdit home">
+          <img src="/wordmark.png" alt="" width="180" height="54" />
+        </a>
+        <nav class="site-nav" aria-label="Sections">
+          <a href="/#how">How it works</a>
+          <a href="/give">Give</a>
+          <a href="/map">Partner map</a>
+          <a href="/locations">Locations</a>
+          <a href="/about">About</a>
+          <a href="/faq">FAQ</a>
+        </nav>
+        <a class="btn btn-navy" href="/signup?for=organization">Try CoverdIt</a>
+      </div>
+    </header>
+    <main class="page-main">
+      <div class="wrap give-page">
+        <h1>Give</h1>
+        <p id="give-loading" class="note" role="status">Loading…</p>
+
+        <div id="give-off" hidden>
+          <p>Giving on the website opens soon. You can already see who has joined on the <a href="/map">partner map</a>.</p>
+        </div>
+
+        <div id="give-main" hidden>
+          <p id="give-who" class="note"></p>
+
+          <div id="give-thanks" class="give-thanks" role="status" hidden>
+            <h2>Thank you.</h2>
+            <p id="give-thanks-text"></p>
+            <p id="give-thanks-links"></p>
+          </div>
+
+          <!-- Step 1: where -->
+          <section id="step-place" aria-labelledby="place-title">
+            <h2 id="place-title">Where?</h2>
+            <p class="note">Choose a place, then what to cover there. A neighbor who needs it claims it and picks it up. Nobody asks why.</p>
+            <div class="field" id="place-search-field" hidden>
+              <label for="place-search">Search by name or town</label>
+              <input id="place-search" type="search" maxlength="60" autocomplete="off" />
+            </div>
+            <ul id="places" class="give-places"></ul>
+            <p id="places-none" class="note" hidden></p>
+            <div id="places-soon-part" hidden>
+              <h3>Coming soon</h3>
+              <p class="note">These places have signed up and are getting ready. You can give there once they open.</p>
+              <ul id="places-soon" class="give-places"></ul>
+            </div>
+            <p id="amount-offer"><button class="btn-link" type="button" id="amount-start">Or give any amount, not tied to one place</button></p>
+          </section>
+
+          <!-- Step 2: what -->
+          <section id="step-item" aria-labelledby="item-title" hidden>
+            <button class="btn-link" type="button" id="item-back">‹ Choose another place</button>
+            <h2 id="item-title"></h2>
+            <p id="item-place-note" class="note"></p>
+            <ul id="items" class="wall-items"></ul>
+            <p id="items-none" class="note" hidden>This place has nothing to cover right now. Look again later.</p>
+          </section>
+
+          <!-- Step 3: how much, who, and paying -->
+          <section id="step-order" aria-labelledby="order-title" hidden>
+            <button class="btn-link" type="button" id="order-back">‹ Back</button>
+            <h2 id="order-title"></h2>
+            <p id="order-note" class="note"></p>
+
+            <div id="order-choices">
+              <div id="quantity-part" class="field">
+                <span class="field-label" id="quantity-label">How many</span>
+                <div class="stepper" role="group" aria-labelledby="quantity-label">
+                  <button class="btn btn-outline" type="button" id="quantity-less" aria-label="One fewer">−</button>
+                  <strong id="quantity" aria-live="polite">1</strong>
+                  <button class="btn btn-outline" type="button" id="quantity-more" aria-label="One more">+</button>
+                </div>
+                <p id="quantity-note" class="note" hidden></p>
+              </div>
+
+              <div id="amount-part" hidden>
+                <span class="field-label" id="amount-label">How much</span>
+                <div id="amount-presets" class="chips" role="group" aria-labelledby="amount-label"></div>
+                <div class="field">
+                  <label for="amount-typed">Or another amount, in dollars</label>
+                  <input id="amount-typed" type="text" inputmode="decimal" maxlength="8" autocomplete="off" />
+                </div>
+                <p id="amount-note" class="note"></p>
+              </div>
+
+              <div id="tip-part">
+                <span class="field-label" id="tip-label">Add a little to help run Coverdit</span>
+                <div id="tips" class="chips" role="group" aria-labelledby="tip-label"></div>
+              </div>
+
+              <label id="fee-part" class="give-check" hidden><input type="checkbox" id="fee" checked /> <span id="fee-text"></span></label>
+              <p id="fee-fixed" class="note" hidden></p>
+            </div>
+
+            <table class="give-bill" aria-label="What you pay">
+              <tbody id="bill"></tbody>
+            </table>
+
+            <!-- An account, asked for only here and only when signed out. -->
+            <div id="account-part" hidden>
+              <h3 id="account-title">Create your account</h3>
+              <p class="note">So we can email your receipt and show you what you have given. The same email and password sign you in to the Coverdit app.</p>
+              <div class="field">
+                <label for="account-email">Email</label>
+                <input id="account-email" type="email" autocomplete="email" />
+              </div>
+              <div class="field" id="account-name-field">
+                <label for="account-name">Your name <span class="hint">Optional.</span></label>
+                <input id="account-name" type="text" autocomplete="name" maxlength="80" />
+              </div>
+              <div class="field">
+                <label for="account-password">Password <span class="hint" id="account-password-hint">At least 8 characters.</span></label>
+                <input id="account-password" type="password" autocomplete="new-password" minlength="8" />
+              </div>
+              <button class="btn-link" type="button" id="account-switch">I already have an account</button>
+            </div>
+
+            <p id="order-error" class="form-error" role="alert" hidden></p>
+            <button class="btn btn-gold btn-wide" type="button" id="order-continue">Continue to payment</button>
+
+            <div id="pay-part" hidden>
+              <h3>Pay</h3>
+              <div id="pay-element"></div>
+              <p id="pay-error" class="form-error" role="alert" hidden></p>
+              <button class="btn btn-gold btn-wide" type="button" id="pay">Pay</button>
+              <button class="btn-link" type="button" id="pay-change">Change what I am giving</button>
+              <p class="note">Your card is handled by Stripe. Coverdit never sees or keeps the number.</p>
+            </div>
+          </section>
+
+          <section id="gifts-part" aria-labelledby="gifts-title" hidden>
+            <h2 id="gifts-title">What you have given</h2>
+            <ul id="gifts" class="give-gifts"></ul>
+          </section>
+
+          <section id="wanted-part" aria-labelledby="wanted-title" hidden>
+            <h2 id="wanted-title">Not on Coverdit yet</h2>
+            <p class="note">Would you cover something at one of these? Tell us, and we will let them know how many neighbors are asking.</p>
+            <ul id="wanted" class="give-places"></ul>
+            <p id="wanted-error" class="form-error" role="alert" hidden></p>
+          </section>
+        </div>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <span>Coverdit</span>
+        <a href="/map">Partner map</a>
+        <a data-contact href="mailto:hello@coverdit.org">hello@coverdit.org</a>
+      </div>
+    </footer>
+    <script src="/site.js" defer></script>
+    <script src="/app.js" defer></script>
+    <script src="/give.js" defer></script>
+  </body>
+</html>

@@ -479,6 +479,9 @@ export const PaymentSettingsSchema = z
     feeOptional: z.boolean().default(true),
     // Email the giver a receipt once Stripe has the money.
     receiptEmail: z.boolean().default(true),
+    // Let people give from the website's Give page as well as in the app. The
+    // page hides itself when this is off; the API takes a gift from either.
+    webEnabled: z.boolean().default(true),
   })
   .refine((p) => p.minCents <= p.maxCents, {
     message: "The smallest gift must not be more than the largest.",

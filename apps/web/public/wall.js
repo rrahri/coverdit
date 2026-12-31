@@ -79,6 +79,7 @@
     guestHoldMinutes: 30,
   };
   let wall = null;
+  let giving = false;
   let tickets = [];
   let wanted = null;
 
@@ -187,6 +188,11 @@
       $("wall-logo").hidden = false;
     }
     $("wall-empty").hidden = wall.items.some((item) => item.available > 0);
+    // Giving on the website: offered when it is on and something here has a price.
+    $("wall-give-link").href = `/give?place=${encodeURIComponent(m.id)}`;
+    $("wall-give").hidden = !(
+      giving && wall.items.some((item) => item.active && item.priceCents > 0)
+    );
     $("wall-items").replaceChildren(
       ...wall.items.map((item) => {
         let picture = null;
@@ -389,6 +395,10 @@
     .then((response) => (response.ok ? response.json() : null))
     .then((config) => {
       if (config?.settings?.wall) settings = config.settings.wall;
+      const pay = config?.settings?.payments;
+      giving = Boolean(
+        pay?.enabled && pay.webEnabled && config.stripePublishableKey,
+      );
     })
     .catch(() => {})
     .finally(load);
