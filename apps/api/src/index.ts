@@ -38,6 +38,7 @@ import {
   appleAppSiteAssociation,
   applePayDomainAssociation,
   assetLinks,
+  stripeApplePayDomainAssociation,
 } from "./routes/wellKnown";
 
 export const app = new Hono<{ Bindings: Env }>();
@@ -105,6 +106,10 @@ app.get("/.well-known/assetlinks.json", assetLinks);
 app.get(
   "/.well-known/apple-developer-merchantid-domain-association.txt",
   applePayDomainAssociation,
+);
+app.get(
+  "/.well-known/apple-developer-merchantid-domain-association",
+  stripeApplePayDomainAssociation,
 );
 
 // Anything without a route above is a website file, or a 404 from the file store.

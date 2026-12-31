@@ -550,6 +550,10 @@ export const PaymentSettingsSchema = z
     // Let people give from the website's Give page as well as in the app. The
     // page hides itself when this is off; the API takes a gift from either.
     webEnabled: z.boolean().default(true),
+    // Offer Apple Pay and Google Pay on the website's Give page, above the
+    // card form, on a phone or browser that has one set up. Off, the page
+    // takes a typed card only.
+    webWalletsEnabled: z.boolean().default(true),
     // Let a gift that is not tied to one place be given to a city where an
     // approved business is. Off, every such gift is for anywhere.
     cityChoiceEnabled: z.boolean().default(true),
