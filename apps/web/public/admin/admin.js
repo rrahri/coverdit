@@ -1645,6 +1645,7 @@ async function loadApp() {
   $("app-fee-optional").checked = payments.feeOptional;
   $("app-receipt-email").checked = payments.receiptEmail;
   $("app-web-giving").checked = payments.webEnabled;
+  $("app-web-wallets").checked = payments.webWalletsEnabled;
   $("app-city-choice").checked = payments.cityChoiceEnabled;
   $("app-video-on").checked = welcome.videoEnabled;
   $("app-video-url").value = welcome.videoUrl;
@@ -1676,6 +1677,7 @@ $("app-form").addEventListener("submit", async (event) => {
       feeOptional: $("app-fee-optional").checked,
       receiptEmail: $("app-receipt-email").checked,
       webEnabled: $("app-web-giving").checked,
+      webWalletsEnabled: $("app-web-wallets").checked,
       cityChoiceEnabled: $("app-city-choice").checked,
     },
     wall: {

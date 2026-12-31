@@ -1578,4 +1578,13 @@ describe("Apple's domain file for Apple Pay on the website", () => {
     );
     expect(decoded).toContain('"domain":"coverdit.org"');
   });
+
+  it("serves Stripe's file at the same name without .txt", async () => {
+    const res = await call(
+      "/.well-known/apple-developer-merchantid-domain-association",
+    );
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toMatch(/^[0-9A-F]{9094}$/);
+  });
 });
