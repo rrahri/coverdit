@@ -1,4 +1,5 @@
 import {
+  COVER_LIMIT_MAX,
   type ChecklistStep,
   type ManagedItem,
   type ManagedWall,
@@ -240,6 +241,7 @@ export function ItemForm({
       description: string;
       priceCents: number;
       active: boolean;
+      coverLimitPerDay: number | null;
     },
     // A photo or video chosen while adding a new item.
     media: PickedMedia | null,
@@ -251,6 +253,10 @@ export function ItemForm({
   const [description, setDescription] = useState(item?.description ?? "");
   const [price, setPrice] = useState(item ? String(item.priceCents / 100) : "");
   const [active, setActive] = useState(item?.active ?? true);
+  const [limit, setLimit] = useState(
+    item?.coverLimitPerDay ? String(item.coverLimitPerDay) : "",
+  );
+  const limits = config.settings.wall.coverLimitsEnabled;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const max = config.settings.wall.maxItemCents;
@@ -265,6 +271,15 @@ export function ItemForm({
         `Enter a price from $0 to ${usdShort(max)}. Use 0 for something you give for free.`,
       );
     }
+    const most = limit.trim() ? Number(limit.trim()) : null;
+    if (
+      most !== null &&
+      (!Number.isInteger(most) || most < 1 || most > COVER_LIMIT_MAX)
+    ) {
+      return setError(
+        `Enter how many can be covered each day, from 1 to ${COVER_LIMIT_MAX}, or leave it empty for no limit.`,
+      );
+    }
     setError(null);
     setBusy(true);
     const saved = await onSave(
@@ -273,6 +288,7 @@ export function ItemForm({
         description: description.trim(),
         priceCents,
         active,
+        coverLimitPerDay: most,
       },
       media,
     );
@@ -282,6 +298,7 @@ export function ItemForm({
       setName("");
       setDescription("");
       setPrice("");
+      setLimit("");
     }
   };
 
@@ -315,6 +332,24 @@ export function ItemForm({
         maxLength={7}
         style={shared.input}
       />
+      {limits ? (
+        <>
+          <TextInput
+            value={limit}
+            onChangeText={setLimit}
+            placeholder="Most covered each day (empty for no limit)"
+            placeholderTextColor={colors.text}
+            accessibilityLabel="The most that givers can cover each day. Leave empty for no limit"
+            keyboardType="number-pad"
+            maxLength={3}
+            style={shared.input}
+          />
+          <Txt kind="soft">
+            How many of these you can take payment for in a day. Givers are
+            stopped at that number, and it starts again each morning.
+          </Txt>
+        </>
+      ) : null}
       {item ? (
         <View style={shared.row}>
           <ToggleSquash
@@ -443,6 +478,9 @@ export function ItemCard({
             {fromGivers > 0 ? ` (${fromGivers} paid for by givers)` : ""}
             {item.held ? `, ${item.held} being held` : ""}
             {item.redeemed ? `, ${item.redeemed} handed over` : ""}
+            {item.coverLimitPerDay !== null && item.coverLeftToday !== null
+              ? `. ${item.coverLeftToday} of ${item.coverLimitPerDay} left to cover today`
+              : ""}
           </Txt>
           {item.active ? null : (
             <Txt kind="soft">Paused: givers cannot cover more.</Txt>

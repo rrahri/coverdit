@@ -18,6 +18,7 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { getDb } from "../db/client";
 import { signups, wallItems, wallUnits } from "../db/schema";
 import type { Env } from "../env";
+import { coverLeft, coveredToday } from "../lib/coverLimit";
 import { sha256Hex } from "../lib/passwords";
 import { afterResponse, pushToManagers } from "../lib/push";
 import { currentUser } from "../lib/userAuth";
@@ -91,6 +92,7 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
       active: wallItems.active,
       mediaKey: wallItems.mediaKey,
       mediaType: wallItems.mediaType,
+      limit: wallItems.coverLimitPerDay,
       available: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsWaiting}))::int`,
     })
     .from(wallItems)
@@ -99,12 +101,25 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
     .groupBy(wallItems.id)
     .orderBy(asc(wallItems.createdAt));
   // A paused item stays up only while some are still waiting to be claimed.
+  const covered = await coveredToday(
+    c.env.DATABASE_URL,
+    rules.coverLimitsEnabled
+      ? rows.filter((item) => item.limit !== null).map((item) => item.id)
+      : [],
+    pickup?.timeZone ?? "",
+    rules.coverHoldMinutes,
+  );
   const items = rows
     .filter((item) => item.active || item.available > 0)
-    .map(({ mediaKey, mediaType, ...item }) => ({
-      ...item,
-      media: itemMedia(mediaKey, mediaType),
-    }));
+    .map(({ mediaKey, mediaType, limit, ...item }) => {
+      const coverLimitPerDay = rules.coverLimitsEnabled ? limit : null;
+      return {
+        ...item,
+        coverLimitPerDay,
+        coverLeftToday: coverLeft(coverLimitPerDay, covered.get(item.id) ?? 0),
+        media: itemMedia(mediaKey, mediaType),
+      };
+    });
 
   const body: WallResponse = {
     merchant: {

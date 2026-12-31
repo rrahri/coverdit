@@ -574,6 +574,13 @@
       value: item?.priceCents ? (item.priceCents / 100).toFixed(2) : "",
       placeholder: "0.00",
     });
+    const most = el("input", {
+      type: "text",
+      inputMode: "numeric",
+      maxLength: 3,
+      value: item?.coverLimitPerDay ? String(item.coverLimitPerDay) : "",
+      placeholder: "No limit",
+    });
     const error = el("p", {
       className: "form-error",
       role: "alert",
@@ -623,6 +630,21 @@
           price,
         ),
       ),
+      el(
+        "div",
+        { className: "field" },
+        el(
+          "label",
+          {},
+          "Most covered each day ",
+          el(
+            "span",
+            { className: "hint" },
+            "How many of these you can take payment for in a day. Givers are stopped at that number, and it starts again each morning. Leave empty for no limit.",
+          ),
+          most,
+        ),
+      ),
       media?.node,
       error,
       el(
@@ -642,11 +664,22 @@
         error.hidden = false;
         return;
       }
+      const limit = most.value.trim() ? Number(most.value.trim()) : null;
+      if (
+        limit !== null &&
+        (!Number.isInteger(limit) || limit < 1 || limit > 500)
+      ) {
+        error.textContent =
+          "Write how many can be covered each day, from 1 to 500, or leave it empty for no limit.";
+        error.hidden = false;
+        return;
+      }
       const body = {
         name: name.value.trim(),
         description: words.value.trim() || undefined,
         priceCents: cents,
         active: item?.active ?? true,
+        coverLimitPerDay: limit,
       };
       const file = media?.file();
       const button = form.querySelector("button[type=submit]");
@@ -701,6 +734,9 @@
       fromGivers > 0 ? `${fromGivers} paid for by neighbors` : null,
       item.held ? `${item.held} being held` : null,
       item.redeemed ? `${item.redeemed} handed over` : null,
+      item.coverLimitPerDay != null && item.coverLeftToday != null
+        ? `${item.coverLeftToday} of ${item.coverLimitPerDay} left to cover today`
+        : null,
     ]
       .filter(Boolean)
       .join(", ");

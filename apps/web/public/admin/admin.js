@@ -1333,6 +1333,8 @@ async function loadApp() {
   $("app-guest-on").checked = wall.guestClaimsEnabled;
   $("app-pickup-on").checked = wall.pickupTimesEnforced;
   $("app-last-claim").value = wall.lastClaimMinutes;
+  $("app-cover-limits").checked = wall.coverLimitsEnabled;
+  $("app-cover-hold").value = wall.coverHoldMinutes;
   $("app-guest-hold").value = wall.guestHoldMinutes;
   $("app-guest-per-day").value = wall.guestMaxClaimsPerDay;
   $("app-guest-per-net").value = wall.guestMaxClaimsPerNetworkPerDay;
@@ -1386,6 +1388,8 @@ $("app-form").addEventListener("submit", async (event) => {
       guestClaimsEnabled: $("app-guest-on").checked,
       pickupTimesEnforced: $("app-pickup-on").checked,
       lastClaimMinutes: number($("app-last-claim").value),
+      coverLimitsEnabled: $("app-cover-limits").checked,
+      coverHoldMinutes: number($("app-cover-hold").value),
       guestHoldMinutes: number($("app-guest-hold").value),
       guestMaxClaimsPerDay: number($("app-guest-per-day").value),
       guestMaxClaimsPerNetworkPerDay: number($("app-guest-per-net").value),

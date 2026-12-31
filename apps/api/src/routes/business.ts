@@ -40,6 +40,7 @@ import {
   wallManagers,
   wallUnits,
 } from "../db/schema";
+import { coverLeft, coveredToday } from "../lib/coverLimit";
 import { createInvite } from "../lib/invites";
 import { logger } from "../lib/logger";
 import { logoBytes, logoHeaders } from "../lib/logo";
@@ -224,6 +225,7 @@ businessRoutes.get("/", async (c) => {
       active: wallItems.active,
       mediaKey: wallItems.mediaKey,
       mediaType: wallItems.mediaType,
+      coverLimitPerDay: wallItems.coverLimitPerDay,
       available: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsWaiting}))::int`,
       ownStock: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsWaiting} and ${wallUnits.giftId} is null))::int`,
       held: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsHeld}))::int`,
@@ -247,6 +249,28 @@ businessRoutes.get("/", async (c) => {
     .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
     .where(and(inArray(wallItems.signupId, ids), unitIsHeld))
     .orderBy(asc(wallUnits.heldUntil));
+
+  // How many of each limited item are left to cover today, on each place's clock.
+  const left = new Map<string, number>();
+  if (wallSettings.coverLimitsEnabled) {
+    for (const place of places) {
+      const limited = items.filter(
+        (item) => item.signupId === place.id && item.coverLimitPerDay !== null,
+      );
+      const covered = await coveredToday(
+        c.env.DATABASE_URL,
+        limited.map((item) => item.id),
+        storedPickup(place.pickup)?.timeZone ?? "",
+        wallSettings.coverHoldMinutes,
+      );
+      for (const item of limited) {
+        left.set(
+          item.id,
+          coverLeft(item.coverLimitPerDay, covered.get(item.id) ?? 0) ?? 0,
+        );
+      }
+    }
+  }
 
   const body: ManagedWallsResponse = {
     pending,
@@ -289,6 +313,7 @@ businessRoutes.get("/", async (c) => {
             const media = itemMedia(mediaKey, mediaType);
             return {
               ...item,
+              coverLeftToday: left.get(item.id) ?? null,
               // The business's own address for it, which needs its session and
               // works before approval. The end changes with the file.
               media: media && {
@@ -384,6 +409,7 @@ businessRoutes.post(
         description: parsed.data.description || null,
         priceCents: parsed.data.priceCents,
         active: parsed.data.active,
+        coverLimitPerDay: parsed.data.coverLimitPerDay ?? null,
       })
       .returning({ id: wallItems.id });
     return c.json({ id: item?.id }, 201);
@@ -409,6 +435,10 @@ businessRoutes.put("/items/:itemId", requireItem, allow("items"), async (c) => {
       description: parsed.data.description || null,
       priceCents: parsed.data.priceCents,
       active: parsed.data.active,
+      // Left out means leave it as it is.
+      ...(parsed.data.coverLimitPerDay === undefined
+        ? {}
+        : { coverLimitPerDay: parsed.data.coverLimitPerDay }),
     })
     .where(eq(wallItems.id, c.var.item.id));
   return c.json({ ok: true });

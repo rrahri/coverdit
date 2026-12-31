@@ -1,0 +1,1 @@
+ALTER TABLE "wall_items" ADD COLUMN "cover_limit_per_day" integer;
