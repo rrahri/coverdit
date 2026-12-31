@@ -11,7 +11,12 @@ import { businessRoutes } from "./routes/business";
 import { giftRoutes } from "./routes/gifts";
 import { health } from "./routes/health";
 import { listGivePlaces, listMerchants } from "./routes/merchants";
-import { prospectLogo, unsubscribe, wantedRoutes } from "./routes/outreach";
+import {
+  prospectLogo,
+  runFollowUps,
+  unsubscribe,
+  wantedRoutes,
+} from "./routes/outreach";
 import { getPartnerLogo, listPartners } from "./routes/partners";
 import { pushRoutes } from "./routes/push";
 import { getTicketQr } from "./routes/qr";
@@ -111,5 +116,11 @@ export default Sentry.withSentry(
     dsn: env.SENTRY_DSN,
     tracesSampleRate: 0.1,
   }),
-  app,
+  {
+    fetch: app.fetch,
+    // Once a day, from the schedule in wrangler.jsonc.
+    scheduled: (_event, env, ctx) => {
+      ctx.waitUntil(runFollowUps(env));
+    },
+  } satisfies ExportedHandler<Env>,
 );

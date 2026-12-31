@@ -1102,8 +1102,9 @@ describe("prospects and invitations", () => {
         html: string;
       };
     const withCount = await preview();
+    // Fade Barbers was written to once already, so its next is a reminder.
     expect(withCount.subject).toBe(
-      "1 giver wants to cover something at Fade Barbers",
+      "A reminder: 1 giver wants to cover something at Fade Barbers",
     );
     const theirs = withCount.html.indexOf(`https://coverdit.org${logoUrl}`);
     expect(theirs).toBeGreaterThan(-1);
@@ -1112,7 +1113,7 @@ describe("prospects and invitations", () => {
     await db.delete(schema.prospectInterest);
     const plain = await preview();
     expect(plain.subject).toBe(
-      "Let Fade Barbers offer something to a neighbor <i>today</i>",
+      "A reminder: Let Fade Barbers offer something to a neighbor <i>today</i>",
     );
     expect(plain.html).toContain("&lt;i&gt;today&lt;/i&gt;");
     expect(plain.html).not.toContain("<i>today</i>");
@@ -1129,6 +1130,83 @@ describe("prospects and invitations", () => {
     expect(files.size).toBe(0);
     expect((await preview()).html).not.toContain("/outreach/logo/");
     await outreach({ postalAddress: "1 Main St, Atlanta, GA" });
+  });
+
+  it("follows up on its own once switched on, never first, and counts the stages", async () => {
+    const { runFollowUps } = await import("./routes/outreach");
+    const run = () =>
+      runFollowUps({ ...env, EMAIL } as unknown as Parameters<
+        typeof runFollowUps
+      >[0]);
+    const address = { postalAddress: "1 Main St, Atlanta, GA" };
+    const backdate = (email: string, days: number) =>
+      db
+        .update(schema.outreachSends)
+        .set({ sentAt: new Date(Date.now() - days * 86_400_000) })
+        .where(eq(schema.outreachSends.email, email));
+    mail.length = 0;
+    await db.delete(schema.prospectInterest);
+    await post("/prospects", {
+      organizationName: "Never Written",
+      email: "new@never.example",
+      items: "soup",
+    });
+    // Fade Barbers has had one email; make it old enough for another.
+    await backdate("hi@fade.example", 20);
+
+    // Off by default, however long it has been.
+    await outreach(address);
+    expect(await run()).toBe(0);
+    expect(mail).toHaveLength(0);
+
+    // On: Fade is written to, as a reminder. Never Written has had no first
+    // email from an admin, and Rosa's asked us to stop, so neither is.
+    await outreach({ ...address, followUps: true });
+    type Funnel = {
+      listed: number;
+      emailed: number;
+      converted: number;
+      optedOut: number;
+      followUpDue: number;
+    };
+    const funnel = async () =>
+      ((await list()) as unknown as { funnel: Funnel }).funnel;
+    expect(await funnel()).toMatchObject({ followUpDue: 1, optedOut: 1 });
+    expect(await run()).toBe(1);
+    expect(mail.map((sent) => sent.to)).toEqual(["hi@fade.example"]);
+    expect(mail[0]?.subject).toMatch(/^A reminder: /);
+    expect(mail[0]?.text).toContain("We wrote a little while ago");
+    expect(mail[0]?.text).toContain("coverdit.org/unsubscribe?t=");
+
+    // Nothing more the same day: the gap holds for the job as for an admin.
+    expect(await run()).toBe(0);
+    expect(await funnel()).toMatchObject({ followUpDue: 0 });
+
+    // The third is the last allowed, and says so. After it, no more ever go.
+    await backdate("hi@fade.example", 20);
+    expect(await run()).toBe(1);
+    expect(mail[1]?.text).toContain("this is the last time we will");
+    await backdate("hi@fade.example", 400);
+    expect(await run()).toBe(0);
+    expect(mail).toHaveLength(2);
+
+    // The activity log says these went on their own.
+    const log = await db
+      .select({ by: schema.auditLog.adminEmail })
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, "outreach_followup_sent"));
+    expect(log).toEqual([{ by: "automatic" }, { by: "automatic" }]);
+
+    // The counts: everyone listed, and who has been emailed.
+    const counts = await funnel();
+    const rows = (await list()).rows;
+    expect(counts.listed).toBe(rows.length);
+    expect(counts.emailed).toBe(
+      rows.filter(
+        (row) => (row as unknown as { emailsSent: number }).emailsSent > 0,
+      ).length,
+    );
+    await outreach(address);
   });
 
   it("writes differently to a business that signed up and is not approved", async () => {

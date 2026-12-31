@@ -1252,6 +1252,7 @@ const APP_FIELDS = [
   ["outreach.minDaysBetween", "the days between invitations (1 to 365)"],
   ["outreach.maxEmails", "the most invitations to one business (1 to 10)"],
   ["outreach.minInterested", "how many neighbors must ask first (0 to 1000)"],
+  ["outreach.followUpsPerDay", "the most follow-ups in one day (1 to 25)"],
   ["outreach.mission", "what Coverdit is for (up to 600 characters)"],
   [
     "outreach.opening",
@@ -1324,6 +1325,8 @@ async function loadApp() {
   $("app-outreach-max").value = outreach.maxEmails;
   $("app-outreach-ask").checked = outreach.askNeighbors;
   $("app-outreach-min").value = outreach.minInterested;
+  $("app-outreach-follow").checked = outreach.followUps;
+  $("app-outreach-follow-max").value = outreach.followUpsPerDay;
   $("app-checklist-on").checked = business.checklistEnabled;
   $("app-logo-on").checked = business.logoUploadEnabled;
   $("app-logo-max").value = business.maxLogoMb;
@@ -1451,6 +1454,10 @@ $("app-form").addEventListener("submit", async (event) => {
       maxEmails: Number($("app-outreach-max").value.trim() || Number.NaN),
       askNeighbors: $("app-outreach-ask").checked,
       minInterested: Number($("app-outreach-min").value.trim() || Number.NaN),
+      followUps: $("app-outreach-follow").checked,
+      followUpsPerDay: Number(
+        $("app-outreach-follow-max").value.trim() || Number.NaN,
+      ),
     },
     welcome: {
       videoEnabled: $("app-video-on").checked,
@@ -1518,6 +1525,7 @@ const ACTIONS = {
   prospect_logo_set: ["Added a logo to a prospect:", "add"],
   prospect_logo_removed: ["Removed a prospect's logo:", "remove"],
   outreach_sent: ["Sent an invitation to", "add"],
+  outreach_followup_sent: ["A follow-up went on its own to", "add"],
   outreach_opted_out: ["Put on the do-not-contact list:", "remove"],
   wall_manager_removed: ["Stopped an app account managing a wall:", "remove"],
 };
@@ -1662,12 +1670,60 @@ async function loadProspects() {
     : !hasAddress
       ? "Nothing can be sent yet: add Coverdit's postal address under App, Inviting businesses. Every invitation must carry one."
       : "";
+  prospectRows = rows;
+  const { funnel } = result.data;
+  const share = (part, whole) =>
+    whole ? ` (${Math.round((part / whole) * 100)}%)` : "";
+  $("prospects-funnel").replaceChildren(
+    ...[
+      ["On the list", funnel.listed],
+      ["Emailed", funnel.emailed],
+      [
+        "Signed up after an email",
+        `${funnel.converted}${share(funnel.converted, funnel.emailed)}`,
+      ],
+      ["Signed up, not approved", funnel.applied],
+      ["Approved", funnel.approved],
+      ["Asked us to stop", funnel.optedOut],
+      ["Neighbors asking in the app", funnel.interested],
+    ].map(([label, value]) =>
+      el("div", {}, el("dt", {}, label), el("dd", {}, String(value))),
+    ),
+  );
+  const due = funnel.followUpDue;
+  $("prospects-follow").textContent =
+    `${due} already emailed ${due === 1 ? "business" : "businesses"} may be written to again now. ${
+      result.data.followUps
+        ? "Follow-ups go on their own once a day."
+        : "Follow-ups are not sent on their own; you can switch that on under App, Inviting businesses."
+    }`;
+  showProspects();
+}
+
+// The list, narrowed to what the filter asks for.
+let prospectRows = [];
+const PROSPECT_FILTERS = {
+  all: () => true,
+  new: (row) => row.emailsSent === 0 && row.stage === "not_started",
+  emailed: (row) => row.emailsSent > 0 && row.stage === "not_started",
+  due: (row) => row.emailsSent > 0 && row.blocked === null,
+  applied: (row) => row.stage === "applied",
+  approved: (row) => row.stage === "approved",
+  stopped: (row) => row.optedOut,
+};
+function showProspects() {
+  const rows = prospectRows.filter(
+    PROSPECT_FILTERS[$("prospects-filter").value] ?? PROSPECT_FILTERS.all,
+  );
   $("prospects-count").textContent =
-    rows.length === 0
+    prospectRows.length === 0
       ? "Nobody on the list yet."
-      : `${rows.length} on the list.`;
+      : rows.length === prospectRows.length
+        ? `${rows.length} on the list.`
+        : `Showing ${rows.length} of ${prospectRows.length}.`;
   $("prospects").replaceChildren(...rows.map(prospectRow));
 }
+$("prospects-filter").addEventListener("change", showProspects);
 
 function prospectRow(row) {
   const sent =

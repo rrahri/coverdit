@@ -3,6 +3,9 @@
   "name": "coverdit-api",
   "main": "src/index.ts",
   "compatibility_date": "2025-01-01",
+  // Once a day, at 15:17 UTC (late morning in the eastern US): follow-up
+  // invitations to businesses, when an admin has switched them on.
+  "triggers": { "crons": ["17 15 * * *"] },
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   // The website in apps/web/public. The Worker code runs first, so it can redirect

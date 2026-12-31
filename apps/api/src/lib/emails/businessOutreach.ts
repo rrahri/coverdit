@@ -35,6 +35,10 @@ export function businessOutreach(details: {
   contactName: string;
   items: string;
   givers: number;
+  // How many invitations this address has had before this one, and the most it
+  // may ever get. A later one says it is a reminder; the last says it is the last.
+  sentBefore: number;
+  maxEmails: number;
   opening: string;
   mission: string;
   postalAddress: string;
@@ -84,17 +88,26 @@ export function businessOutreach(details: {
   const help = details.contactEmail
     ? `Questions? Write to ${details.contactEmail}.`
     : "";
+  const reminder = details.sentBefore > 0;
+  const last = reminder && details.sentBefore + 1 >= details.maxEmails;
+  const again = last
+    ? "We wrote before, and this is the last time we will. "
+    : reminder
+      ? "We wrote a little while ago and wanted to ask once more. "
+      : "";
   const smallPrint = `You are getting this because Coverdit would like ${business} as a partner. If that is not for you, use the link below and we will not write again.`;
 
   return {
     to: details.to,
-    subject: applied ? `${business}: a few steps left on Coverdit` : subject,
+    subject: `${reminder ? "A reminder: " : ""}${
+      applied ? `${business}: a few steps left on Coverdit` : subject
+    }`,
     html: layout({
-      preview: opening,
+      preview: again + opening,
       heading: applied
         ? "You are nearly there."
         : "Your community wants to help.",
-      intro: `${safe(hello)} ${wantHtml} ${safe(details.mission)}`,
+      intro: `${safe(hello)} ${again}${wantHtml} ${safe(details.mission)}`,
       partner: details.logoUrl
         ? { logoUrl: details.logoUrl, name: business }
         : undefined,
@@ -111,7 +124,7 @@ export function businessOutreach(details: {
     text: [
       hello,
       "",
-      opening,
+      again + opening,
       "",
       details.mission,
       "",

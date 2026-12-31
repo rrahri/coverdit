@@ -602,3 +602,29 @@
   border: 1.5px solid var(--line);
   border-radius: 10px;
 }
+
+/* Where the list of businesses to invite stands, as a row of numbers. */
+.funnel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.funnel div {
+  padding: 12px;
+  background: var(--white);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.funnel dt {
+  font-size: 0.85rem;
+}
+
+.funnel dd {
+  margin: 4px 0 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--navy);
+}
