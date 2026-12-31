@@ -6,6 +6,7 @@ import {
   type AdminSignup,
   type AdminUser,
   AppSettingsSchema,
+  ApplyGiftRequestSchema,
   type AuditEntry,
   OnboardingEmailInputSchema,
   SignupEmailInputSchema,
@@ -96,6 +97,8 @@ admin.get("/gifts", requireAdmin, async (c) => {
         state: gifts.state,
         count: sql<number>`count(*)::int`,
         giftCents: sql<number>`coalesce(sum(${gifts.giftCents}), 0)::int`,
+        appliedCount: sql<number>`count(${gifts.appliedAt})::int`,
+        appliedCents: sql<number>`coalesce(sum(${gifts.giftCents}) filter (where ${gifts.appliedAt} is not null), 0)::int`,
       })
       .from(gifts)
       .where(and(general, eq(gifts.status, "paid")))
@@ -113,6 +116,9 @@ admin.get("/gifts", requireAdmin, async (c) => {
         createdAt: gifts.createdAt,
         giverEmail: users.email,
         giverName: users.name,
+        appliedAt: gifts.appliedAt,
+        appliedBy: gifts.appliedBy,
+        appliedNote: gifts.appliedNote,
       })
       .from(gifts)
       .leftJoin(users, eq(users.id, gifts.userId))
@@ -130,6 +136,8 @@ admin.get("/gifts", requireAdmin, async (c) => {
         area: areaOf(row),
         count: row.count,
         giftCents: row.giftCents,
+        appliedCount: row.appliedCount,
+        appliedCents: row.appliedCents,
       }))
       // Anywhere first, then the cities by name.
       .sort((a, b) =>
@@ -149,9 +157,73 @@ admin.get("/gifts", requireAdmin, async (c) => {
       paidAt: (row.paidAt ?? row.createdAt).toISOString(),
       giverEmail: row.giverEmail,
       giverName: row.giverName,
+      appliedAt: row.appliedAt?.toISOString() ?? null,
+      appliedBy: row.appliedBy,
+      appliedNote: row.appliedNote,
     })),
   };
   return c.json(body);
+});
+
+const GIFT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// A gift an admin may mark: paid, and not one that covered an item.
+const appliable = (id: string) =>
+  and(
+    eq(gifts.id, id),
+    isNull(gifts.itemId),
+    isNull(gifts.itemName),
+    eq(gifts.status, "paid"),
+  );
+
+// Marks a gift as used to help someone. Only a gift that is paid and not yet
+// applied, so two admins pressing at once record it once.
+admin.post("/gifts/:id/apply", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!GIFT_ID.test(id)) return c.json({ error: "not_found" }, 404);
+  const parsed = ApplyGiftRequestSchema.safeParse(
+    await c.req.json().catch(() => ({})),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const note = parsed.data.note || null;
+  const [done] = await getDb(c.env.DATABASE_URL)
+    .update(gifts)
+    .set({
+      appliedAt: new Date(),
+      appliedBy: c.var.admin.email,
+      appliedNote: note,
+    })
+    .where(and(appliable(id), isNull(gifts.appliedAt)))
+    .returning({ giftCents: gifts.giftCents });
+  if (!done) return c.json({ error: "not_found" }, 404);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "gift_applied",
+    id,
+    `$${(done.giftCents / 100).toFixed(2)}${note ? `: ${note}` : ""}`,
+  );
+  return c.json({ ok: true });
+});
+
+// Takes the mark off again, for one made by mistake.
+admin.delete("/gifts/:id/apply", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!GIFT_ID.test(id)) return c.json({ error: "not_found" }, 404);
+  const [done] = await getDb(c.env.DATABASE_URL)
+    .update(gifts)
+    .set({ appliedAt: null, appliedBy: null, appliedNote: null })
+    .where(and(eq(gifts.id, id), isNotNull(gifts.appliedAt)))
+    .returning({ giftCents: gifts.giftCents });
+  if (!done) return c.json({ error: "not_found" }, 404);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "gift_unapplied",
+    id,
+    `$${(done.giftCents / 100).toFixed(2)}`,
+  );
+  return c.json({ ok: true });
 });
 
 admin.route("/", outreachAdmin);

@@ -346,8 +346,17 @@ export const AdminGiftSchema = z.object({
   // Null once the giver's account has been deleted.
   giverEmail: z.string().nullable(),
   giverName: z.string().nullable(),
+  // Set once an admin has marked the gift as used to help someone.
+  appliedAt: z.string().nullable(),
+  appliedBy: z.string().nullable(),
+  appliedNote: z.string().nullable(),
 });
 export type AdminGift = z.infer<typeof AdminGiftSchema>;
+// What an admin sends to mark a gift applied. The note says what it went to,
+// such as "Two meals at Corner Cafe", and never who received it.
+export const ApplyGiftRequestSchema = z.object({
+  note: z.string().trim().max(200).optional(),
+});
 export const AdminGiftsResponseSchema = z.object({
   // One line for each city, and one with `area` null for anywhere. Refunded
   // gifts are left out of the counts and sums.
@@ -356,6 +365,9 @@ export const AdminGiftsResponseSchema = z.object({
       area: z.string().nullable(),
       count: z.number().int(),
       giftCents: z.number().int(),
+      // How much of that an admin has marked as applied.
+      appliedCount: z.number().int(),
+      appliedCents: z.number().int(),
     }),
   ),
   // The latest, newest first.
