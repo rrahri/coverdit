@@ -96,14 +96,32 @@
   // ---- Amounts, worked out the way the API does (packages/shared giftTotals)
 
   const coverFee = () => $("fee").checked || !payments.feeOptional;
-  const feePercent = () =>
-    payments.feeEnabled && coverFee() ? payments.feePercent : 0;
+  const feeOn = () => payments.feeEnabled && coverFee();
+  const feeFixed = () => payments.feeFixedCents ?? 0;
+  const feeRate = () =>
+    [
+      payments.feePercent > 0 ? `${payments.feePercent}%` : "",
+      feeFixed() > 0 ? usd(feeFixed()) : "",
+    ]
+      .filter(Boolean)
+      .join(" + ");
   const giftCents = () => (item ? item.priceCents * quantity : amountCents);
   function totals() {
     const gift = giftCents() ?? 0;
     const tipCents = Math.round((gift * (tip ?? 0)) / 100);
-    const feeCents = Math.round(((gift + tipCents) * feePercent()) / 100);
-    return { gift, tipCents, feeCents, total: gift + tipCents + feeCents };
+    // The card company takes its percent of the whole charge, fee included,
+    // plus a fixed amount, so the charge is made large enough that the gift and
+    // the extra are what is left.
+    const kept = gift + tipCents;
+    const charged =
+      feeOn() && kept > 0 && (payments.feePercent > 0 || feeFixed() > 0)
+        ? Math.ceil(
+            Math.round(
+              ((kept + feeFixed()) / (1 - payments.feePercent / 100)) * 1e6,
+            ) / 1e6,
+          )
+        : kept;
+    return { gift, tipCents, feeCents: charged - kept, total: charged };
   }
   const mostItems = () =>
     item
@@ -389,9 +407,9 @@
     show("fee-fixed", payments.feeEnabled && !payments.feeOptional);
     const t = totals();
     $("fee-text").textContent =
-      `Cover the card processing fee (${payments.feePercent}%), so the whole gift goes through`;
+      `Cover the card processing fee (${feeRate()}), so the whole gift arrives`;
     $("fee-fixed").textContent =
-      `A card processing fee of ${payments.feePercent}% is added to every gift.`;
+      `The card company charges ${feeRate()} on every payment. This is added so your whole gift arrives.`;
     const line = (label, cents, total) =>
       el(
         "tr",

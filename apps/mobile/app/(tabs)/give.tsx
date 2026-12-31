@@ -5,7 +5,8 @@ import {
   type Merchant,
   type WallItem,
   areaText,
-  giftFeePercent,
+  feeRateText,
+  giftFee,
   giftThanks,
   giftTotals,
 } from "@coverdit/shared";
@@ -172,7 +173,7 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
   const totals = giftTotals(
     allowed && giftCents !== null ? giftCents : 0,
     tip,
-    giftFeePercent(payments, coverFee),
+    giftFee(payments, coverFee),
   );
 
   // The same choice keeps the same id, so trying again after a dropped connection or a
@@ -371,7 +372,7 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
         )}
       />
 
-      {payments.feeEnabled && payments.feePercent > 0 ? (
+      {payments.feeEnabled && feeRateText(payments) ? (
         <>
           <Txt kind="h2">Processing fee</Txt>
           <View style={styles.fee}>
@@ -379,11 +380,11 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
               <ToggleSquash
                 value={feeOn}
                 onChange={setFeeOn}
-                label={`Add ${payments.feePercent}% to cover the cost of taking the payment`}
+                label="Add the card processing fee, so your whole gift arrives"
               />
             ) : null}
             <Txt style={styles.grow}>
-              {`Add ${payments.feePercent}% to cover the cost of taking the payment${totals.feeCents ? `: ${usd(totals.feeCents)}` : ""}`}
+              {`The card company charges ${feeRateText(payments)}. This is added so your whole gift arrives${totals.feeCents ? `: ${usd(totals.feeCents)}` : ""}`}
             </Txt>
           </View>
         </>

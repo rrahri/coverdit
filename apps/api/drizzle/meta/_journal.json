@@ -197,6 +197,13 @@
       "when": 1798752297524,
       "tag": "0027_bumpy_pet_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798752571163,
+      "tag": "0028_full_processing_fee",
+      "breakpoints": true
     }
   ]
 }
