@@ -346,15 +346,25 @@ export const AdminGiftSchema = z.object({
   // Null once the giver's account has been deleted.
   giverEmail: z.string().nullable(),
   giverName: z.string().nullable(),
-  // Set once an admin has marked the gift as used to help someone.
-  appliedAt: z.string().nullable(),
-  appliedBy: z.string().nullable(),
-  appliedNote: z.string().nullable(),
+  // How much of it an admin has used to help someone, and each use. A gift can
+  // be split across several; together they never come to more than the gift.
+  appliedCents: z.number().int(),
+  applications: z.array(
+    z.object({
+      id: z.string().uuid(),
+      cents: z.number().int(),
+      note: z.string().nullable(),
+      appliedBy: z.string(),
+      appliedAt: z.string(),
+    }),
+  ),
 });
 export type AdminGift = z.infer<typeof AdminGiftSchema>;
-// What an admin sends to mark a gift applied. The note says what it went to,
-// such as "Two meals at Corner Cafe", and never who received it.
+// What an admin sends to apply a gift: how much of it, or nothing for all that
+// is left. The note says what it went to, such as "Two meals at Corner Cafe",
+// and never who received it.
 export const ApplyGiftRequestSchema = z.object({
+  cents: z.number().int().positive().optional(),
   note: z.string().trim().max(200).optional(),
 });
 export const AdminGiftsResponseSchema = z.object({
@@ -365,8 +375,7 @@ export const AdminGiftsResponseSchema = z.object({
       area: z.string().nullable(),
       count: z.number().int(),
       giftCents: z.number().int(),
-      // How much of that an admin has marked as applied.
-      appliedCount: z.number().int(),
+      // How much of that an admin has applied.
       appliedCents: z.number().int(),
     }),
   ),
