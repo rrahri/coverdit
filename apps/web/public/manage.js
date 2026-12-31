@@ -956,6 +956,45 @@
             open.disabled = false;
           }
         });
+        // What may be shown of where the money goes, and a way to disconnect it.
+        const bank = data.account.bank;
+        const paidTo = bank
+          ? el(
+              "p",
+              {},
+              el("strong", {}, `${bank.name ?? "Account"} ···· ${bank.last4}`),
+              bank.holder ? ` · in the name of ${bank.holder}` : "",
+            )
+          : null;
+        const cut = data.account.canDisconnect
+          ? el(
+              "button",
+              { type: "button", className: "btn-link" },
+              "Disconnect this payout account",
+            )
+          : null;
+        cut?.addEventListener("click", async () => {
+          if (
+            !confirm(
+              "Disconnect your payout account?\n\nAnything you are owed for items already handed over is sent to this account first. After that, money for items you hand over waits with Coverdit until you connect an account again.",
+            )
+          ) {
+            return;
+          }
+          problem.hidden = true;
+          cut.disabled = true;
+          try {
+            await call(`/business/walls/${wall.id}/payout-account`, {
+              method: "DELETE",
+            });
+            card.replaceWith(moneyCard(wall));
+          } catch (err) {
+            if (err.message === "signed_out") return;
+            problem.textContent = "That did not disconnect. Please try again.";
+            problem.hidden = false;
+            cut.disabled = false;
+          }
+        });
         // Money, so nothing reads "Free" as a price does.
         const money = (cents) => `$${(cents / 100).toFixed(2)}`;
         const line = (label, cents) =>
@@ -968,7 +1007,9 @@
         body.replaceChildren(
           el("h4", {}, title),
           el("p", { className: "note" }, words),
+          ...(paidTo ? [paidTo] : []),
           ...(open ? [open] : []),
+          ...(cut ? [el("p", {}, cut)] : []),
           problem,
           el("h4", {}, "Paid for by neighbors"),
           line("Handed over", data.handedOverCents),

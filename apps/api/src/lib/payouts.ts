@@ -25,13 +25,45 @@ type Place = {
   id: string;
   stripeAccountId: string | null;
   stripePayoutsReady: boolean;
+  stripeAccountResets: number;
 };
+
+// A name with all but each word's first letter hidden: "Rosa Diaz" is "R••• D•••".
+const masked = (name: string) =>
+  name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => `${[...word][0]}•••`)
+    .join(" ");
+
+// What may be shown of where the money goes. Stripe never gives us the whole
+// number, and what it does give is cut down again here.
+function bankOf(account: Stripe.Account): PayoutAccount["bank"] {
+  const first = account.external_accounts?.data?.[0];
+  if (!first?.last4) return null;
+  if (first.object === "bank_account") {
+    return {
+      name: first.bank_name ?? null,
+      last4: first.last4,
+      holder: first.account_holder_name
+        ? masked(first.account_holder_name)
+        : null,
+    };
+  }
+  return {
+    name: first.brand ? `${first.brand} card` : "Card",
+    last4: first.last4,
+    holder: first.name ? masked(first.name) : null,
+  };
+}
 async function placeOf(env: Env, wallId: string): Promise<Place | undefined> {
   const [place] = await getDb(env.DATABASE_URL)
     .select({
       id: signups.id,
       stripeAccountId: signups.stripeAccountId,
       stripePayoutsReady: signups.stripePayoutsReady,
+      stripeAccountResets: signups.stripeAccountResets,
     })
     .from(signups)
     .where(eq(signups.id, wallId))
@@ -46,16 +78,18 @@ export async function payoutAccount(
   env: Env,
   wallId: string,
   on: boolean,
-): Promise<PayoutAccount> {
-  if (!on || !stripeReady(env)) return { status: "not_available" };
+): Promise<Omit<PayoutAccount, "canDisconnect">> {
+  if (!on || !stripeReady(env)) return { status: "not_available", bank: null };
   const place = await placeOf(env, wallId);
-  if (!place?.stripeAccountId) return { status: "not_set_up" };
+  if (!place?.stripeAccountId) return { status: "not_set_up", bank: null };
   let ready = place.stripePayoutsReady;
+  let bank: PayoutAccount["bank"] = null;
   try {
     const account = await stripeFor(env).accounts.retrieve(
       place.stripeAccountId,
     );
     ready = Boolean(account.payouts_enabled && account.details_submitted);
+    bank = bankOf(account);
     if (ready !== place.stripePayoutsReady) {
       await getDb(env.DATABASE_URL)
         .update(signups)
@@ -65,7 +99,7 @@ export async function payoutAccount(
   } catch (err) {
     logger.warn("payout_account_not_read", { wallId, reason: reasonOf(err) });
   }
-  return { status: ready ? "ready" : "pending" };
+  return { status: ready ? "ready" : "pending", bank };
 }
 
 // The address of Stripe's pages where the business gives or changes its details.
@@ -89,7 +123,11 @@ export async function payoutLink(
         metadata: { signupId: wallId },
       },
       // Two taps at once make one account, not two.
-      { idempotencyKey: `payout-account-${wallId}` },
+      {
+        idempotencyKey: place.stripeAccountResets
+          ? `payout-account-${wallId}-${place.stripeAccountResets}`
+          : `payout-account-${wallId}`,
+      },
     );
     accountId = account.id;
     await getDb(env.DATABASE_URL)
@@ -104,6 +142,35 @@ export async function payoutLink(
     return_url: `${site}/manage?payouts=done`,
   });
   return link.url;
+}
+
+// Disconnects a business's payout account. Anything it is owed for items already
+// handed over is sent to that account first. After this Coverdit no longer
+// knows the account; whatever is already in it still reaches the bank, because
+// that is between Stripe and the business. Items handed over later wait with
+// Coverdit and are paid when a new account is connected.
+export async function disconnectPayoutAccount(
+  env: Env,
+  wallId: string,
+): Promise<boolean> {
+  const place = await placeOf(env, wallId);
+  if (!place?.stripeAccountId) return false;
+  await payOut(env, wallId, true);
+  await getDb(env.DATABASE_URL)
+    .update(signups)
+    .set({
+      stripeAccountId: null,
+      stripePayoutsReady: false,
+      stripeAccountResets: sql`${signups.stripeAccountResets} + 1`,
+    })
+    .where(
+      and(
+        eq(signups.id, wallId),
+        eq(signups.stripeAccountId, place.stripeAccountId),
+      ),
+    );
+  logger.info("payout_account_disconnected", { wallId });
+  return true;
 }
 
 // Pays the business for every covered item it has handed over and not yet been

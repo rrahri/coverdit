@@ -254,6 +254,10 @@ const live = {
       `/business/walls/${wallId}/payout-account`,
       { body: {} },
     ),
+  disconnectPayouts: (wallId: string) =>
+    request<void>(null, `/business/walls/${wallId}/payout-account`, {
+      method: "DELETE",
+    }),
   handOver: (wallId: string, code: string) =>
     request(RedeemTicketResponseSchema, `/business/walls/${wallId}/redeem`, {
       body: { code },

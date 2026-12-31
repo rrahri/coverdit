@@ -590,6 +590,8 @@ export const BusinessSettingsSchema = z.object({
   // into the bank account it gave Stripe. Off, nothing is sent and a business
   // cannot set an account up; what it is owed is kept and sent when this is on.
   payoutsEnabled: z.boolean().default(true),
+  // Let a business's admins disconnect their payout account themselves.
+  payoutDisconnectEnabled: z.boolean().default(true),
   // Show a business on the Give tab as "coming soon", greyed out, from the
   // moment it signs up until it is approved and has something to cover. Its
   // name and town are then public before anyone has approved it.
@@ -1282,6 +1284,19 @@ export const PayoutAccountSchema = z.object({
   // "not_available": Coverdit has not switched payouts on yet. "not_set_up": the
   // business has no payout account. "pending": Stripe is checking it. "ready".
   status: z.enum(["not_available", "not_set_up", "pending", "ready"]),
+  // Where Stripe sends the money, as much as is safe to show: the bank's name,
+  // the last four digits, and the account holder's name with most of it hidden.
+  // Null until the business has given Stripe an account.
+  bank: z
+    .object({
+      name: z.string().nullable(),
+      last4: z.string(),
+      holder: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
+  // Whether this person may disconnect the account from here.
+  canDisconnect: z.boolean().default(false),
 });
 export type PayoutAccount = z.infer<typeof PayoutAccountSchema>;
 export const WallPaymentsResponseSchema = z.object({

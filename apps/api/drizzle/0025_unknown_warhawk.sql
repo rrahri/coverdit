@@ -1,0 +1,1 @@
+ALTER TABLE "signups" ADD COLUMN "stripe_account_resets" integer DEFAULT 0 NOT NULL;
