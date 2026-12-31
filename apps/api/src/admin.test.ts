@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "./db/schema";
+import { sha256Hex } from "./lib/passwords";
 
 // The real client talks to Neon over HTTP. Tests swap in an in-memory Postgres with
 // the same migrations applied, so the queries run for real.
@@ -914,6 +915,108 @@ describe("prospects and invitations", () => {
     expect(
       (await list()).rows.find((row) => row.email === "rosa@cafe.example"),
     ).toMatchObject({ optedOut: true, emailsSent: 2 });
+  });
+
+  it("counts the neighbors who ask for a prospect in the app, and can wait for them", async () => {
+    mail.length = 0;
+    await outreach({
+      postalAddress: "1 Main St, Atlanta, GA",
+      minInterested: 2,
+    });
+    await post("/prospects", {
+      organizationName: "Fade Barbers",
+      email: "hi@fade.example",
+      items: "haircuts",
+    });
+    const neighbor = async (email: string) => {
+      const [user] = await db
+        .insert(schema.users)
+        .values({ email })
+        .returning({ id: schema.users.id });
+      const token = `token-${email}`;
+      await db.insert(schema.userSessions).values({
+        userId: user?.id ?? "",
+        tokenHash: await sha256Hex(token),
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      return { authorization: `Bearer ${token}` };
+    };
+    type Wanted = {
+      places: {
+        id: string;
+        name: string;
+        interested: number;
+        mine: boolean;
+      }[];
+    };
+    const wanted = async (headers?: Record<string, string>) =>
+      (await (await call("/give/wanted", { headers })).json()) as Wanted;
+
+    // The app is shown the name and what might be covered, and nothing else.
+    // Rosa's asked us to stop, so it is not shown.
+    const open = await wanted();
+    expect(open.places.map((place) => place.name)).toEqual(["Fade Barbers"]);
+    expect(JSON.stringify(open)).not.toContain("fade.example");
+    const fade = open.places[0]?.id ?? "";
+    const target = { kind: "prospect", id: fade };
+
+    // Asking needs an account, and counts once for each person.
+    expect(
+      (await call(`/give/wanted/${fade}`, { method: "POST" })).status,
+    ).toBe(401);
+    const ann = await neighbor("ann@example.org");
+    const bo = await neighbor("bo@example.org");
+    for (const who of [ann, ann]) {
+      expect(
+        (await call(`/give/wanted/${fade}`, { method: "POST", headers: who }))
+          .status,
+      ).toBe(200);
+    }
+    expect((await wanted(ann)).places[0]).toMatchObject({
+      interested: 1,
+      mine: true,
+    });
+    expect((await wanted(bo)).places[0]).toMatchObject({
+      interested: 1,
+      mine: false,
+    });
+
+    // One is short of the two the admin asked to wait for.
+    expect((await list()).rows.find((row) => row.id === fade)).toMatchObject({
+      interested: 1,
+      blocked: "waiting",
+    });
+    expect((await send([target])).results[0]?.reason).toBe("waiting");
+    expect(mail).toHaveLength(0);
+
+    // A second neighbor, and the invitation goes with the real number.
+    await call(`/give/wanted/${fade}`, { method: "POST", headers: bo });
+    expect((await send([target])).results[0]?.sent).toBe(true);
+    expect(mail[0]?.subject).toBe(
+      "2 givers want to cover something at Fade Barbers",
+    );
+    expect(mail[0]?.text).toContain(
+      "2 givers want to cover haircuts at Fade Barbers.",
+    );
+
+    // Taking it back lowers the count.
+    await call(`/give/wanted/${fade}`, { method: "DELETE", headers: bo });
+    expect((await wanted(bo)).places[0]).toMatchObject({
+      interested: 1,
+      mine: false,
+    });
+
+    // Switched off, the app is shown nothing and cannot ask.
+    await outreach({
+      postalAddress: "1 Main St, Atlanta, GA",
+      askNeighbors: false,
+    });
+    expect((await wanted()).places).toEqual([]);
+    expect(
+      (await call(`/give/wanted/${fade}`, { method: "POST", headers: bo }))
+        .status,
+    ).toBe(404);
+    await outreach({ postalAddress: "1 Main St, Atlanta, GA" });
   });
 
   it("writes differently to a business that signed up and is not approved", async () => {

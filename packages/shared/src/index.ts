@@ -664,6 +664,12 @@ export const AppSettingsSchema = z.object({
       // The postal address printed at the foot of each invitation. The law asks
       // for one, so nothing is sent while this is empty.
       postalAddress: z.string().trim().max(200).default(""),
+      // Show prospects in the app as "not on Coverdit yet", where a signed-in
+      // neighbor can say they would cover something there.
+      askNeighbors: z.boolean().default(true),
+      // Hold a prospect's first invitation until this many neighbors have asked.
+      // 0 sends whenever the admin likes.
+      minInterested: z.number().int().min(0).max(1000).default(0),
     })
     .default({}),
   motion: z
@@ -1347,7 +1353,8 @@ export const OutreachSendInputSchema = z.object({
   targets: z.array(OutreachTargetSchema).min(1).max(OUTREACH_SEND_MAX),
 });
 
-// Why one could not be emailed: "opted_out" asked not to hear from us, "too_soon"
+// Why one could not be emailed: "waiting" has too few neighbors asking yet,
+// "opted_out" asked not to hear from us, "too_soon"
 // was emailed within the gap, "limit" has had every email it may get, "approved"
 // is already a partner, "failed" the email service refused it.
 export const OutreachRefusalSchema = z.enum([
@@ -1355,6 +1362,7 @@ export const OutreachRefusalSchema = z.enum([
   "opted_out",
   "too_soon",
   "limit",
+  "waiting",
   "approved",
   "failed",
 ]);
@@ -1372,6 +1380,8 @@ export const OutreachRowSchema = z.object({
   // Where it stands: a prospect is "not_started", or "applied" / "approved" once
   // a business with the same address has signed up.
   stage: z.enum(["not_started", "applied", "approved"]),
+  // How many neighbors said in the app that they would cover something there.
+  interested: z.number().int(),
   emailsSent: z.number().int(),
   lastSentAt: z.string().nullable(),
   optedOut: z.boolean(),
@@ -1383,3 +1393,18 @@ export type OutreachRow = z.infer<typeof OutreachRowSchema>;
 export const UnsubscribeInputSchema = z.object({
   token: z.string().trim().min(20).max(100),
 });
+
+// A business that is not on Coverdit yet, as the app shows it: only its name and
+// what neighbors might cover there. `mine` is whether this person has asked.
+export const WantedPlaceSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  items: z.string(),
+  interested: z.number().int().min(0),
+  mine: z.boolean(),
+});
+export type WantedPlace = z.infer<typeof WantedPlaceSchema>;
+export const WantedPlacesResponseSchema = z.object({
+  places: z.array(WantedPlaceSchema),
+});
+export type WantedPlacesResponse = z.infer<typeof WantedPlacesResponseSchema>;

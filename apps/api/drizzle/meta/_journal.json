@@ -162,6 +162,13 @@
       "when": 1798739526736,
       "tag": "0022_fearless_boomerang",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798743137973,
+      "tag": "0023_productive_revanche",
+      "breakpoints": true
     }
   ]
 }

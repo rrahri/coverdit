@@ -417,3 +417,22 @@ export const outreachOptOuts = pgTable("outreach_opt_outs", {
     .notNull()
     .defaultNow(),
 });
+
+// A neighbor saying, in the app, that they would cover something at a business
+// that is not on Coverdit yet. One for each person and prospect; it goes when
+// either does. The invitation's count of givers is a count of these.
+export const prospectInterest = pgTable(
+  "prospect_interest",
+  {
+    prospectId: uuid("prospect_id")
+      .notNull()
+      .references(() => prospects.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.prospectId, table.userId] })],
+);

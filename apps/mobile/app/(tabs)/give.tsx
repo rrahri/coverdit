@@ -26,6 +26,7 @@ import { Art } from "../../components/Art";
 import { ItemMedia } from "../../components/ItemMedia";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
+import { Wanted } from "../../components/Wanted";
 import { ApiError, api, mediaUrl } from "../../lib/api";
 import { useConfig } from "../../lib/config";
 import { centsFromText, usd, usdShort } from "../../lib/format";
@@ -56,6 +57,7 @@ export default function Give() {
             under Places.
           </Txt>
         </RiseIn>
+        <Wanted />
       </Screen>
     );
   }
@@ -593,6 +595,7 @@ function ItemPicker({
             ) : null}
           </>
         )}
+        <Wanted />
       </>
     );
   }

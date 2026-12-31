@@ -1251,6 +1251,7 @@ const number = (text) => (text.trim() ? Number(text) : null);
 const APP_FIELDS = [
   ["outreach.minDaysBetween", "the days between invitations (1 to 365)"],
   ["outreach.maxEmails", "the most invitations to one business (1 to 10)"],
+  ["outreach.minInterested", "how many neighbors must ask first (0 to 1000)"],
   ["outreach.mission", "what Coverdit is for (up to 600 characters)"],
   ["outreach.postalAddress", "the postal address (up to 200 characters)"],
   [
@@ -1316,6 +1317,8 @@ async function loadApp() {
   $("app-outreach-mission").value = outreach.mission;
   $("app-outreach-days").value = outreach.minDaysBetween;
   $("app-outreach-max").value = outreach.maxEmails;
+  $("app-outreach-ask").checked = outreach.askNeighbors;
+  $("app-outreach-min").value = outreach.minInterested;
   $("app-checklist-on").checked = business.checklistEnabled;
   $("app-logo-on").checked = business.logoUploadEnabled;
   $("app-logo-max").value = business.maxLogoMb;
@@ -1440,6 +1443,8 @@ $("app-form").addEventListener("submit", async (event) => {
       mission: $("app-outreach-mission").value.trim(),
       minDaysBetween: Number($("app-outreach-days").value.trim() || Number.NaN),
       maxEmails: Number($("app-outreach-max").value.trim() || Number.NaN),
+      askNeighbors: $("app-outreach-ask").checked,
+      minInterested: Number($("app-outreach-min").value.trim() || Number.NaN),
     },
     welcome: {
       videoEnabled: $("app-video-on").checked,
@@ -1583,6 +1588,7 @@ api("/me")
 
 const WHY_NOT = {
   opted_out: "Asked us to stop",
+  waiting: "Waiting for more neighbors to ask",
   too_soon: "Emailed recently",
   limit: "Has had every email it may get",
   approved: "Already a partner",
@@ -1657,6 +1663,7 @@ function prospectRow(row) {
   const facts = [
     row.email,
     row.items ? `Would cover: ${row.items}` : "",
+    row.kind === "prospect" ? `${row.interested} asked in the app` : "",
     row.contactName,
     row.phone,
     row.website,

@@ -4,8 +4,8 @@ import { layout, safe, strong } from "./layout";
 // An invitation to a business that is not a partner yet. Two flavors: one that
 // has never signed up ("not_started") and one that has and is waiting ("applied").
 // Nobody asked for this email, so it always says who sent it and from where, and
-// carries a link that stops any more. It makes no claim about how many people are
-// waiting: that number is not counted yet. Everything typed in is escaped by the
+// carries a link that stops any more. `givers` is how many neighbors asked for
+// this business in the app; it is stated only when it is a real count above zero. Everything typed in is escaped by the
 // layout.
 export function businessOutreach(details: {
   to: string;
@@ -13,6 +13,7 @@ export function businessOutreach(details: {
   organizationName: string;
   contactName: string;
   items: string;
+  givers: number;
   mission: string;
   postalAddress: string;
   unsubscribeUrl: string;
@@ -24,9 +25,14 @@ export function businessOutreach(details: {
   const hello = details.contactName.trim()
     ? `Hello ${details.contactName.trim()},`
     : "Hello,";
-  const want = items
-    ? `Neighbors want to cover ${items} at ${business}.`
-    : `Neighbors want to cover what you offer at ${business}.`;
+  const who =
+    details.givers > 1
+      ? `${details.givers} givers want`
+      : details.givers === 1
+        ? "1 giver wants"
+        : "Neighbors want";
+  const what = items || "what you offer";
+  const want = `${who} to cover ${what} at ${business}.`;
   const opening = applied
     ? `${want} You have signed up, and a few steps are left before they can.`
     : `${want} Coverdit is how they would do it.`;
@@ -54,17 +60,13 @@ export function businessOutreach(details: {
     to: details.to,
     subject: applied
       ? `${business}: a few steps left on Coverdit`
-      : `Neighbors want to cover something at ${business}`,
+      : `${who} to cover something at ${business}`,
     html: layout({
       preview: opening,
       heading: applied
         ? "You are nearly there."
         : "Your neighbors want to help.",
-      intro: `${safe(hello)} ${
-        items
-          ? `Neighbors want to cover ${strong(items)} at ${strong(business)}.`
-          : `Neighbors want to cover what you offer at ${strong(business)}.`
-      } ${safe(details.mission)}`,
+      intro: `${safe(hello)} ${who} to cover ${items ? strong(items) : "what you offer"} at ${strong(business)}. ${safe(details.mission)}`,
       boxTitle: applied ? "What is left" : "How it works",
       steps,
       button: { href: link, label },

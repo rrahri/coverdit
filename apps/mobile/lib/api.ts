@@ -30,6 +30,7 @@ import {
   type WallItemInput,
   WallPaymentsResponseSchema,
   WallResponseSchema,
+  WantedPlacesResponseSchema,
 } from "@coverdit/shared";
 import { DEMO, demoApi } from "./demo";
 
@@ -154,6 +155,11 @@ const live = {
   config: () => request(AppConfigSchema, "/app-config"),
   merchants: () => request(MerchantsResponseSchema, "/merchants"),
   givePlaces: () => request(GivePlacesResponseSchema, "/give/places"),
+  wanted: () => request(WantedPlacesResponseSchema, "/give/wanted"),
+  want: (id: string) =>
+    request<void>(null, `/give/wanted/${id}`, { method: "POST" }),
+  unwant: (id: string) =>
+    request<void>(null, `/give/wanted/${id}`, { method: "DELETE" }),
   suggestAddress: (query: string) =>
     request(
       AddressSuggestResponseSchema,
