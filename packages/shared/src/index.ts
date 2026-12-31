@@ -670,6 +670,11 @@ export const BusinessSettingsSchema = z.object({
   // moment it signs up until it is approved and has something to cover. Its
   // name, town and logo are then public before anyone has approved it.
   comingSoonOnGive: z.boolean().default(true),
+  // Let a signed-in person tell us about a business that should be on
+  // Coverdit. It goes to the admin's Prospects tab with their name on it.
+  suggestionsEnabled: z.boolean().default(true),
+  // How many one person may send in a day.
+  suggestionsPerDay: z.number().int().min(1).max(50).default(5),
 });
 export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
 
@@ -1511,7 +1516,35 @@ export const ProspectInputSchema = z.object({
   items: z.string().trim().min(1).max(200),
   phone: z.string().trim().max(32).default(""),
   contactName: z.string().trim().max(80).default(""),
+  // When an admin adds a business a person suggested: which suggestion, so
+  // that person is kept as the referrer.
+  suggestionId: z.string().uuid().optional(),
 });
+
+// A business a signed-in person tells us about. Only the name is needed; the
+// rest is whatever they know.
+export const SuggestBusinessRequestSchema = z.object({
+  businessName: z.string().trim().min(1).max(120),
+  website: z.string().trim().max(200).default(""),
+  contact: z.string().trim().max(200).default(""),
+  note: z.string().trim().max(300).default(""),
+});
+export type SuggestBusinessRequest = z.input<
+  typeof SuggestBusinessRequestSchema
+>;
+// A suggestion as an admin sees it, with who sent it.
+export const AdminSuggestionSchema = z.object({
+  id: z.string().uuid(),
+  businessName: z.string(),
+  website: z.string(),
+  contact: z.string(),
+  note: z.string(),
+  // Null once the person's account has been deleted.
+  referrerName: z.string().nullable(),
+  referrerEmail: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type AdminSuggestion = z.infer<typeof AdminSuggestionSchema>;
 export type ProspectInput = z.infer<typeof ProspectInputSchema>;
 
 // Who an invitation goes to: a prospect an admin added, or a business that
@@ -1557,6 +1590,8 @@ export const OutreachRowSchema = z.object({
   interested: z.number().int(),
   // The prospect's own logo, shown beside Coverdit's in its invitation.
   logoUrl: z.string().nullable(),
+  // The person who suggested this business in the app, when one did.
+  referrer: z.string().nullable().default(null),
   emailsSent: z.number().int(),
   lastSentAt: z.string().nullable(),
   optedOut: z.boolean(),

@@ -1,4 +1,5 @@
 import {
+  type AdminSuggestion,
   type AppSettings,
   EmailLogoTypeSchema,
   type OutreachFunnel,
@@ -13,16 +14,27 @@ import {
   UnsubscribeInputSchema,
   type WantedPlacesResponse,
 } from "@coverdit/shared";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { getDb } from "../db/client";
 import {
   auditLog,
+  businessSuggestions,
   outreachOptOuts,
   outreachSends,
   prospectInterest,
   prospects,
   signups,
+  users,
 } from "../db/schema";
 import type { Env } from "../env";
 import { type AdminEnv, recordAudit, requireAdmin } from "../lib/adminAuth";
@@ -50,6 +62,8 @@ const DAY_MS = 86_400_000;
 type Target = {
   kind: "prospect" | "signup";
   id: string;
+  // The person who suggested this business in the app, when one did.
+  referrer: string | null;
   organizationName: string;
   email: string;
   website: string;
@@ -64,12 +78,25 @@ type Target = {
 };
 type History = { sent: number; last: Date | null; optedOut: boolean };
 
+const referrerText = (who: { name: string | null; email: string | null }) =>
+  who.email ? (who.name ? `${who.name}, ${who.email}` : who.email) : null;
+
 // Every business that could be invited: the prospects, then the sign-ups still
 // waiting whose address is not already a prospect's.
 async function targets(env: Env): Promise<Target[]> {
   const db = getDb(env.DATABASE_URL);
-  const [listed, asked, businesses] = await Promise.all([
+  const [listed, referred, asked, businesses] = await Promise.all([
     db.select().from(prospects).orderBy(desc(prospects.createdAt)),
+    db
+      .select({
+        prospectId: businessSuggestions.prospectId,
+        name: users.name,
+        email: users.email,
+      })
+      .from(businessSuggestions)
+      .leftJoin(users, eq(users.id, businessSuggestions.userId))
+      .where(isNotNull(businessSuggestions.prospectId))
+      .orderBy(asc(businessSuggestions.createdAt)),
     db
       .select({
         id: prospectInterest.prospectId,
@@ -97,12 +124,21 @@ async function targets(env: Env): Promise<Target[]> {
   );
   const mine = new Set(listed.map((row) => row.email));
   const interest = new Map(asked.map((row) => [row.id, row.count]));
+  // The first person to suggest it is the referrer.
+  const referrers = new Map<string, string>();
+  for (const row of referred) {
+    const who = referrerText(row);
+    if (row.prospectId && who && !referrers.has(row.prospectId)) {
+      referrers.set(row.prospectId, who);
+    }
+  }
   return [
     ...listed.map((row): Target => {
       const signedUp = byEmail.get(row.email);
       return {
         kind: "prospect",
         id: row.id,
+        referrer: referrers.get(row.id) ?? null,
         organizationName: row.organizationName,
         email: row.email,
         website: row.website,
@@ -129,6 +165,7 @@ async function targets(env: Env): Promise<Target[]> {
         (row): Target => ({
           kind: "signup",
           id: row.id,
+          referrer: null,
           organizationName: row.name ?? "",
           email: row.email.toLowerCase(),
           website: row.website ?? "",
@@ -403,12 +440,27 @@ outreachAdmin.post("/prospects", requireAdmin, async (c) => {
     await c.req.json().catch(() => null),
   );
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-  const [made] = await getDb(c.env.DATABASE_URL)
+  const { suggestionId, ...values } = parsed.data;
+  const db = getDb(c.env.DATABASE_URL);
+  const [made] = await db
     .insert(prospects)
-    .values(parsed.data)
+    .values(values)
     .onConflictDoNothing()
     .returning({ id: prospects.id });
   if (!made) return c.json({ error: "email_in_use" }, 409);
+  // Made from a person's suggestion: that person stays as the referrer, and
+  // the suggestion leaves the list of ones waiting.
+  if (suggestionId) {
+    await db
+      .update(businessSuggestions)
+      .set({ prospectId: made.id })
+      .where(
+        and(
+          eq(businessSuggestions.id, suggestionId),
+          isNull(businessSuggestions.prospectId),
+        ),
+      );
+  }
   await recordAudit(
     c,
     c.var.admin.email,
@@ -417,6 +469,57 @@ outreachAdmin.post("/prospects", requireAdmin, async (c) => {
     parsed.data.organizationName,
   );
   return c.json({ id: made.id }, 201);
+});
+
+// Businesses that people suggested in the app and no admin has dealt with yet.
+outreachAdmin.get("/suggestions", requireAdmin, async (c) => {
+  const rows = await getDb(c.env.DATABASE_URL)
+    .select({
+      id: businessSuggestions.id,
+      businessName: businessSuggestions.businessName,
+      website: businessSuggestions.website,
+      contact: businessSuggestions.contact,
+      note: businessSuggestions.note,
+      createdAt: businessSuggestions.createdAt,
+      referrerName: users.name,
+      referrerEmail: users.email,
+    })
+    .from(businessSuggestions)
+    .leftJoin(users, eq(users.id, businessSuggestions.userId))
+    .where(isNull(businessSuggestions.prospectId))
+    .orderBy(desc(businessSuggestions.createdAt))
+    .limit(200);
+  const body: { suggestions: AdminSuggestion[] } = {
+    suggestions: rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
+  return c.json(body);
+});
+
+// Drops a suggestion an admin will not follow up.
+outreachAdmin.delete("/suggestions/:id", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const [gone] = await getDb(c.env.DATABASE_URL)
+    .delete(businessSuggestions)
+    .where(
+      and(
+        eq(businessSuggestions.id, id),
+        isNull(businessSuggestions.prospectId),
+      ),
+    )
+    .returning({ name: businessSuggestions.businessName });
+  if (!gone) return c.json({ error: "not_found" }, 404);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "suggestion_dismissed",
+    id,
+    gone.name,
+  );
+  return c.json({ ok: true });
 });
 
 outreachAdmin.put("/prospects/:id", requireAdmin, async (c) => {
@@ -433,9 +536,10 @@ outreachAdmin.put("/prospects/:id", requireAdmin, async (c) => {
     .where(eq(prospects.email, parsed.data.email))
     .limit(1);
   if (taken && taken.id !== id) return c.json({ error: "email_in_use" }, 409);
+  const { suggestionId: _, ...values } = parsed.data;
   const [saved] = await db
     .update(prospects)
-    .set(parsed.data)
+    .set(values)
     .where(eq(prospects.id, id))
     .returning({ id: prospects.id });
   if (!saved) return c.json({ error: "not_found" }, 404);

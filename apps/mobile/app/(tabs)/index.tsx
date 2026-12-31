@@ -1,3 +1,4 @@
+import type { Gift } from "@coverdit/shared";
 import { PressScale, RiseIn, colors, radius } from "@coverdit/ui";
 import { type Href, router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
@@ -8,6 +9,8 @@ import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
 import { api } from "../../lib/api";
 import type { ArtName } from "../../lib/art";
+import { useConfig } from "../../lib/config";
+import { giftLine, usd } from "../../lib/format";
 import { useSession } from "../../lib/session";
 
 function Door({
@@ -35,10 +38,104 @@ function Door({
   );
 }
 
+// A row that leads somewhere: a picture, a line of words and an arrow.
+function Row({
+  title,
+  picture,
+  onPress,
+}: { title: string; picture: ArtName; onPress: () => void }) {
+  return (
+    <PressScale
+      accessibilityLabel={title}
+      accessibilityRole="link"
+      onPress={onPress}
+      style={styles.row}
+    >
+      <Art name={picture} size={46} />
+      <Txt kind="strong" style={styles.grow}>
+        {title}
+      </Txt>
+      <Txt kind="h2">›</Txt>
+    </PressScale>
+  );
+}
+
+// What a signed-in person has given: the total, the latest few, and the way to
+// the whole list.
+function YourGiving({ gifts }: { gifts: Gift[] | null }) {
+  const paid = (gifts ?? []).filter((gift) => gift.status === "paid");
+  const total = paid.reduce((sum, gift) => sum + gift.giftCents, 0);
+  return (
+    <View style={styles.giving}>
+      <Txt kind="h2">Your giving</Txt>
+      {gifts === null ? (
+        <Txt kind="soft">Loading your gifts…</Txt>
+      ) : paid.length === 0 ? (
+        <Txt kind="soft">
+          You have not given yet. Your gifts will show up here.
+        </Txt>
+      ) : (
+        <>
+          <Txt>
+            You have given {usd(total)} in{" "}
+            {paid.length === 1 ? "1 gift" : `${paid.length} gifts`}.
+          </Txt>
+          {paid.slice(0, HOME_GIFTS).map((gift) => (
+            <View key={gift.id} style={styles.gift}>
+              <Art name="gift" size={32} />
+              <View style={styles.grow}>
+                <Txt kind="strong">{giftLine(gift)}</Txt>
+                <Txt kind="soft">
+                  {new Date(gift.createdAt).toLocaleDateString()}
+                </Txt>
+              </View>
+            </View>
+          ))}
+        </>
+      )}
+      <PressScale
+        accessibilityRole="link"
+        onPress={() => router.navigate(gifts?.length ? "/account" : "/give")}
+        style={styles.more}
+      >
+        <Txt kind="strong" style={{ color: colors.link }}>
+          {gifts?.length ? "See all your gifts ›" : "Give something ›"}
+        </Txt>
+      </PressScale>
+    </View>
+  );
+}
+
+// How many of the latest gifts the home screen lists before "See all".
+const HOME_GIFTS = 3;
+
 export default function Home() {
   const { account } = useSession();
+  const { config } = useConfig();
+  const [gifts, setGifts] = useState<Gift[] | null>(null);
   // Someone who already has a business goes to it; everyone else to the sign-up.
   const hasBusiness = account?.persona === "business";
+
+  // Each visit, so a gift just made shows up once Stripe confirms it.
+  useFocusEffect(
+    useCallback(() => {
+      if (!account) return setGifts(null);
+      let current = true;
+      api
+        .gifts()
+        .then((body) => {
+          if (current) setGifts(body.gifts);
+        })
+        // Offline: the card says so by staying empty, and the rest still works.
+        .catch(() => {
+          if (current) setGifts((before) => before ?? []);
+        });
+      return () => {
+        current = false;
+      };
+    }, [account]),
+  );
+
   return (
     <Screen>
       <RiseIn>
@@ -51,21 +148,30 @@ export default function Home() {
         <Door dark title="I need something" picture="offer" href="/map" />
         <Door title="I want to give" picture="gives" href="/give" />
       </RiseIn>
-      <RiseIn order={2}>
-        <PressScale
-          accessibilityLabel={
-            hasBusiness ? "Your business" : "I run a business or group"
+      {account ? (
+        <RiseIn order={2}>
+          <YourGiving gifts={gifts} />
+        </RiseIn>
+      ) : null}
+      <RiseIn order={3} style={styles.rows}>
+        <Row
+          title={
+            hasBusiness
+              ? "Your business"
+              : account
+                ? "Sign up your business"
+                : "I run a business or group"
           }
-          accessibilityRole="link"
+          picture="shop"
           onPress={() => router.push(hasBusiness ? "/manage" : "/business")}
-          style={styles.row}
-        >
-          <Art name="shop" size={46} />
-          <Txt kind="strong" style={styles.grow}>
-            {hasBusiness ? "Your business" : "I run a business or group"}
-          </Txt>
-          <Txt kind="h2">›</Txt>
-        </PressScale>
+        />
+        {account && config.settings.business.suggestionsEnabled ? (
+          <Row
+            title="Suggest a business"
+            picture="heart"
+            onPress={() => router.push("/suggest")}
+          />
+        ) : null}
       </RiseIn>
     </Screen>
   );
@@ -92,4 +198,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.mist,
   },
   grow: { flex: 1 },
+  rows: { gap: 12 },
+  giving: {
+    gap: 8,
+    padding: 16,
+    borderRadius: radius,
+    borderWidth: 1.5,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  gift: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52 },
+  more: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
 });

@@ -1612,6 +1612,8 @@ async function loadApp() {
   $("app-payouts-on").checked = business.payoutsEnabled;
   $("app-payouts-disconnect").checked = business.payoutDisconnectEnabled;
   $("app-coming-soon").checked = business.comingSoonOnGive;
+  $("app-suggestions-on").checked = business.suggestionsEnabled;
+  $("app-suggestions-per-day").value = business.suggestionsPerDay;
   $("app-invite-days").value = business.inviteDays;
   $("app-prefill-limit").value = business.prefillDailyLimit;
   $("app-prefill-model").value = business.prefillModel;
@@ -1713,6 +1715,10 @@ $("app-form").addEventListener("submit", async (event) => {
       payoutsEnabled: $("app-payouts-on").checked,
       payoutDisconnectEnabled: $("app-payouts-disconnect").checked,
       comingSoonOnGive: $("app-coming-soon").checked,
+      suggestionsEnabled: $("app-suggestions-on").checked,
+      suggestionsPerDay: Number(
+        $("app-suggestions-per-day").value.trim() || Number.NaN,
+      ),
       inviteDays: number($("app-invite-days").value),
       prefillDailyLimit: number($("app-prefill-limit").value),
       prefillModel: $("app-prefill-model").value.trim(),
@@ -1805,6 +1811,7 @@ const ACTIONS = {
   gift_unapplied: ["Took back an amount applied from a gift:", "remove"],
   brand_logo_set: ["Changed the Coverdit logo", "edit"],
   brand_logo_removed: ["Went back to the original Coverdit logo", "edit"],
+  suggestion_dismissed: ["Dismissed a suggested business:", "remove"],
   prospect_logo_set: ["Added a logo to a prospect:", "add"],
   prospect_logo_removed: ["Removed a prospect's logo:", "remove"],
   outreach_sent: ["Sent an invitation to", "add"],
@@ -1900,6 +1907,8 @@ const STAGE = {
   approved: "Approved partner",
 };
 let prospectEditing = null;
+// The suggestion the form was filled from, so its sender is kept as referrer.
+let prospectSuggestion = null;
 let prospectPreviewing = null;
 let prospectsReady = false;
 
@@ -1910,10 +1919,14 @@ const prospectFields = () => ({
   items: $("prospect-items").value.trim(),
   phone: $("prospect-phone").value.trim(),
   contactName: $("prospect-contact").value.trim(),
+  ...(prospectSuggestion && !prospectEditing
+    ? { suggestionId: prospectSuggestion }
+    : {}),
 });
 
 function fillProspect(row) {
   prospectEditing = row?.id ?? null;
+  prospectSuggestion = null;
   $("prospect-name").value = row?.organizationName ?? "";
   $("prospect-email").value = row?.email ?? "";
   $("prospect-website").value = row?.website ?? "";
@@ -1942,7 +1955,72 @@ const prospectProblem = (status, data) =>
       ? "Check the name, the email and what could be covered. All three are needed, and the email must be a real address."
       : "That did not save. Try again.";
 
+// Businesses people suggested in the app, waiting for an admin.
+async function loadSuggestions() {
+  const result = await api("/suggestions");
+  if (!result.ok) return;
+  const { suggestions } = result.data;
+  $("suggestions-part").hidden = suggestions.length === 0;
+  $("suggestions").replaceChildren(
+    ...suggestions.map((one) => {
+      const who = one.referrerEmail
+        ? `${one.referrerName ? `${one.referrerName}, ` : ""}${one.referrerEmail}`
+        : "someone whose account was deleted";
+      const add = el(
+        "button",
+        { type: "button", className: "btn btn-navy" },
+        "Add to the list",
+      );
+      add.addEventListener("click", () => {
+        fillProspect(null);
+        prospectSuggestion = one.id;
+        $("prospect-name").value = one.businessName;
+        $("prospect-website").value = one.website;
+        // An email address anywhere in what they typed goes in the email box.
+        const email = /[^\s@<>(),;:]+@[^\s@<>(),;:]+\.[a-z]{2,}/i.exec(
+          one.contact,
+        );
+        if (email) $("prospect-email").value = email[0].toLowerCase();
+        $("prospect-form-title").textContent =
+          `Add ${one.businessName}, suggested by ${who}`;
+        $("prospect-cancel").hidden = false;
+        $("prospect-form").scrollIntoView({ block: "start" });
+        $(email ? "prospect-items" : "prospect-email").focus();
+      });
+      const drop = el(
+        "button",
+        { type: "button", className: "btn btn-outline" },
+        "Dismiss",
+      );
+      drop.addEventListener("click", async () => {
+        if (!confirm(`Dismiss the suggestion of ${one.businessName}?`)) return;
+        const gone = await api(`/suggestions/${one.id}`, { method: "DELETE" });
+        notify(
+          gone.ok ? "Dismissed." : "That did not work. Try again.",
+          !gone.ok,
+        );
+        loadSuggestions();
+      });
+      return el(
+        "li",
+        { className: "row" },
+        el(
+          "div",
+          { className: "row-main" },
+          el("strong", {}, one.businessName),
+          one.website ? el("span", {}, one.website) : "",
+          one.contact ? el("span", {}, `Contact: ${one.contact}`) : "",
+          one.note ? el("span", {}, `Note: ${one.note}`) : "",
+          el("span", {}, `Suggested by ${who} on ${dateText(one.createdAt)}`),
+        ),
+        el("div", { className: "row-actions" }, add, drop),
+      );
+    }),
+  );
+}
+
 async function loadProspects() {
+  loadSuggestions();
   const result = await api("/prospects");
   if (!result.ok) return;
   const { rows, enabled, hasAddress } = result.data;
@@ -2021,6 +2099,7 @@ function prospectRow(row) {
     row.contactName,
     row.phone,
     row.website,
+    row.referrer ? `Suggested by ${row.referrer}` : "",
   ].filter(Boolean);
   const target = { kind: row.kind, id: row.id };
   const actions = el("div", { className: "row-actions" });

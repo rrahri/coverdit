@@ -25,6 +25,7 @@ import {
   type StaffAddInput,
   StaffAddResponseSchema,
   StaffResponseSchema,
+  type SuggestBusinessRequest,
   TicketSchema,
   TicketsResponseSchema,
   WallItemCreatedSchema,
@@ -161,6 +162,9 @@ const live = {
     request<void>(null, `/give/wanted/${id}`, { method: "POST" }),
   unwant: (id: string) =>
     request<void>(null, `/give/wanted/${id}`, { method: "DELETE" }),
+  // Tells the Coverdit team about a business that should be on Coverdit.
+  suggestBusiness: (body: SuggestBusinessRequest) =>
+    request<void>(null, "/suggestions", { body }),
   suggestAddress: (query: string) =>
     request(
       AddressSuggestResponseSchema,

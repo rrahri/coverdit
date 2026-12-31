@@ -11,12 +11,19 @@ import Constants from "expo-constants";
 import * as Location from "expo-location";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { FlatList, Linking, Platform, StyleSheet, View } from "react-native";
+import {
+  FlatList,
+  Image,
+  Linking,
+  Platform,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Art } from "../../components/Art";
 import { PartnerMap } from "../../components/PartnerMap";
 import { Txt } from "../../components/Txt";
-import { api } from "../../lib/api";
+import { api, mediaUrl } from "../../lib/api";
 import {
   type Point,
   categoryArt,
@@ -32,6 +39,26 @@ const VIEWS = [
   { value: "list", label: "List" },
 ] as const;
 
+// A place's own logo, or the drawing for its kind of business when it has
+// none or the picture will not load.
+function PlacePicture({ place }: { place: Merchant }) {
+  const [broken, setBroken] = useState(false);
+  if (!place.logoUrl || broken) {
+    return <Art name={categoryArt(place)} size={52} />;
+  }
+  return (
+    <View style={styles.logo}>
+      <Image
+        source={{ uri: mediaUrl(place.logoUrl) }}
+        style={styles.logoPicture}
+        resizeMode="contain"
+        onError={() => setBroken(true)}
+        accessibilityIgnoresInvertColors
+      />
+    </View>
+  );
+}
+
 function PlaceCard({ place, from }: { place: Merchant; from: Point | null }) {
   return (
     <View style={styles.card}>
@@ -41,7 +68,7 @@ function PlaceCard({ place, from }: { place: Merchant; from: Point | null }) {
         onPress={() => router.push(`/wall/${place.id}`)}
         style={styles.open}
       >
-        <Art name={categoryArt(place)} size={52} />
+        <PlacePicture place={place} />
         <View style={styles.grow}>
           <Txt kind="strong">{place.name}</Txt>
           <Txt kind="soft">
@@ -249,6 +276,14 @@ const styles = StyleSheet.create({
   link: { color: colors.link, textDecorationLine: "underline" },
   message: { padding: 22, gap: 14 },
   grow: { flex: 1 },
+  logo: {
+    width: 52,
+    height: 52,
+    borderRadius: 10,
+    backgroundColor: colors.white,
+    overflow: "hidden",
+  },
+  logoPicture: { width: "100%", height: "100%" },
   open: { flex: 1, flexDirection: "row", alignItems: "center", gap: 14 },
   waiting: { color: colors.link, fontFamily: "Bold" },
   list: { paddingHorizontal: 22, paddingBottom: 24, gap: 12 },

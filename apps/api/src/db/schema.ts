@@ -426,6 +426,31 @@ export const prospects = pgTable("prospects", {
     .defaultNow(),
 });
 
+// A business a signed-in person told us about, for an admin to look at. Until an
+// admin makes it a prospect (`prospect_id`) or dismisses it, nothing a person
+// typed here is shown to anyone else. The person stays as the referrer.
+export const businessSuggestions = pgTable(
+  "business_suggestions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    businessName: text("business_name").notNull(),
+    website: text("website").notNull().default(""),
+    // Anything the person knows: an email, a phone number, who to ask for.
+    contact: text("contact").notNull().default(""),
+    note: text("note").notNull().default(""),
+    prospectId: uuid("prospect_id").references(() => prospects.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("business_suggestions_user_idx").on(table.userId)],
+);
+
 // One invitation that was sent, to a prospect or to a business that signed up
 // and is not approved yet. Kept after either is deleted, so the count of emails
 // to an address is never lost. Only a hash of the unsubscribe link's value is kept.

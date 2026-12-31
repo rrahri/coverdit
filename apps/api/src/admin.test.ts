@@ -1561,6 +1561,116 @@ describe("prospects and invitations", () => {
     expect((await list()).rows.some((r) => r.id === waiting?.id)).toBe(false);
     expect((await send([target])).results[0]?.reason).toBe("not_found");
   });
+  it("takes a business a person suggests and keeps them as its referrer", async () => {
+    const business = async (changes: object) => {
+      const value = {
+        ...DEFAULT_APP_SETTINGS,
+        business: { ...DEFAULT_APP_SETTINGS.business, ...changes },
+      };
+      await db
+        .insert(schema.settings)
+        .values({ key: "app", value })
+        .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    };
+    await business({ suggestionsPerDay: 2 });
+    const [user] = await db
+      .insert(schema.users)
+      .values({ email: "kim@example.org", name: "Kim Lee" })
+      .returning({ id: schema.users.id });
+    await db.insert(schema.userSessions).values({
+      userId: user?.id ?? "",
+      tokenHash: await sha256Hex("token-kim@example.org-suggests"),
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const kim = { authorization: "Bearer token-kim@example.org-suggests" };
+    const suggest = (body: unknown, headers?: Record<string, string>) =>
+      call("/suggestions", { body, headers });
+
+    // Only someone signed in, and the name is needed.
+    expect((await suggest({ businessName: "Bean Cafe" })).status).toBe(401);
+    expect((await suggest({ website: "bean.example" }, kim)).status).toBe(400);
+    expect(
+      (
+        await suggest(
+          {
+            businessName: "Bean <b>Cafe</b>",
+            website: "bean.example",
+            contact: "Ask for Jo, jo@bean.example, 404 555 0100",
+            note: "On Main St",
+          },
+          kim,
+        )
+      ).status,
+    ).toBe(201);
+    expect((await suggest({ businessName: "Other Shop" }, kim)).status).toBe(
+      201,
+    );
+    // No more than the day's limit from one person.
+    expect((await suggest({ businessName: "Third" }, kim)).status).toBe(429);
+
+    // An admin only, and it is nowhere public: not a prospect, not in the app.
+    expect((await call("/admin/api/suggestions")).status).toBe(401);
+    type Suggestion = {
+      id: string;
+      businessName: string;
+      contact: string;
+      referrerName: string | null;
+      referrerEmail: string | null;
+    };
+    const waiting = async () =>
+      (
+        (await (await call("/admin/api/suggestions", { cookie })).json()) as {
+          suggestions: Suggestion[];
+        }
+      ).suggestions;
+    const before = await waiting();
+    expect(before).toHaveLength(2);
+    const bean = before.find((one) => one.businessName.startsWith("Bean"));
+    expect(bean).toMatchObject({
+      businessName: "Bean <b>Cafe</b>",
+      contact: "Ask for Jo, jo@bean.example, 404 555 0100",
+      referrerName: "Kim Lee",
+      referrerEmail: "kim@example.org",
+    });
+    const rowsBefore = (await list()).rows.length;
+
+    // The admin adds it to the list: Kim is the referrer, and it stops waiting.
+    const made = await post("/prospects", {
+      organizationName: "Bean Cafe",
+      email: "jo@bean.example",
+      items: "coffee",
+      suggestionId: bean?.id,
+    });
+    expect(made.status).toBe(201);
+    const { id } = (await made.json()) as { id: string };
+    const rows = (await list()).rows as (Row & { referrer: string | null })[];
+    expect(rows).toHaveLength(rowsBefore + 1);
+    expect(rows.find((row) => row.id === id)?.referrer).toBe(
+      "Kim Lee, kim@example.org",
+    );
+    expect(
+      rows.filter((row) => row.id !== id).every((row) => row.referrer === null),
+    ).toBe(true);
+    expect((await waiting()).map((one) => one.businessName)).toEqual([
+      "Other Shop",
+    ]);
+
+    // Dismissing the other one, once.
+    const other = (await waiting())[0];
+    const drop = (who: string) =>
+      call(`/admin/api/suggestions/${other?.id}`, {
+        method: "DELETE",
+        cookie: who,
+      });
+    expect((await drop("")).status).toBe(401);
+    expect((await drop(cookie)).status).toBe(200);
+    expect((await drop(cookie)).status).toBe(404);
+    expect(await waiting()).toHaveLength(0);
+
+    // Switched off, the app's route is gone.
+    await business({ suggestionsEnabled: false });
+    expect((await suggest({ businessName: "Late" }, kim)).status).toBe(404);
+  });
 });
 
 describe("Apple's domain file for Apple Pay on the website", () => {

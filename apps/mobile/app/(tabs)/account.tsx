@@ -17,7 +17,7 @@ import { NotificationsCard } from "../../components/NotificationsCard";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
 import { api } from "../../lib/api";
-import { usd } from "../../lib/format";
+import { giftLine } from "../../lib/format";
 import { useSession } from "../../lib/session";
 
 export default function AccountScreen() {
@@ -113,13 +113,7 @@ export default function AccountScreen() {
               <RiseIn key={gift.id} order={i} style={styles.gift}>
                 <Art name="gift" size={38} />
                 <View style={styles.grow}>
-                  <Txt kind="strong">
-                    {gift.itemName
-                      ? `${gift.quantity} × ${gift.itemName}, ${usd(gift.giftCents)}`
-                      : gift.area
-                        ? `${usd(gift.giftCents)}, for someone in ${gift.area}`
-                        : usd(gift.giftCents)}
-                  </Txt>
+                  <Txt kind="strong">{giftLine(gift)}</Txt>
                   <Txt kind="soft">
                     {new Date(gift.createdAt).toLocaleDateString()}
                     {gift.status === "refunded" ? ", refunded" : ""}
