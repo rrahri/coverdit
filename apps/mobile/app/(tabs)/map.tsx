@@ -36,7 +36,7 @@ function PlaceCard({ place, from }: { place: Merchant; from: Point | null }) {
   return (
     <View style={styles.card}>
       <PressScale
-        accessibilityLabel={`${place.name}. See what is on the wall`}
+        accessibilityLabel={`${place.name}. See what is covered`}
         accessibilityHint="Opens this place's wall"
         onPress={() => router.push(`/wall/${place.id}`)}
         style={styles.open}
@@ -51,7 +51,7 @@ function PlaceCard({ place, from }: { place: Merchant; from: Point | null }) {
           <Txt kind="soft" style={styles.waiting}>
             {place.available
               ? `${place.available} waiting on the wall ›`
-              : "See the wall ›"}
+              : "See What's Covered ›"}
           </Txt>
         </View>
       </PressScale>
