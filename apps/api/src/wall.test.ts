@@ -1338,8 +1338,8 @@ describe("covering an item", () => {
       giftId: string;
       totalCents: number;
     };
-    expect(totalCents).toBe(667);
-    expect(createIntent.mock.calls[0]?.[0]).toMatchObject({ amount: 667 });
+    expect(totalCents).toBe(711);
+    expect(createIntent.mock.calls[0]?.[0]).toMatchObject({ amount: 711 });
     expect((await wallOf(wallId)).items[0]?.available).toBe(0);
 
     sent.length = 0;
@@ -1353,11 +1353,11 @@ describe("covering an item", () => {
     });
     expect(sent[0]?.text).toContain("2 × Coffee: $6.00");
     expect(sent[0]?.text).toContain("Extra to help run Coverdit: $0.60");
-    expect(sent[0]?.text).toContain("Total paid: $6.67");
+    expect(sent[0]?.text).toContain("Total paid: $7.11");
     expect(sent[0]?.text).toContain(
       `Reference ${giftId.slice(0, 8).toUpperCase()}`,
     );
-    expect(sent[0]?.html).toContain("$6.67");
+    expect(sent[0]?.html).toContain("$7.11");
     // Stripe sending the same news again adds nothing, and no second receipt.
     await paid(giftId, "evt_2");
     expect((await wallOf(wallId)).items[0]?.available).toBe(2);

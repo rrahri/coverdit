@@ -319,10 +319,22 @@
                 <label for="app-tip">Percent chosen at first. It must be one of the choices</label>
                 <input id="app-tip" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
               </div>
-              <label class="switch"><input type="checkbox" id="app-fee-on" /> Add a processing fee to what a giver pays</label>
+              <label class="switch"><input type="checkbox" id="app-fee-on" /> Add the card processing fee to what a giver pays, so the whole gift and anything extra arrive</label>
+              <p class="note">
+                Put in what your card company charges for each payment. Stripe's
+                usual rate in the US is 2.9% plus 30 cents; your Stripe
+                dashboard shows yours. The fee is worked out so that what is
+                left after that charge is exactly the gift: a $10.00 gift is
+                charged $10.61. To also cover what Stripe charges for paying a
+                business out, raise either number by that much.
+              </p>
               <div class="field">
-                <label for="app-fee">Processing fee, in percent of the gift and anything extra (0 to 10, such as 1 or 2.9)</label>
+                <label for="app-fee">The percent the card company takes of each payment (0 to 10, such as 2.9)</label>
                 <input id="app-fee" type="text" inputmode="decimal" maxlength="4" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-fee-fixed">The fixed amount it takes of each payment, in cents (0 to 500, such as 30)</label>
+                <input id="app-fee-fixed" type="text" inputmode="numeric" maxlength="3" autocomplete="off" />
               </div>
               <label class="switch"><input type="checkbox" id="app-fee-optional" /> A giver may take the processing fee off. Leave this off and every giver pays it</label>
               <label class="switch"><input type="checkbox" id="app-receipt-email" /> Email the giver a receipt when a payment goes through</label>

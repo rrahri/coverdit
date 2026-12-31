@@ -4,7 +4,7 @@ import {
   type Gift,
   type GiftsResponse,
   areaText,
-  giftFeePercent,
+  giftFee,
   giftTotals,
 } from "@coverdit/shared";
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
@@ -145,7 +145,7 @@ giftRoutes.post("/", requireUser, async (c) => {
   const totals = giftTotals(
     giftCents,
     tipPercent,
-    giftFeePercent(payments, parsed.data.coverFee),
+    giftFee(payments, parsed.data.coverFee),
   );
 
   await db

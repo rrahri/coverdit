@@ -477,11 +477,14 @@ export const PaymentSettingsSchema = z
       .max(5)
       .default([0, 1, 5, 10, 15]),
     defaultTipPercent: z.number().int().min(0).max(30).default(5),
-    // A processing fee added to what the giver pays, as a percent of the gift
-    // and anything extra, to one decimal place. The giver always pays it unless
-    // `feeOptional` lets them take it off.
+    // A processing fee added to what the giver pays, so that what is left after
+    // the card company takes its share is the whole gift and anything extra.
+    // The card company takes a percent of everything charged plus a fixed
+    // amount; these two are its rates, and `giftTotals` works the fee out from
+    // them. The giver always pays it unless `feeOptional` lets them take it off.
     feeEnabled: z.boolean().default(true),
-    feePercent: z.number().min(0).max(10).multipleOf(0.1).default(1),
+    feePercent: z.number().min(0).max(10).multipleOf(0.1).default(2.9),
+    feeFixedCents: z.number().int().min(0).max(500).default(30),
     feeOptional: z.boolean().default(false),
     // Email the giver a receipt once Stripe has the money.
     receiptEmail: z.boolean().default(true),
@@ -790,13 +793,30 @@ export type SignInResponse = z.infer<typeof SignInResponseSchema>;
 
 // Gifts. The app sends what the giver chose; the API works out the total and Stripe
 // charges that. The app shows the API's numbers on the Apple Pay sheet, never its own.
+// The fee is not a percent of the gift. The card company takes its percent of
+// the whole charge, fee included, plus a fixed amount, so the charge has to be
+// large enough that what is left is the gift and the extra: (gift + extra +
+// fixed) / (1 - percent), rounded up so it is never a cent short.
+export type GiftFee = { percent: number; fixedCents: number };
+export const NO_GIFT_FEE: GiftFee = { percent: 0, fixedCents: 0 };
 export function giftTotals(
   giftCents: number,
   tipPercent: number,
-  feePercent = 0,
+  fee: GiftFee = NO_GIFT_FEE,
 ) {
   const tipCents = Math.round((giftCents * tipPercent) / 100);
-  const feeCents = Math.round(((giftCents + tipCents) * feePercent) / 100);
+  const kept = giftCents + tipCents;
+  const charged =
+    kept > 0 && (fee.percent > 0 || fee.fixedCents > 0)
+      ? Math.ceil(
+          // Rounded first to a millionth of a cent, so a sum that lands on a
+          // whole cent is not pushed up one by the arithmetic.
+          Math.round(
+            ((kept + fee.fixedCents) / (1 - fee.percent / 100)) * 1e6,
+          ) / 1e6,
+        )
+      : kept;
+  const feeCents = charged - kept;
   return {
     giftCents,
     tipCents,
@@ -804,16 +824,36 @@ export function giftTotals(
     totalCents: giftCents + tipCents + feeCents,
   };
 }
-// The fee percent a gift is charged. While the fee is the giver's choice, a
+// The fee a gift is charged. While the fee is the giver's choice, a
 // request that says nothing about it is not charged one. While every giver must
 // pay it, what the request says makes no difference.
-export function giftFeePercent(
-  payments: { feeEnabled: boolean; feePercent: number; feeOptional: boolean },
+export function giftFee(
+  payments: {
+    feeEnabled: boolean;
+    feePercent: number;
+    feeFixedCents: number;
+    feeOptional: boolean;
+  },
   coverFee: boolean | undefined,
-): number {
-  if (!payments.feeEnabled) return 0;
-  return coverFee || !payments.feeOptional ? payments.feePercent : 0;
+): GiftFee {
+  if (!payments.feeEnabled) return NO_GIFT_FEE;
+  return coverFee || !payments.feeOptional
+    ? { percent: payments.feePercent, fixedCents: payments.feeFixedCents }
+    : NO_GIFT_FEE;
 }
+// The rates in words, such as "2.9% + $0.30".
+export const feeRateText = (payments: {
+  feePercent: number;
+  feeFixedCents: number;
+}) =>
+  [
+    payments.feePercent > 0 ? `${payments.feePercent}%` : "",
+    payments.feeFixedCents > 0
+      ? `$${(payments.feeFixedCents / 100).toFixed(2)}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" + ");
 
 export const GIFT_QUANTITY_MAX = 10;
 // A city a gift can be given to: one where an approved business is.

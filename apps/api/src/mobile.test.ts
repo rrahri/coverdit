@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_APP_SETTINGS } from "@coverdit/shared";
+import { DEFAULT_APP_SETTINGS, giftTotals } from "@coverdit/shared";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
@@ -421,12 +421,12 @@ describe("gifts", () => {
       clientSecret: "pi_1_secret",
       giftCents: 2550,
       tipCents: 255,
-      // The 1% processing fee every giver pays.
-      feeCents: 28,
-      totalCents: 2833,
+      // The processing fee every giver pays.
+      feeCents: 115,
+      totalCents: 2920,
     });
     expect(createIntent.mock.calls[0]?.[0]).toMatchObject({
-      amount: 2833,
+      amount: 2920,
       currency: "usd",
     });
   });
@@ -463,20 +463,39 @@ describe("gifts", () => {
         totalCents: number;
       };
     };
-    // Every giver pays the fee unless an admin makes it a choice, whatever the
-    // request says. 1% of the gift and the extra: 2550 + 255 = 2805, so 28.
+    // The fee is what the card company takes, 2.9% of the whole charge plus 30
+    // cents, so that the gift and the extra are what is left. Whatever is
+    // given, what is left is never short and never more than a cent over.
+    const card = { percent: 2.9, fixedCents: 30 };
+    expect(giftTotals(1000, 0, card)).toMatchObject({
+      feeCents: 61,
+      totalCents: 1061,
+    });
+    for (const gift of [100, 951, 1000, 1010, 2550, 9999, 50_000]) {
+      for (const tip of [0, 5, 15]) {
+        const t = giftTotals(gift, tip, card);
+        const taken = Math.round(t.totalCents * 0.029) + 30;
+        const left = t.totalCents - taken - t.giftCents - t.tipCents;
+        expect(left).toBeGreaterThanOrEqual(0);
+        expect(left).toBeLessThanOrEqual(1);
+      }
+    }
+    expect(giftTotals(1000, 10)).toMatchObject({ feeCents: 0 });
+
+    // Every giver pays it unless an admin makes it a choice, whatever the
+    // request says. 2550 + 255 = 2805 kept, so 2920 charged.
     for (const extra of [{ coverFee: false }, {}]) {
       expect(await give(extra)).toMatchObject({
-        feeCents: 28,
-        totalCents: 2833,
+        feeCents: 115,
+        totalCents: 2920,
       });
     }
     await settings({ feeOptional: true });
     expect(await give({ coverFee: true })).toMatchObject({
-      feeCents: 28,
-      totalCents: 2833,
+      feeCents: 115,
+      totalCents: 2920,
     });
-    expect(createIntent.mock.calls.at(-1)?.[0]).toMatchObject({ amount: 2833 });
+    expect(createIntent.mock.calls.at(-1)?.[0]).toMatchObject({ amount: 2920 });
     // Taken off by the giver, or an app from before the fee: none.
     expect(await give({ coverFee: false })).toMatchObject({
       feeCents: 0,
@@ -485,9 +504,9 @@ describe("gifts", () => {
     expect(await give({})).toMatchObject({ feeCents: 0, totalCents: 2805 });
 
     // An admin's rate, and a fee the giver may not take off.
-    await settings({ feePercent: 2.9, feeOptional: false });
-    expect(await give({ coverFee: false })).toMatchObject({ feeCents: 81 });
-    expect(await give({})).toMatchObject({ feeCents: 81 });
+    await settings({ feePercent: 3.5, feeFixedCents: 50, feeOptional: false });
+    expect(await give({ coverFee: false })).toMatchObject({ feeCents: 154 });
+    expect(await give({})).toMatchObject({ feeCents: 154 });
     await settings({ feeEnabled: false });
     expect(await give({ coverFee: true })).toMatchObject({ feeCents: 0 });
   });

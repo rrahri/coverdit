@@ -1281,6 +1281,10 @@ const APP_FIELDS = [
     "payments.feePercent",
     "the processing fee (0 to 10 percent, to one decimal place)",
   ],
+  [
+    "payments.feeFixedCents",
+    "the fixed part of the processing fee (0 to 500 cents)",
+  ],
   ["wall.holdMinutes", "how long a claim is held (5 to 1440 minutes)"],
   [
     "wall.lastClaimMinutes",
@@ -1372,6 +1376,7 @@ async function loadApp() {
   $("app-tip").value = payments.defaultTipPercent;
   $("app-fee-on").checked = payments.feeEnabled;
   $("app-fee").value = payments.feePercent;
+  $("app-fee-fixed").value = payments.feeFixedCents;
   $("app-fee-optional").checked = payments.feeOptional;
   $("app-receipt-email").checked = payments.receiptEmail;
   $("app-web-giving").checked = payments.webEnabled;
@@ -1402,6 +1407,7 @@ $("app-form").addEventListener("submit", async (event) => {
       defaultTipPercent: number($("app-tip").value),
       feeEnabled: $("app-fee-on").checked,
       feePercent: Number($("app-fee").value.trim() || Number.NaN),
+      feeFixedCents: Number($("app-fee-fixed").value.trim() || Number.NaN),
       feeOptional: $("app-fee-optional").checked,
       receiptEmail: $("app-receipt-email").checked,
       webEnabled: $("app-web-giving").checked,
