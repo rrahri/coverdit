@@ -487,7 +487,10 @@ function managerControls(signup) {
     add.disabled = false;
     codeBox.hidden = true;
     if (!result.ok) {
-      return notify("That did not save. Check the email and try again.", true);
+      return notify(
+        "That did not save. Check the email for a typing slip, such as .con for .com, and try again.",
+        true,
+      );
     }
     email.value = "";
     show(result.data.managers, result.data.invites);

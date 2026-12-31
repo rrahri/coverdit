@@ -1,4 +1,4 @@
-import { PASSWORD_MIN } from "@coverdit/shared";
+import { EMAIL_FORMAT, PASSWORD_MIN, emailSuggestion } from "@coverdit/shared";
 import { PressScale, TapPillGlide, colors, radius } from "@coverdit/ui";
 import { router } from "expo-router";
 import { type ComponentRef, useRef, useState } from "react";
@@ -13,8 +13,6 @@ const MODES = [
   { value: "create", label: "Create account" },
   { value: "signIn", label: "Sign in" },
 ] as const;
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function message(err: unknown, mode: Mode): string {
   const code = err instanceof ApiError ? err.code : "";
@@ -51,8 +49,14 @@ export default function Email() {
   const submit = async () => {
     if (busy) return;
     const address = email.trim();
-    if (!EMAIL.test(address)) {
-      setError("Enter your email address.");
+    if (!EMAIL_FORMAT.test(address.toLowerCase())) {
+      setError("Enter your email address, like you@example.org.");
+      return;
+    }
+    // Only for a new account: one that exists must still be able to sign in.
+    const meant = mode === "create" ? emailSuggestion(address) : null;
+    if (meant) {
+      setError(`That email looks mistyped. Did you mean ${meant}?`);
       return;
     }
     if (password.length < PASSWORD_MIN) {

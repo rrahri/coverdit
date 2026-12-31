@@ -32,7 +32,7 @@
     const email = $("invite-email").value.trim();
     const code = $("invite-code").value.trim();
     const password = $("invite-password").value;
-    if (!email || !$("invite-email").checkValidity()) {
+    if (!email || window.coverditEmailProblem?.(email, false)) {
       return fail("Enter your email address, like you@example.org.");
     }
     if (code.replace(/[^a-z0-9]/gi, "").length < 8) {

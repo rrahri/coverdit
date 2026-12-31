@@ -17,7 +17,76 @@ export const HealthResponseSchema = z.object({
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
 // Sign-ups from the coverdit.org website. One shape per audience.
-const email = z.string().trim().toLowerCase().email().max(254);
+// The shape every email address must have: a name, an @, and a domain that ends
+// in letters, such as you@example.org.
+export const EMAIL_FORMAT =
+  /^[a-z0-9._%+-]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}$/;
+// Endings that are slips of the finger, never real ones, and what was meant.
+const ENDING_SLIPS: Record<string, string> = {
+  con: "com",
+  cmo: "com",
+  ocm: "com",
+  vom: "com",
+  xom: "com",
+  cim: "com",
+  cpm: "com",
+  comm: "com",
+  coom: "com",
+  conm: "com",
+  ney: "net",
+  nte: "net",
+  nett: "net",
+  ogr: "org",
+  orgg: "org",
+  rog: "org",
+  edi: "edu",
+};
+// Misspellings of the mail services most people use.
+const DOMAIN_SLIPS: Record<string, string> = {
+  "gmial.com": "gmail.com",
+  "gmai.com": "gmail.com",
+  "gmal.com": "gmail.com",
+  "gamil.com": "gmail.com",
+  "gnail.com": "gmail.com",
+  "gmaill.com": "gmail.com",
+  "gmail.co": "gmail.com",
+  "gmail.cm": "gmail.com",
+  "gmail.om": "gmail.com",
+  "hotmial.com": "hotmail.com",
+  "hotmai.com": "hotmail.com",
+  "hotmal.com": "hotmail.com",
+  "hotmail.co": "hotmail.com",
+  "yaho.com": "yahoo.com",
+  "yahooo.com": "yahoo.com",
+  "yhaoo.com": "yahoo.com",
+  "yahoo.co": "yahoo.com",
+  "outlok.com": "outlook.com",
+  "outloo.com": "outlook.com",
+  "outlook.co": "outlook.com",
+  "iclod.com": "icloud.com",
+  "icloud.co": "icloud.com",
+};
+// When an address looks mistyped, the address that was probably meant; otherwise
+// null. Mail to "name@shop.con" goes nowhere, so it is caught before it is saved.
+export function emailSuggestion(address: string): string | null {
+  const typed = address.trim().toLowerCase();
+  const at = typed.lastIndexOf("@");
+  if (at < 1) return null;
+  const domain = typed.slice(at + 1);
+  const meant = DOMAIN_SLIPS[domain];
+  if (meant) return `${typed.slice(0, at)}@${meant}`;
+  const dot = domain.lastIndexOf(".");
+  const ending = ENDING_SLIPS[domain.slice(dot + 1)];
+  if (dot < 1 || !ending) return null;
+  return `${typed.slice(0, at)}@${domain.slice(0, dot)}.${ending}`;
+}
+
+const email = z.string().trim().toLowerCase().max(254).regex(EMAIL_FORMAT);
+// An address someone is typing in for the first time. One already on an account
+// is only held to the format, so nobody is locked out of signing in.
+const newEmail = email.refine((address) => !emailSuggestion(address), {
+  message: "email_typo",
+});
 const postalCode = z.string().trim().max(12).optional();
 const shortText = z.string().trim().min(1).max(120);
 
@@ -93,7 +162,7 @@ const websiteUrl = z
 export const SignupRequestSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("organization"),
-    email,
+    email: newEmail,
     organizationName: shortText,
     organizationType: OrganizationTypeSchema,
     contactName: shortText,
@@ -116,14 +185,14 @@ export const SignupRequestSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("donor"),
-    email,
+    email: newEmail,
     name: shortText.optional(),
     postalCode,
     source,
   }),
   z.object({
     kind: z.literal("user"),
-    email,
+    email: newEmail,
     // Any name is fine; people who pick up are never asked to prove who they are.
     name: shortText.optional(),
     postalCode,
@@ -935,7 +1004,7 @@ export type ManagedWallsResponse = z.infer<typeof ManagedWallsResponseSchema>;
 // one-time code by email, or with `showCode` the admin is shown the code to pass
 // on by phone or in person.
 export const WallManagerInputSchema = z.object({
-  email,
+  email: newEmail,
   showCode: z.boolean().default(false),
 });
 export const INVITE_CODE_LENGTH = 8;

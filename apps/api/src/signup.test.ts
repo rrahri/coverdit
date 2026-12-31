@@ -1,6 +1,10 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_APP_SETTINGS } from "@coverdit/shared";
+import {
+  DEFAULT_APP_SETTINGS,
+  EMAIL_FORMAT,
+  emailSuggestion,
+} from "@coverdit/shared";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -183,6 +187,54 @@ describe("the email a business gets after signing up", () => {
       "&quot;quoted&quot; &amp; &lt;i&gt;odd&lt;/i&gt;",
     );
     expect(email.text).toContain("hello@coverdit.org");
+  });
+});
+
+describe("a mistyped email address", () => {
+  it("is refused before anything is saved or sent, with the address that was meant", async () => {
+    for (const bad of [
+      "shop@example.con",
+      "shop@gmial.com",
+      "shop@example",
+      "shop@@example.org",
+      "shop @example.org",
+      "shop@example.c0m",
+    ]) {
+      const response = await call("/signups", shop(bad));
+      expect(response.status, bad).toBe(400);
+      expect(await response.json()).toMatchObject({ fields: ["email"] });
+    }
+    expect(await db.select().from(schema.signups)).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+
+    expect(emailSuggestion("Shop@Example.con")).toBe("shop@example.com");
+    expect(emailSuggestion("shop@gmial.com")).toBe("shop@gmail.com");
+    expect(emailSuggestion("shop@example.ogr")).toBe("shop@example.org");
+    // Real endings that look like slips are left alone.
+    for (const fine of [
+      "shop@example.co",
+      "shop@example.cm",
+      "shop@example.org",
+      "first.last+tag@mail.example.co.uk",
+    ]) {
+      expect(emailSuggestion(fine), fine).toBeNull();
+      expect(EMAIL_FORMAT.test(fine), fine).toBe(true);
+    }
+    expect((await call("/signups", shop())).status).toBe(200);
+  });
+
+  it("stops a new account, but never a sign-in to one that exists", async () => {
+    const signIn = (email: string, create: boolean) =>
+      call("/auth/sign-in", {
+        provider: "password",
+        email,
+        password: "correct horse",
+        create,
+      });
+    expect((await signIn("ana@example.con", true)).status).toBe(400);
+    // Not refused for its shape: it simply matches no account.
+    expect((await signIn("ana@example.con", false)).status).toBe(401);
+    expect((await signIn("ana@example.com", true)).status).toBe(200);
   });
 });
 
