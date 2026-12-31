@@ -1007,6 +1007,11 @@ export const WallManagerInputSchema = z.object({
   email: newEmail,
   showCode: z.boolean().default(false),
 });
+// What an admin sends to send a business its getting-started email again. With
+// `showCode` nothing is emailed: a new code is made and shown to the admin.
+export const OnboardingEmailInputSchema = z.object({
+  showCode: z.boolean().default(false),
+});
 export const INVITE_CODE_LENGTH = 8;
 // An invitation still waiting to be used.
 export const WallInviteSchema = z.object({

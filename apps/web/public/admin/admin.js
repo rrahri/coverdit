@@ -534,6 +534,11 @@ function managerControls(signup) {
     const { email: to, emailed, code } = result.data;
     showInvites(result.data.invites);
     if (emailed) {
+      // The email was handed over, but a wrong address never gets it.
+      codeBox.replaceChildren(
+        `Sent to ${to}. If it does not arrive, press “Show me a new code” and pass the code on yourself.`,
+      );
+      codeBox.hidden = false;
       return notify(`We sent ${to} the getting-started email again.`);
     }
     if (!code) {
@@ -552,6 +557,42 @@ function managerControls(signup) {
     notify("The email could not be sent. Pass the code on yourself.", true);
   });
 
+  // A code with no email at all, for when the address on the sign-up is wrong or
+  // the email does not arrive. No typing needed.
+  const showCode = el(
+    "button",
+    { type: "button", className: "btn btn-outline" },
+    "Show me a new code",
+  );
+  showCode.addEventListener("click", async () => {
+    showCode.disabled = true;
+    const result = await api(`/signups/${signup.id}/onboarding-email`, {
+      body: { showCode: true },
+    });
+    showCode.disabled = false;
+    codeBox.hidden = true;
+    if (!result.ok) return notify("That did not work. Try again.", true);
+    const { email: to, code, hasManager } = result.data;
+    showInvites(result.data.invites);
+    if (!code) {
+      codeBox.replaceChildren(
+        hasManager
+          ? "There is no code to show: someone already signs in for this business (listed above). They sign in at coverdit.org/manage with their own email and password. To let a different person in, type their email above, tick the box and press Add."
+          : "No code could be made. Try again.",
+      );
+      codeBox.hidden = false;
+      return notify("No code was made. See the note below.", true);
+    }
+    // Shown once. Nothing keeps the code itself, so it cannot be shown again.
+    codeBox.replaceChildren(
+      "Give the business this code: ",
+      el("strong", {}, `${code.slice(0, 4)}-${code.slice(4)}`),
+      `. At coverdit.org/invite, or in the app under “I have a sign-in code”, they enter it with the email ${to} and choose a password. Any earlier code has stopped working. It is shown only this once.`,
+    );
+    codeBox.hidden = false;
+    notify("Code made. Pass it on by phone or in person.");
+  });
+
   panel.append(
     el(
       "p",
@@ -565,15 +606,15 @@ function managerControls(signup) {
       "label",
       { className: "switch" },
       noEmail,
-      " Do not email. Show me a code to pass on.",
+      " When I press Add, do not email. Show me a code to pass on.",
     ),
-    codeBox,
     el(
       "p",
       { className: "note" },
       `The getting-started email goes to ${signup.email}, the address on the sign-up. If nobody has set up a sign-in for this business yet, it carries a new one-time code and any earlier code for that address stops working.`,
     ),
-    resend,
+    el("div", { className: "managers-add" }, resend, showCode),
+    codeBox,
   );
   wrap.append(open, panel);
   return wrap;
