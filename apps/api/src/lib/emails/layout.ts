@@ -34,6 +34,8 @@ export function layout(parts: {
   intro: string;
   boxTitle: string;
   steps: string[];
+  // Lines of a bill, drawn above any numbered steps: what, and how much.
+  rows?: { label: string; value: string; total?: boolean }[];
   code?: { label: string; value: string };
   button?: { href: string; label: string };
   help: string;
@@ -44,6 +46,16 @@ export function layout(parts: {
 <div style="font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${TEAL};margin-bottom:8px">${safe(parts.code.label)}</div>
 <div style="font-family:${FONT};font-size:32px;font-weight:800;letter-spacing:4px;color:${NAVY};background:${MIST};border-radius:12px;padding:14px 12px;text-align:center">${safe(parts.code.value)}</div>
 </td></tr>`
+    : "";
+  const cell = (text: string, total: boolean | undefined, right: boolean) =>
+    `<td${right ? ' align="right"' : ""} style="padding:${total ? "10px 0 0" : "0 0 8px"};font-size:16px;line-height:1.5;color:${total ? NAVY : TEXT};font-weight:${total ? 800 : 400}${total ? ";border-top:1px solid #cfd6e4" : ""}${right ? ";white-space:nowrap" : ""}">${safe(text)}</td>`;
+  const rows = parts.rows
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${parts.rows
+        .map(
+          (row) =>
+            `<tr>${cell(row.label, row.total, false)}${cell(row.value, row.total, true)}</tr>`,
+        )
+        .join("")}</table>`
     : "";
   const button = parts.button
     ? `<tr><td align="center" style="padding:24px 28px 8px">
@@ -69,7 +81,7 @@ export function layout(parts: {
 ${code}<tr><td style="padding:0 28px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${MIST};border-radius:12px"><tr><td style="padding:18px 20px">
 <div style="font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${TEAL};margin-bottom:10px">${safe(parts.boxTitle)}</div>
-${parts.steps
+${rows}${parts.steps
   .map(
     (step, i) =>
       `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:10px"><tr><td valign="top" width="34"><div style="width:26px;height:26px;border-radius:13px;background:${NAVY};color:#ffffff;font-size:14px;font-weight:700;line-height:26px;text-align:center">${i + 1}</div></td><td style="font-size:16px;line-height:1.5;color:${TEXT}">${safe(step)}</td></tr></table>`,

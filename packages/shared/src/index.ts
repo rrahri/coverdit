@@ -475,6 +475,8 @@ export const PaymentSettingsSchema = z
     feeEnabled: z.boolean().default(true),
     feePercent: z.number().min(0).max(10).multipleOf(0.1).default(1),
     feeOptional: z.boolean().default(true),
+    // Email the giver a receipt once Stripe has the money.
+    receiptEmail: z.boolean().default(true),
   })
   .refine((p) => p.minCents <= p.maxCents, {
     message: "The smallest gift must not be more than the largest.",

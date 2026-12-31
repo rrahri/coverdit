@@ -10,13 +10,16 @@ import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import Stripe from "stripe";
 import { getDb } from "../db/client";
-import { gifts, signups, wallItems, wallUnits } from "../db/schema";
+import { gifts, signups, users, wallItems, wallUnits } from "../db/schema";
 import type { Env } from "../env";
 import { coverLeft, coveredToday } from "../lib/coverLimit";
+import { sendEmail } from "../lib/email";
+import { giftReceipt } from "../lib/emails/giftReceipt";
 import { logger } from "../lib/logger";
 import { pushToManagers } from "../lib/push";
 import { type UserEnv, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
+import { readSiteSettings } from "./siteSettings";
 import { isPublicBusiness, storedPickup } from "./wall";
 
 export const giftRoutes = new Hono<UserEnv>();
@@ -223,7 +226,7 @@ export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
       set status = 'paid', paid_at = now(), stripe_payment_intent_id = ${intent.id},
           stripe_charge_id = ${typeof intent.latest_charge === "string" ? intent.latest_charge : (intent.latest_charge?.id ?? null)}
       where id = ${giftId} and status = 'pending'
-      returning id, item_id, quantity
+      returning id, item_id, quantity, user_id, item_name, gift_cents, tip_cents, fee_cents
     ), covered as (
       insert into wall_units (item_id, gift_id)
       select paid.item_id, paid.id
@@ -234,21 +237,65 @@ export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
     select
       (select count(*) from paid)::int as paid,
       (select item_id from paid) as item_id,
-      (select quantity from paid) as quantity
+      (select quantity from paid) as quantity,
+      (select user_id from paid) as user_id,
+      (select item_name from paid) as item_name,
+      (select gift_cents from paid) as gift_cents,
+      (select tip_cents from paid) as tip_cents,
+      (select fee_cents from paid) as fee_cents
   `);
   const [row] = result.rows as {
     paid: number;
     item_id: string | null;
     quantity: number | null;
+    user_id: string | null;
+    item_name: string | null;
+    gift_cents: number | null;
+    tip_cents: number | null;
+    fee_cents: number | null;
   }[];
   if (!row?.paid) return logger.warn("gift_not_pending", { giftId });
-  if (!row.item_id) return;
+  const db = getDb(env.DATABASE_URL);
+  const [item] = row.item_id
+    ? await db
+        .select({
+          name: wallItems.name,
+          signupId: wallItems.signupId,
+          businessName: signups.organizationName,
+        })
+        .from(wallItems)
+        .innerJoin(signups, eq(signups.id, wallItems.signupId))
+        .where(eq(wallItems.id, row.item_id))
+        .limit(1)
+    : [];
+  // The giver's receipt. Sent here, where the gift turns paid exactly once, so a
+  // repeat of Stripe's message never sends a second one. sendEmail never throws.
+  const { payments } = await readAppSettings(env.DATABASE_URL);
+  if (payments.receiptEmail && row.user_id) {
+    const [giver] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, row.user_id))
+      .limit(1);
+    if (giver) {
+      const site = await readSiteSettings(env.DATABASE_URL);
+      await sendEmail(
+        env,
+        giftReceipt({
+          to: giver.email,
+          giftId,
+          itemName: row.item_name ?? item?.name ?? null,
+          quantity: row.quantity ?? 1,
+          businessName: item?.businessName ?? null,
+          giftCents: row.gift_cents ?? 0,
+          tipCents: row.tip_cents ?? 0,
+          feeCents: row.fee_cents ?? 0,
+          contactEmail: site.contactEmail,
+        }),
+      );
+    }
+  }
   // Tell the business, so it knows something is waiting to be handed over.
-  const [item] = await getDb(env.DATABASE_URL)
-    .select({ name: wallItems.name, signupId: wallItems.signupId })
-    .from(wallItems)
-    .where(eq(wallItems.id, row.item_id))
-    .limit(1);
   if (!item) return;
   await pushToManagers(env, "coveredToBusiness", item.signupId, {
     title: "A neighbor covered something",
