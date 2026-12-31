@@ -179,7 +179,7 @@ function partnerCard(m) {
     el(
       "a",
       { className: "btn btn-navy", href: `/wall/${m.id}` },
-      "See their wall",
+      "See What's Covered",
     ),
   );
   return card;
