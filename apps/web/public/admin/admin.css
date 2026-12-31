@@ -649,6 +649,31 @@
   background: var(--white);
 }
 
+.brand-box.is-wide {
+  width: min(860px, 96vw);
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.brand-box summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.brand-box .money-units {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.brand-box .money-units li {
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+
 .brand-box::backdrop {
   background: rgb(20 30 60 / 0.45);
 }

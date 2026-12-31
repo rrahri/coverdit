@@ -906,6 +906,13 @@ function signupRow(signup) {
     row.append(button);
     if (signup.address) row.append(...mapControls(signup));
     row.append(managerControls(signup));
+    const money = el(
+      "button",
+      { type: "button", className: "btn btn-outline" },
+      "Gifts and money",
+    );
+    money.addEventListener("click", () => showMoney(signup));
+    row.append(money);
     if (signup.hasLogo) {
       const remove = el(
         "button",
@@ -1030,6 +1037,168 @@ async function loadGifts() {
     giftsArea = undefined;
   }
   renderGifts();
+}
+
+const UNIT_TEXT = {
+  waiting: "Waiting on the wall",
+  held: "On someone's ticket",
+  handed: "Handed over",
+  void: "Taken off the wall",
+};
+
+function moneyTile(label, value, note) {
+  return el(
+    "div",
+    {},
+    el("dt", {}, label),
+    el("dd", {}, value),
+    el("span", { className: "note" }, note),
+  );
+}
+
+// One line for one covered item: where it is, and whether the business has
+// been paid for it. It never says who received it.
+function unitLine(unit, giftStatus) {
+  const parts = [`${giftDollars(unit.cents)}: ${UNIT_TEXT[unit.status]}`];
+  if (unit.handedAt) parts[0] += ` ${dateText(unit.handedAt)}`;
+  if (unit.paidCents !== null) {
+    parts.push(
+      `paid to the business ${giftDollars(unit.paidCents)}${unit.paidAt ? ` ${dateText(unit.paidAt)}` : ""}`,
+    );
+    if (unit.transferId) parts.push(`Stripe transfer ${unit.transferId}`);
+  } else if (unit.status === "handed") {
+    parts.push(
+      giftStatus === "refunded"
+        ? "not paid, the gift was refunded"
+        : "still owed to the business",
+    );
+  }
+  return el("li", {}, parts.join(", "));
+}
+
+$("money-close").addEventListener("click", () => $("money-box").close());
+
+// A business's gifts, balance, history and its city's gifts, in a pop-up.
+async function showMoney(signup) {
+  const box = $("money-box");
+  $("money-title").textContent = signup.organizationName ?? "This business";
+  $("money-lead").textContent = "Loading.";
+  for (const id of ["money-totals", "money-city", "money-gifts"]) {
+    $(id).replaceChildren();
+  }
+  $("money-count").textContent = "";
+  box.showModal();
+  const result = await api(`/signups/${signup.id}/money`);
+  if (!result.ok) {
+    $("money-lead").textContent =
+      "That did not load. Close this and try again.";
+    return;
+  }
+  const { business, totals, city, gifts } = result.data;
+  const items = (count) => (count === 1 ? "1 item" : `${count} items`);
+  $("money-lead").textContent = `${business.area ?? "No city on file"}. ${
+    business.payouts === "ready"
+      ? "Its bank account is connected, so it is paid as items are handed over."
+      : business.payouts === "started"
+        ? "It started connecting a bank account and has not finished, so nothing can be paid to it yet."
+        : "It has not connected a bank account, so nothing can be paid to it yet."
+  } Amounts leave out the extra and the processing fee, which are not passed on.`;
+  $("money-totals").replaceChildren(
+    moneyTile(
+      "Covered by givers",
+      giftDollars(totals.givenCents),
+      `${totals.gifts === 1 ? "1 paid gift" : `${totals.gifts} paid gifts`}${totals.refundedCents > 0 ? `, and ${giftDollars(totals.refundedCents)} refunded` : ""}`,
+    ),
+    moneyTile(
+      "Paid to the business",
+      giftDollars(totals.paidCents),
+      "For items it has handed over.",
+    ),
+    moneyTile(
+      "Owed to the business",
+      giftDollars(totals.owedCents),
+      "Handed over and not paid yet. Paid at its next hand-over, or when it opens its Money screen.",
+    ),
+    moneyTile(
+      "Still on the wall",
+      giftDollars(totals.waitingCents),
+      `${items(totals.waiting)} not handed over yet; ${items(totals.handed)} handed over so far. Held by Coverdit until then.`,
+    ),
+  );
+  $("money-city").replaceChildren(
+    city
+      ? moneyTile(
+          `Gifts of money for ${city.area}`,
+          giftDollars(city.giftCents - city.appliedCents),
+          `Still to apply, of ${giftDollars(city.giftCents)} given in ${city.count === 1 ? "1 gift" : `${city.count} gifts`}. These are for people in the city, not for this business; apply them on the Gifts tab.`,
+        )
+      : moneyTile(
+          "Gifts of money for its city",
+          giftDollars(0),
+          "This business has no city on file.",
+        ),
+  );
+  $("money-count").textContent =
+    gifts.length === 0
+      ? "No gift has covered an item here yet."
+      : `${gifts.length === 1 ? "1 gift" : `${gifts.length} gifts`}, newest first. Open one to see each item.`;
+  $("money-gifts").replaceChildren(
+    ...gifts.map((gift) => {
+      const handed = gift.units.filter((one) => one.status === "handed").length;
+      const paid = gift.units.reduce(
+        (sum, one) => sum + (one.paidCents ?? 0),
+        0,
+      );
+      const giver =
+        [gift.giverName, gift.giverEmail].filter(Boolean).join(", ") ||
+        "Account since deleted";
+      return el(
+        "li",
+        { className: "row" },
+        el(
+          "div",
+          { className: "row-main" },
+          el(
+            "strong",
+            {},
+            `${giftDollars(gift.giftCents)}: ${gift.quantity} × ${gift.item}`,
+          ),
+          el("span", {}, `${giver} · ${dateText(gift.paidAt)}`),
+          el(
+            "span",
+            {},
+            gift.status === "refunded"
+              ? "Refunded."
+              : `${handed} of ${gift.units.length} handed over, ${giftDollars(paid)} paid to the business.`,
+          ),
+          el(
+            "details",
+            {},
+            el("summary", {}, "Details"),
+            el(
+              "span",
+              {},
+              `Gift ${giftDollars(gift.giftCents)}, extra ${giftDollars(gift.tipCents)}, processing fee ${giftDollars(gift.feeCents)}; the giver paid ${giftDollars(gift.giftCents + gift.tipCents + gift.feeCents)}.${gift.paymentId ? ` Stripe payment ${gift.paymentId}.` : ""}`,
+            ),
+            el(
+              "ul",
+              { className: "money-units" },
+              ...(gift.units.length
+                ? gift.units.map((unit) => unitLine(unit, gift.status))
+                : [el("li", {}, "Its items are no longer on the wall.")]),
+            ),
+          ),
+        ),
+        el(
+          "span",
+          {
+            className: `tag ${gift.status === "refunded" ? "is-hidden" : "is-approved"}`,
+          },
+          gift.status === "refunded" ? "Refunded" : "Paid",
+        ),
+      );
+    }),
+  );
 }
 
 // Coverdit's own pop-up in place of the browser's confirm(). Resolves true

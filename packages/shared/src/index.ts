@@ -385,6 +385,73 @@ export const ApplyAreaRequestSchema = z.object({
   purpose: GiftPurposeSchema.default("person"),
   note: z.string().trim().max(200).optional(),
 });
+// One business's money, as an admin sees it: what givers covered there, what
+// has been handed over and paid to the business, what is still owed to it, and
+// the gifts of money given for its city. It never says who received an item.
+export const AdminBusinessUnitSchema = z.object({
+  id: z.string().uuid(),
+  // "waiting" on the wall, "held" on someone's ticket, "handed" over, or
+  // "void".
+  status: z.enum(["waiting", "held", "handed", "void"]),
+  // What the giver paid for this one.
+  cents: z.number().int(),
+  handedAt: z.string().nullable(),
+  // Set once the business was paid for it.
+  paidCents: z.number().int().nullable(),
+  paidAt: z.string().nullable(),
+  transferId: z.string().nullable(),
+});
+export const AdminBusinessGiftSchema = z.object({
+  id: z.string().uuid(),
+  item: z.string(),
+  quantity: z.number().int(),
+  giftCents: z.number().int(),
+  tipCents: z.number().int(),
+  feeCents: z.number().int(),
+  status: z.enum(["paid", "refunded"]),
+  paidAt: z.string(),
+  giverEmail: z.string().nullable(),
+  giverName: z.string().nullable(),
+  // Stripe's name for the payment, to find it there.
+  paymentId: z.string().nullable(),
+  units: z.array(AdminBusinessUnitSchema),
+});
+export const AdminBusinessMoneySchema = z.object({
+  business: z.object({
+    id: z.string().uuid(),
+    name: z.string(),
+    area: z.string().nullable(),
+    // Whether it can be paid: "ready", "started" (bank details not finished)
+    // or "none".
+    payouts: z.enum(["ready", "started", "none"]),
+  }),
+  totals: z.object({
+    // Paid gifts for items here, and what they came to without extras or fees.
+    gifts: z.number().int(),
+    givenCents: z.number().int(),
+    // Items those gifts put on the wall, by where each is now.
+    waiting: z.number().int(),
+    waitingCents: z.number().int(),
+    handed: z.number().int(),
+    // Paid to the business, and handed over but not paid yet: its balance.
+    paidCents: z.number().int(),
+    owedCents: z.number().int(),
+    refundedCents: z.number().int(),
+  }),
+  // Gifts of money given for the business's city, and how much is applied.
+  city: z
+    .object({
+      area: z.string(),
+      count: z.number().int(),
+      giftCents: z.number().int(),
+      appliedCents: z.number().int(),
+    })
+    .nullable(),
+  // The latest gifts, newest first, each with its items.
+  gifts: z.array(AdminBusinessGiftSchema),
+});
+export type AdminBusinessMoney = z.infer<typeof AdminBusinessMoneySchema>;
+
 export const AdminGiftsResponseSchema = z.object({
   // One line for each city, and one with `area` null for anywhere. Refunded
   // gifts are left out of the counts and sums.
