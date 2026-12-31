@@ -91,6 +91,7 @@
             <button role="tab" id="tab-signups" aria-controls="view-signups" aria-selected="true">Sign-ups</button>
             <button role="tab" id="tab-prospects" aria-controls="view-prospects" aria-selected="false">Prospects</button>
             <button role="tab" id="tab-people" aria-controls="view-people" aria-selected="false">App accounts</button>
+            <button role="tab" id="tab-gifts" aria-controls="view-gifts" aria-selected="false">Gifts</button>
             <button role="tab" id="tab-site" aria-controls="view-site" aria-selected="false">Website</button>
             <button role="tab" id="tab-app" aria-controls="view-app" aria-selected="false">App</button>
             <button role="tab" id="tab-activity" aria-controls="view-activity" aria-selected="false">Activity</button>
@@ -205,6 +206,21 @@
             </div>
             <p id="people-count" class="note"></p>
             <ul id="people" class="rows"></ul>
+          </div>
+
+          <div id="view-gifts" role="tabpanel" aria-labelledby="tab-gifts" hidden>
+            <p class="note">
+              Gifts of money that are not tied to one business, by the city the
+              giver chose. "Anywhere" is a gift with no city. These are the
+              gifts to apply, first come, first served, to a person in need in
+              that city. The amounts are the gift itself, without the extra to
+              help run Coverdit or the processing fee. Gifts that covered an
+              item at a business are on that business's wall, not here.
+            </p>
+            <dl id="gifts-areas" class="funnel"></dl>
+            <div class="chips" id="gifts-filters" role="group" aria-label="Show"></div>
+            <p id="gifts-count" class="note"></p>
+            <ul id="gifts" class="rows"></ul>
           </div>
 
           <div id="view-site" role="tabpanel" aria-labelledby="tab-site" hidden>
