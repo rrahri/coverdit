@@ -634,6 +634,10 @@
   margin: 2px 0 0;
 }
 
+.funnel .btn {
+  margin-top: 10px;
+}
+
 /* Each amount of a gift that has been applied, on the Gifts tab. */
 .gift-uses {
   margin: 4px 0;

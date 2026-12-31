@@ -1066,6 +1066,41 @@ async function applyGift(gift) {
   loadGifts();
 }
 
+// One amount from a whole city's gifts, drawn from the oldest gift first.
+async function applyArea(one) {
+  const left = one.giftCents - one.appliedCents;
+  const where = one.area === null ? "gifts with no city" : `${one.area} gifts`;
+  const typed = prompt(
+    `How much was used from the ${where}? ${giftDollars(left)} is still to apply. It is taken from the oldest gift first.`,
+    "",
+  );
+  if (typed === null) return;
+  const cents = Math.round(Number(typed.replace(/[$,\s]/g, "")) * 100);
+  if (!Number.isFinite(cents) || cents <= 0) {
+    notify("Enter an amount in dollars, such as 12.50.", true);
+    return;
+  }
+  if (cents > left) {
+    notify(`Only ${giftDollars(left)} is still to apply there.`, true);
+    return;
+  }
+  const note = prompt(
+    `What did the ${giftDollars(cents)} go to? For example "Two meals at Corner Cafe". Do not write who received it. Leave it empty for no note.`,
+    "",
+  );
+  if (note === null) return;
+  const result = await api("/gifts/apply", {
+    body: { area: one.area, cents, note: note.trim().slice(0, 200) },
+  });
+  notify(
+    result.ok
+      ? `${giftDollars(cents)} marked as applied, from ${result.data.gifts === 1 ? "1 gift" : `${result.data.gifts} gifts`}.`
+      : "That did not save. There may be less left than the page showed.",
+    !result.ok,
+  );
+  loadGifts();
+}
+
 async function unapplyGift(gift, use) {
   if (!confirm(`Take back the ${giftDollars(use.cents)} marked as applied?`)) {
     return;
@@ -1083,8 +1118,8 @@ async function unapplyGift(gift, use) {
 function renderGifts() {
   const { areas, gifts } = giftsData;
   $("gifts-areas").replaceChildren(
-    ...areas.map((one) =>
-      el(
+    ...areas.map((one) => {
+      const tile = el(
         "div",
         {},
         el("dt", {}, `${areaName(one.area)}, still to apply`),
@@ -1094,8 +1129,18 @@ function renderGifts() {
           { className: "note" },
           `${giftDollars(one.giftCents)} given in ${one.count === 1 ? "1 gift" : `${one.count} gifts`}, ${giftDollars(one.appliedCents)} applied`,
         ),
-      ),
-    ),
+      );
+      if (one.giftCents > one.appliedCents) {
+        const apply = el(
+          "button",
+          { type: "button", className: "btn btn-outline" },
+          "Apply from here",
+        );
+        apply.addEventListener("click", () => applyArea(one));
+        tile.append(apply);
+      }
+      return tile;
+    }),
   );
   const chip = (label, on, press) => {
     const button = el("button", { type: "button" }, label);
@@ -1756,6 +1801,7 @@ const ACTIONS = {
   prospect_changed: ["Changed a prospect:", "add"],
   prospect_removed: ["Removed a prospect:", "remove"],
   gift_applied: ["Applied a gift:", "add"],
+  gifts_applied: ["Applied an amount from the gifts for", "add"],
   gift_unapplied: ["Took back an amount applied from a gift:", "remove"],
   brand_logo_set: ["Changed the Coverdit logo", "edit"],
   brand_logo_removed: ["Went back to the original Coverdit logo", "edit"],

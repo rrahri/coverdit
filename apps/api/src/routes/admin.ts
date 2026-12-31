@@ -6,6 +6,7 @@ import {
   type AdminSignup,
   type AdminUser,
   AppSettingsSchema,
+  ApplyAreaRequestSchema,
   ApplyGiftRequestSchema,
   type AuditEntry,
   OnboardingEmailInputSchema,
@@ -261,6 +262,91 @@ admin.post("/gifts/:id/apply", requireAdmin, async (c) => {
     `${moneyText(cents)} of ${moneyText(gift.giftCents)}${note ? `: ${note}` : ""}`,
   );
   return c.json({ ok: true });
+});
+
+// Applies one amount from a city's gifts, or from the gifts with no city,
+// drawing on the oldest gift first: first come, first served. Each gift it
+// touches gets its own row, so each can be taken back on its own.
+admin.post("/gifts/apply", requireAdmin, async (c) => {
+  const parsed = ApplyAreaRequestSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const { area, cents } = parsed.data;
+  const note = parsed.data.note || null;
+  const db = getDb(c.env.DATABASE_URL);
+  const paid = await db
+    .select({
+      id: gifts.id,
+      city: gifts.city,
+      state: gifts.state,
+      giftCents: gifts.giftCents,
+    })
+    .from(gifts)
+    .where(and(generalGift, eq(gifts.status, "paid")))
+    .orderBy(asc(gifts.paidAt), asc(gifts.createdAt));
+  const here = paid.filter(
+    (row) =>
+      (row.city && row.state
+        ? areaText({ city: row.city, state: row.state })
+        : null) === area,
+  );
+  if (here.length === 0) return c.json({ error: "not_found" }, 404);
+  const ids = here.map((row) => row.id);
+  const applied = async () =>
+    new Map(
+      (
+        await db
+          .select({
+            giftId: giftApplications.giftId,
+            cents: sql<number>`coalesce(sum(${giftApplications.cents}), 0)::int`,
+          })
+          .from(giftApplications)
+          .where(inArray(giftApplications.giftId, ids))
+          .groupBy(giftApplications.giftId)
+      ).map((row) => [row.giftId, row.cents]),
+    );
+  const before = await applied();
+  const leftIn = (row: { id: string; giftCents: number }) =>
+    Math.max(0, row.giftCents - (before.get(row.id) ?? 0));
+  const remainingCents = here.reduce((sum, row) => sum + leftIn(row), 0);
+  if (cents > remainingCents) {
+    return c.json({ error: "too_much", remainingCents }, 409);
+  }
+  const parts: { giftId: string; cents: number }[] = [];
+  let still = cents;
+  for (const row of here) {
+    if (still === 0) break;
+    const take = Math.min(still, leftIn(row));
+    if (take > 0) parts.push({ giftId: row.id, cents: take });
+    still -= take;
+  }
+  const made = await db
+    .insert(giftApplications)
+    .values(
+      parts.map((part) => ({ ...part, note, appliedBy: c.var.admin.email })),
+    )
+    .returning({ id: giftApplications.id });
+  // Two admins pressing at the same moment could each have counted the same
+  // money. Whoever finds a gift over-applied takes their own amounts back.
+  const after = await applied();
+  if (here.some((row) => (after.get(row.id) ?? 0) > row.giftCents)) {
+    await db.delete(giftApplications).where(
+      inArray(
+        giftApplications.id,
+        made.map((row) => row.id),
+      ),
+    );
+    return c.json({ error: "too_much", remainingCents: 0 }, 409);
+  }
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "gifts_applied",
+    area ?? "Anywhere",
+    `${moneyText(cents)} from ${parts.length === 1 ? "1 gift" : `${parts.length} gifts`}${note ? `: ${note}` : ""}`,
+  );
+  return c.json({ ok: true, gifts: parts.length });
 });
 
 // Takes one use of a gift back, for one recorded by mistake.

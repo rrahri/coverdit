@@ -367,6 +367,14 @@ export const ApplyGiftRequestSchema = z.object({
   cents: z.number().int().positive().optional(),
   note: z.string().trim().max(200).optional(),
 });
+// What an admin sends to apply an amount from a whole city's gifts, or from
+// the gifts with no city (`area` null). It is drawn from the oldest gifts
+// first. `area` is the city as the list names it, such as "Atlanta, GA".
+export const ApplyAreaRequestSchema = z.object({
+  area: z.string().trim().min(1).max(120).nullable(),
+  cents: z.number().int().positive(),
+  note: z.string().trim().max(200).optional(),
+});
 export const AdminGiftsResponseSchema = z.object({
   // One line for each city, and one with `area` null for anywhere. Refunded
   // gifts are left out of the counts and sums.
