@@ -34,7 +34,7 @@
     "APPLE_TEAM_ID": "",
     "ANDROID_SHA256_CERT_FINGERPRINTS": "",
     // Sent to the mobile app at launch. Empty switches off payments or Google sign-in.
-    "STRIPE_PUBLISHABLE_KEY": "",
+    "STRIPE_PUBLISHABLE_KEY": "pk_live_51Usa70En1XJcLtA8p5MO2uhnL03e5DGFADXH2NDuu6QvjgbX6pOHNnmXlgAWg3J3TXpvHKLBBXx0l2pdQXiOaIXc00ReykkMmV",
     "GOOGLE_WEB_CLIENT_ID": "",
     "GOOGLE_IOS_CLIENT_ID": ""
   }
