@@ -230,6 +230,11 @@
               item at a business are on that business's wall, not here.
             </p>
             <p class="note">
+              The money for every gift here is already in Coverdit's Stripe
+              balance; applying a gift records what it went to and moves no
+              money. A gift with no city may also be marked as kept to help run
+              Coverdit. The extra givers add on top is Coverdit's already and
+              is shown on its own.
               When a gift has been used to help someone, press "Apply" on it
               and enter how much of it was used: all of it, or part of it. A
               gift can be split across as many people as it covers, one
@@ -239,7 +244,48 @@
               here" on a tile takes one amount from that city's gifts, oldest
               gift first, so you do not have to pick the gifts yourself.
             </p>
+            <dl id="gifts-extras" class="funnel"></dl>
             <dl id="gifts-areas" class="funnel"></dl>
+
+            <dialog id="apply-box" class="brand-box" aria-labelledby="apply-title">
+              <form id="apply-form" method="dialog" novalidate>
+                <img class="brand-box-logo" src="/wordmark.png" alt="Coverdit" />
+                <h2 id="apply-title">Apply a gift</h2>
+                <p id="apply-lead" class="note"></p>
+                <div class="field">
+                  <label for="apply-amount">How much was used, in dollars</label>
+                  <input id="apply-amount" type="text" inputmode="decimal" maxlength="10" autocomplete="off" />
+                </div>
+                <fieldset id="apply-purpose" class="brand-box-choices">
+                  <legend>What it went to</legend>
+                  <label><input type="radio" name="apply-purpose" value="person" checked /> Helped a person</label>
+                  <label><input type="radio" name="apply-purpose" value="coverdit" /> Kept to help run Coverdit</label>
+                </fieldset>
+                <p id="apply-city-note" class="note" hidden>
+                  A gift given for a city goes only to a person in that city.
+                </p>
+                <div class="field">
+                  <label for="apply-note">A short note of what it went to (optional)</label>
+                  <input id="apply-note" type="text" maxlength="200" autocomplete="off" placeholder="Two meals at Corner Cafe" />
+                  <p class="hint">Do not write who received it.</p>
+                </div>
+                <div class="form-error" id="apply-error" role="alert" hidden></div>
+                <div class="row-actions">
+                  <button class="btn btn-navy" type="submit" id="apply-save">Apply</button>
+                  <button class="btn btn-outline" type="button" id="apply-cancel">Cancel</button>
+                </div>
+              </form>
+            </dialog>
+
+            <dialog id="ask-box" class="brand-box" aria-labelledby="ask-title">
+              <img class="brand-box-logo" src="/wordmark.png" alt="Coverdit" />
+              <h2 id="ask-title"></h2>
+              <p id="ask-lead" class="note"></p>
+              <div class="row-actions">
+                <button class="btn btn-navy" type="button" id="ask-yes">Yes</button>
+                <button class="btn btn-outline" type="button" id="ask-no">Cancel</button>
+              </div>
+            </dialog>
             <div class="chips" id="gifts-filters" role="group" aria-label="Show"></div>
             <p id="gifts-count" class="note"></p>
             <ul id="gifts" class="rows"></ul>

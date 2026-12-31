@@ -1,0 +1,1 @@
+ALTER TABLE "gift_applications" ADD COLUMN "purpose" text DEFAULT 'person' NOT NULL;

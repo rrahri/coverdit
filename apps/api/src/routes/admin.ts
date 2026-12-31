@@ -9,6 +9,7 @@ import {
   ApplyAreaRequestSchema,
   ApplyGiftRequestSchema,
   type AuditEntry,
+  type GiftPurpose,
   OnboardingEmailInputSchema,
   SignupEmailInputSchema,
   SiteSettingsSchema,
@@ -22,6 +23,7 @@ import {
   asc,
   desc,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -87,11 +89,13 @@ admin.use("*", async (c, next) => {
 // deleted, so the name is what tells the two kinds apart.
 const generalGift = and(isNull(gifts.itemId), isNull(gifts.itemName));
 const moneyText = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+const purposeText = (purpose: GiftPurpose) =>
+  purpose === "coverdit" ? ", kept to help run Coverdit" : "";
 
 admin.get("/gifts", requireAdmin, async (c) => {
   const db = getDb(c.env.DATABASE_URL);
   const general = and(generalGift, ne(gifts.status, "pending"));
-  const [sums, rows, uses] = await Promise.all([
+  const [sums, rows, uses, extras] = await Promise.all([
     db
       .select({
         city: gifts.city,
@@ -126,6 +130,7 @@ admin.get("/gifts", requireAdmin, async (c) => {
         id: giftApplications.id,
         giftId: giftApplications.giftId,
         cents: giftApplications.cents,
+        purpose: giftApplications.purpose,
         note: giftApplications.note,
         appliedBy: giftApplications.appliedBy,
         createdAt: giftApplications.createdAt,
@@ -136,6 +141,14 @@ admin.get("/gifts", requireAdmin, async (c) => {
       .from(giftApplications)
       .innerJoin(gifts, eq(gifts.id, giftApplications.giftId))
       .orderBy(asc(giftApplications.createdAt)),
+    // The extra givers added on top, on a gift of any kind.
+    db
+      .select({
+        count: sql<number>`count(*)::int`,
+        cents: sql<number>`coalesce(sum(${gifts.tipCents}), 0)::int`,
+      })
+      .from(gifts)
+      .where(and(eq(gifts.status, "paid"), gt(gifts.tipCents, 0))),
   ]);
   const areaOf = (row: { city: string | null; state: string | null }) =>
     row.city && row.state
@@ -144,6 +157,7 @@ admin.get("/gifts", requireAdmin, async (c) => {
   // What has been applied in each city, leaving out refunded gifts as the
   // sums of what was given do.
   const appliedIn = new Map<string | null, number>();
+  const coverditIn = new Map<string | null, number>();
   const usesOf = new Map<
     string,
     AdminGiftsResponse["gifts"][number]["applications"]
@@ -152,11 +166,15 @@ admin.get("/gifts", requireAdmin, async (c) => {
     if (use.status === "paid") {
       const area = areaOf(use);
       appliedIn.set(area, (appliedIn.get(area) ?? 0) + use.cents);
+      if (use.purpose === "coverdit") {
+        coverditIn.set(area, (coverditIn.get(area) ?? 0) + use.cents);
+      }
     }
     const list = usesOf.get(use.giftId) ?? [];
     list.push({
       id: use.id,
       cents: use.cents,
+      purpose: use.purpose === "coverdit" ? "coverdit" : "person",
       note: use.note,
       appliedBy: use.appliedBy,
       appliedAt: use.createdAt.toISOString(),
@@ -170,6 +188,7 @@ admin.get("/gifts", requireAdmin, async (c) => {
         count: row.count,
         giftCents: row.giftCents,
         appliedCents: appliedIn.get(areaOf(row)) ?? 0,
+        coverditCents: coverditIn.get(areaOf(row)) ?? 0,
       }))
       // Anywhere first, then the cities by name.
       .sort((a, b) =>
@@ -195,6 +214,8 @@ admin.get("/gifts", requireAdmin, async (c) => {
         applications,
       };
     }),
+    extraCents: extras[0]?.cents ?? 0,
+    extraCount: extras[0]?.count ?? 0,
   };
   return c.json(body);
 });
@@ -214,11 +235,16 @@ admin.post("/gifts/:id/apply", requireAdmin, async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
   const note = parsed.data.note || null;
   const db = getDb(c.env.DATABASE_URL);
+  const { purpose } = parsed.data;
   const [gift] = await db
-    .select({ giftCents: gifts.giftCents })
+    .select({ giftCents: gifts.giftCents, city: gifts.city })
     .from(gifts)
     .where(and(eq(gifts.id, id), generalGift, eq(gifts.status, "paid")));
   if (!gift) return c.json({ error: "not_found" }, 404);
+  // The giver was told a city gift goes to a person in that city.
+  if (purpose === "coverdit" && gift.city) {
+    return c.json({ error: "city_gift" }, 422);
+  }
   const applied = async () => {
     const [row] = await db
       .select({
@@ -238,7 +264,7 @@ admin.post("/gifts/:id/apply", requireAdmin, async (c) => {
   }
   const [made] = await db
     .insert(giftApplications)
-    .values({ giftId: id, cents, note, appliedBy: c.var.admin.email })
+    .values({ giftId: id, cents, purpose, note, appliedBy: c.var.admin.email })
     .returning({ id: giftApplications.id });
   if (!made) return c.json({ error: "not_found" }, 404);
   // Two admins pressing at the same moment could each have seen the same
@@ -259,7 +285,7 @@ admin.post("/gifts/:id/apply", requireAdmin, async (c) => {
     c.var.admin.email,
     "gift_applied",
     id,
-    `${moneyText(cents)} of ${moneyText(gift.giftCents)}${note ? `: ${note}` : ""}`,
+    `${moneyText(cents)} of ${moneyText(gift.giftCents)}${purposeText(purpose)}${note ? `: ${note}` : ""}`,
   );
   return c.json({ ok: true });
 });
@@ -272,7 +298,10 @@ admin.post("/gifts/apply", requireAdmin, async (c) => {
     await c.req.json().catch(() => null),
   );
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-  const { area, cents } = parsed.data;
+  const { area, cents, purpose } = parsed.data;
+  if (purpose === "coverdit" && area !== null) {
+    return c.json({ error: "city_gift" }, 422);
+  }
   const note = parsed.data.note || null;
   const db = getDb(c.env.DATABASE_URL);
   const paid = await db
@@ -324,7 +353,12 @@ admin.post("/gifts/apply", requireAdmin, async (c) => {
   const made = await db
     .insert(giftApplications)
     .values(
-      parts.map((part) => ({ ...part, note, appliedBy: c.var.admin.email })),
+      parts.map((part) => ({
+        ...part,
+        purpose,
+        note,
+        appliedBy: c.var.admin.email,
+      })),
     )
     .returning({ id: giftApplications.id });
   // Two admins pressing at the same moment could each have counted the same
@@ -344,7 +378,7 @@ admin.post("/gifts/apply", requireAdmin, async (c) => {
     c.var.admin.email,
     "gifts_applied",
     area ?? "Anywhere",
-    `${moneyText(cents)} from ${parts.length === 1 ? "1 gift" : `${parts.length} gifts`}${note ? `: ${note}` : ""}`,
+    `${moneyText(cents)} from ${parts.length === 1 ? "1 gift" : `${parts.length} gifts`}${purposeText(purpose)}${note ? `: ${note}` : ""}`,
   );
   return c.json({ ok: true, gifts: parts.length });
 });

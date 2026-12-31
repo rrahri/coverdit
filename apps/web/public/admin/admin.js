@@ -1013,7 +1013,7 @@ for (const button of $("people-filters").querySelectorAll("button")) {
 
 const giftDollars = (cents) => `$${(cents / 100).toFixed(2)}`;
 const areaName = (area) => area ?? "Anywhere";
-let giftsData = { areas: [], gifts: [] };
+let giftsData = { areas: [], gifts: [], extraCents: 0, extraCount: 0 };
 // undefined shows every city; null is "Anywhere"; otherwise a city's name.
 let giftsArea;
 // "open" is still to apply, "applied" is done, "all" is both.
@@ -1032,34 +1032,105 @@ async function loadGifts() {
   renderGifts();
 }
 
+// Coverdit's own pop-up in place of the browser's confirm(). Resolves true
+// when the admin says yes.
+function ask(title, lead, yes) {
+  const box = $("ask-box");
+  $("ask-title").textContent = title;
+  $("ask-lead").textContent = lead;
+  $("ask-yes").textContent = yes;
+  return new Promise((resolve) => {
+    const done = (answer) => {
+      $("ask-yes").onclick = null;
+      $("ask-no").onclick = null;
+      box.onclose = null;
+      if (box.open) box.close();
+      resolve(answer);
+    };
+    $("ask-yes").onclick = () => done(true);
+    $("ask-no").onclick = () => done(false);
+    box.onclose = () => done(false);
+    box.showModal();
+  });
+}
+
+// The form for applying a gift: how much, what it went to, and a note.
+// `leftCents` is the most that may be applied; `fill` starts the amount with
+// all of it. Only a gift with no city may be kept to help run Coverdit.
+// Resolves with what the admin entered, or null when they cancel.
+function askApply({ title, lead, leftCents, fill, anywhere }) {
+  const box = $("apply-box");
+  const error = $("apply-error");
+  $("apply-title").textContent = title;
+  $("apply-lead").textContent = lead;
+  $("apply-amount").value = fill ? (leftCents / 100).toFixed(2) : "";
+  $("apply-note").value = "";
+  $("apply-purpose").hidden = !anywhere;
+  $("apply-city-note").hidden = anywhere;
+  document.querySelector(
+    'input[name="apply-purpose"][value="person"]',
+  ).checked = true;
+  error.hidden = true;
+  return new Promise((resolve) => {
+    const done = (answer) => {
+      $("apply-form").onsubmit = null;
+      $("apply-cancel").onclick = null;
+      box.onclose = null;
+      if (box.open) box.close();
+      resolve(answer);
+    };
+    $("apply-form").onsubmit = (event) => {
+      event.preventDefault();
+      const cents = Math.round(
+        Number($("apply-amount").value.replace(/[$,\s]/g, "")) * 100,
+      );
+      const problem =
+        !Number.isFinite(cents) || cents <= 0
+          ? "Enter an amount in dollars, such as 12.50."
+          : cents > leftCents
+            ? `Only ${giftDollars(leftCents)} is still to apply.`
+            : "";
+      if (problem) {
+        error.textContent = problem;
+        error.hidden = false;
+        $("apply-amount").focus();
+        return;
+      }
+      done({
+        cents,
+        purpose: anywhere
+          ? document.querySelector('input[name="apply-purpose"]:checked').value
+          : "person",
+        note: $("apply-note").value.trim().slice(0, 200),
+      });
+    };
+    $("apply-cancel").onclick = () => done(null);
+    box.onclose = () => done(null);
+    box.showModal();
+    $("apply-amount").focus();
+    $("apply-amount").select();
+  });
+}
+
+const appliedText = (cents, purpose) =>
+  purpose === "coverdit"
+    ? `${giftDollars(cents)} marked as kept to help run Coverdit`
+    : `${giftDollars(cents)} marked as applied`;
+
 async function applyGift(gift) {
   const left = gift.giftCents - gift.appliedCents;
-  const typed = prompt(
-    `How much of this gift was used? ${giftDollars(left)} of it is still to apply. Enter all of it, or a smaller amount to split the gift.`,
-    (left / 100).toFixed(2),
-  );
-  // Cancel leaves the gift as it is.
-  if (typed === null) return;
-  const cents = Math.round(Number(typed.replace(/[$,\s]/g, "")) * 100);
-  if (!Number.isFinite(cents) || cents <= 0) {
-    notify("Enter an amount in dollars, such as 12.50.", true);
-    return;
-  }
-  if (cents > left) {
-    notify(`Only ${giftDollars(left)} of this gift is still to apply.`, true);
-    return;
-  }
-  const note = prompt(
-    `What did the ${giftDollars(cents)} go to? For example "Two meals at Corner Cafe". Do not write who received it. Leave it empty for no note.`,
-    "",
-  );
-  if (note === null) return;
-  const result = await api(`/gifts/${gift.id}/apply`, {
-    body: { cents, note: note.trim().slice(0, 200) },
+  const answer = await askApply({
+    title: "How much of this gift was used?",
+    lead: `${giftDollars(left)} of this ${giftDollars(gift.giftCents)} gift is still to apply. Enter all of it, or a smaller amount to split the gift.`,
+    leftCents: left,
+    fill: true,
+    anywhere: gift.area === null,
   });
+  if (!answer) return;
+  const result = await api(`/gifts/${gift.id}/apply`, { body: answer });
   notify(
     result.ok
-      ? `${giftDollars(cents)} marked as applied.`
+      ? `${appliedText(answer.cents, answer.purpose)}.`
       : "That did not save. The gift may already be applied, or refunded.",
     !result.ok,
   );
@@ -1069,32 +1140,23 @@ async function applyGift(gift) {
 // One amount from a whole city's gifts, drawn from the oldest gift first.
 async function applyArea(one) {
   const left = one.giftCents - one.appliedCents;
-  const where = one.area === null ? "gifts with no city" : `${one.area} gifts`;
-  const typed = prompt(
-    `How much was used from the ${where}? ${giftDollars(left)} is still to apply. It is taken from the oldest gift first.`,
-    "",
-  );
-  if (typed === null) return;
-  const cents = Math.round(Number(typed.replace(/[$,\s]/g, "")) * 100);
-  if (!Number.isFinite(cents) || cents <= 0) {
-    notify("Enter an amount in dollars, such as 12.50.", true);
-    return;
-  }
-  if (cents > left) {
-    notify(`Only ${giftDollars(left)} is still to apply there.`, true);
-    return;
-  }
-  const note = prompt(
-    `What did the ${giftDollars(cents)} go to? For example "Two meals at Corner Cafe". Do not write who received it. Leave it empty for no note.`,
-    "",
-  );
-  if (note === null) return;
+  const answer = await askApply({
+    title:
+      one.area === null
+        ? "How much was used from the gifts with no city?"
+        : `How much was used from the ${one.area} gifts?`,
+    lead: `${giftDollars(left)} is still to apply. It is taken from the oldest gift first.`,
+    leftCents: left,
+    fill: false,
+    anywhere: one.area === null,
+  });
+  if (!answer) return;
   const result = await api("/gifts/apply", {
-    body: { area: one.area, cents, note: note.trim().slice(0, 200) },
+    body: { area: one.area, ...answer },
   });
   notify(
     result.ok
-      ? `${giftDollars(cents)} marked as applied, from ${result.data.gifts === 1 ? "1 gift" : `${result.data.gifts} gifts`}.`
+      ? `${appliedText(answer.cents, answer.purpose)}, from ${result.data.gifts === 1 ? "1 gift" : `${result.data.gifts} gifts`}.`
       : "That did not save. There may be less left than the page showed.",
     !result.ok,
   );
@@ -1102,9 +1164,12 @@ async function applyArea(one) {
 }
 
 async function unapplyGift(gift, use) {
-  if (!confirm(`Take back the ${giftDollars(use.cents)} marked as applied?`)) {
-    return;
-  }
+  const sure = await ask(
+    "Take this amount back?",
+    `${giftDollars(use.cents)} of this gift will count as still to apply again.`,
+    "Take it back",
+  );
+  if (!sure) return;
   const result = await api(`/gifts/${gift.id}/apply/${use.id}`, {
     method: "DELETE",
   });
@@ -1117,6 +1182,31 @@ async function unapplyGift(gift, use) {
 
 function renderGifts() {
   const { areas, gifts } = giftsData;
+  const kept = areas.reduce((sum, one) => sum + one.coverditCents, 0);
+  $("gifts-extras").replaceChildren(
+    el(
+      "div",
+      {},
+      el("dt", {}, "Extras to help run Coverdit"),
+      el("dd", {}, giftDollars(giftsData.extraCents ?? 0)),
+      el(
+        "span",
+        { className: "note" },
+        `Added on top by givers, on ${giftsData.extraCount === 1 ? "1 gift" : `${giftsData.extraCount ?? 0} gifts`} of any kind. Coverdit's already; nothing to apply.`,
+      ),
+    ),
+    el(
+      "div",
+      {},
+      el("dt", {}, "Gifts kept to help run Coverdit"),
+      el("dd", {}, giftDollars(kept)),
+      el(
+        "span",
+        { className: "note" },
+        "From gifts with no city that an admin marked as kept.",
+      ),
+    ),
+  );
   $("gifts-areas").replaceChildren(
     ...areas.map((one) => {
       const tile = el(
@@ -1127,7 +1217,7 @@ function renderGifts() {
         el(
           "span",
           { className: "note" },
-          `${giftDollars(one.giftCents)} given in ${one.count === 1 ? "1 gift" : `${one.count} gifts`}, ${giftDollars(one.appliedCents)} applied`,
+          `${giftDollars(one.giftCents)} given in ${one.count === 1 ? "1 gift" : `${one.count} gifts`}, ${giftDollars(one.appliedCents)} applied${one.coverditCents > 0 ? ` (${giftDollars(one.coverditCents)} of it kept to help run Coverdit)` : ""}`,
         ),
       );
       if (one.giftCents > one.appliedCents) {
@@ -1219,7 +1309,7 @@ function renderGifts() {
           el(
             "li",
             {},
-            `${giftDollars(use.cents)} applied ${dateText(use.appliedAt)} by ${use.appliedBy}${use.note ? `: ${use.note}` : ""} `,
+            `${giftDollars(use.cents)} ${use.purpose === "coverdit" ? "kept to help run Coverdit" : "applied"} ${dateText(use.appliedAt)} by ${use.appliedBy}${use.note ? `: ${use.note}` : ""} `,
             undo,
           ),
         );

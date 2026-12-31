@@ -748,11 +748,22 @@ describe("deleting people and sign-ups", () => {
     const body = (await (
       await call("/admin/api/gifts", { cookie })
     ).json()) as {
-      areas: { area: string | null; appliedCents: number }[];
+      areas: {
+        area: string | null;
+        appliedCents: number;
+        coverditCents: number;
+      }[];
+      extraCents: number;
+      extraCount: number;
       gifts: {
         id: string;
         appliedCents: number;
-        applications: { id: string; cents: number; note: string | null }[];
+        applications: {
+          id: string;
+          cents: number;
+          purpose: string;
+          note: string | null;
+        }[];
         area: string | null;
         giftCents: number;
         status: string;
@@ -767,12 +778,14 @@ describe("deleting people and sign-ups", () => {
         count: 2,
         giftCents: 1700,
         appliedCents: 0,
+        coverditCents: 0,
       },
       {
         area: "Atlanta, GA",
         count: 2,
         giftCents: 3500,
         appliedCents: 0,
+        coverditCents: 0,
       },
     ]);
     expect(body.gifts).toHaveLength(5);
@@ -794,7 +807,7 @@ describe("deleting people and sign-ups", () => {
     const refunded = body.gifts.find((one) => one.status === "refunded");
     const apply = (
       id: string | undefined,
-      send: { cents?: number; note?: string } = {},
+      send: { cents?: number; note?: string; purpose?: string } = {},
       who = cookie,
     ) => call(`/admin/api/gifts/${id}/apply`, { body: send, cookie: who });
     const list = async () =>
@@ -826,6 +839,7 @@ describe("deleting people and sign-ups", () => {
       count: 2,
       giftCents: 3500,
       appliedCents: 1500,
+      coverditCents: 0,
     });
     expect(now.gifts.find((one) => one.id === big?.id)).toMatchObject({
       appliedCents: 1500,
@@ -918,8 +932,41 @@ describe("deleting people and sign-ups", () => {
       target: "Atlanta, GA",
       detail: "$12.00 from 2 gifts: Groceries",
     });
-    // And from the gifts with no city, which Atlanta's amount left alone.
-    expect((await fromArea({ area: null, cents: 1700 })).status).toBe(200);
+    // A city gift is only ever for a person there; a gift with no city may
+    // also be kept to help run Coverdit.
+    expect(
+      (await fromArea({ area: "Atlanta, GA", cents: 100, purpose: "coverdit" }))
+        .status,
+    ).toBe(422);
+    expect(
+      (await apply(big?.id, { cents: 100, purpose: "coverdit" })).status,
+    ).toBe(422);
+    expect(
+      (await fromArea({ area: null, cents: 100, purpose: "bank" })).status,
+    ).toBe(400);
+    expect(
+      (await fromArea({ area: null, cents: 700, purpose: "coverdit" })).status,
+    ).toBe(200);
+    now = await list();
+    expect(now.areas[0]).toMatchObject({
+      area: null,
+      appliedCents: 700,
+      coverditCents: 700,
+    });
+    expect(
+      now.gifts
+        .flatMap((one) => one.applications)
+        .filter((use) => use.purpose === "coverdit")
+        .map((use) => use.cents),
+    ).toEqual([700]);
+    expect(
+      (await log()).find((one) => one.action === "gifts_applied")?.detail,
+    ).toBe("$7.00 from 1 gift, kept to help run Coverdit");
+    // The extras givers added on top: 50 cents on each paid gift, of any kind.
+    expect(now).toMatchObject({ extraCents: 250, extraCount: 5 });
+
+    // And the rest of the gifts with no city, for a person.
+    expect((await fromArea({ area: null, cents: 1000 })).status).toBe(200);
     expect((await fromArea({ area: null, cents: 1 })).status).toBe(409);
     expect((await list()).areas[0]).toMatchObject({
       area: null,
