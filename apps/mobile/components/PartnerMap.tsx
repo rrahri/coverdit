@@ -1,8 +1,9 @@
 import type { Merchant } from "@coverdit/shared";
 import { colors } from "@coverdit/ui";
-import { useEffect, useRef } from "react";
-import { StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Image, StyleSheet, View } from "react-native";
 import MapView, { Marker, type Region } from "react-native-maps";
+import { mediaUrl } from "../lib/api";
 import { categoryArt } from "../lib/places";
 import { Art } from "./Art";
 
@@ -53,29 +54,65 @@ export function PartnerMap({
       }}
     >
       {places.map((place) => (
-        <Marker
+        <PlaceMarker
           key={place.id}
-          coordinate={place}
-          title={place.name}
-          tracksViewChanges={false}
-          anchor={{ x: 0.5, y: 0.5 }}
-          zIndex={selected?.id === place.id ? 1 : 0}
+          place={place}
+          front={selected?.id === place.id}
           onPress={() => onSelect(place)}
-        >
-          <View style={styles.pin}>
-            <Art name={categoryArt(place)} size={28} />
-          </View>
-        </Marker>
+        />
       ))}
     </MapView>
   );
 }
 
+// A round badge: the place's logo when it sent one, and the drawing for its kind
+// of place when it did not or the picture will not load. A pin is redrawn only
+// until its logo has arrived, which keeps a map of many pins smooth.
+function PlaceMarker({
+  place,
+  front,
+  onPress,
+}: {
+  place: Merchant;
+  front: boolean;
+  onPress: () => void;
+}) {
+  const [logo, setLogo] = useState<"loading" | "shown" | "none">(
+    place.logoUrl ? "loading" : "none",
+  );
+  return (
+    <Marker
+      coordinate={place}
+      title={place.name}
+      tracksViewChanges={logo === "loading"}
+      anchor={{ x: 0.5, y: 0.5 }}
+      zIndex={front ? 1 : 0}
+      onPress={onPress}
+    >
+      <View style={styles.pin}>
+        {place.logoUrl && logo !== "none" ? (
+          <Image
+            source={{ uri: mediaUrl(place.logoUrl) }}
+            style={styles.logo}
+            resizeMode="contain"
+            onLoad={() => setLogo("shown")}
+            onError={() => setLogo("none")}
+          />
+        ) : (
+          <Art name={categoryArt(place)} size={26} />
+        )}
+      </View>
+    </Marker>
+  );
+}
+
 const styles = StyleSheet.create({
+  logo: { width: "100%", height: "100%" },
   pin: {
     width: 44,
     height: 44,
-    borderRadius: 12,
+    borderRadius: 22,
+    overflow: "hidden",
     borderWidth: 2.5,
     borderColor: colors.navy,
     backgroundColor: colors.white,

@@ -218,6 +218,51 @@ const asGeoJson = (list) => ({
   })),
 });
 
+// One round badge for each place that is not inside a cluster: its logo when it
+// sent one, a shop sign when it did not or the picture will not load.
+const pins = new Map();
+function pinFor(m) {
+  const node = el("button", { type: "button", className: "map-pin" });
+  node.setAttribute("aria-label", m.name);
+  const plain = () => {
+    node.innerHTML =
+      '<svg class="icon" aria-hidden="true"><use href="/icons.svg#shop" /></svg>';
+  };
+  if (m.logoUrl) {
+    const picture = el("img", { src: m.logoUrl, alt: "" });
+    picture.addEventListener("error", plain);
+    node.append(picture);
+  } else plain();
+  node.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openPartner(m, false);
+  });
+  return node;
+}
+function syncPins() {
+  if (!map.getSource("partners") || !map.isSourceLoaded("partners")) return;
+  const seen = new Set();
+  for (const feature of map.querySourceFeatures("partners")) {
+    const id = feature.properties.id;
+    if (feature.properties.cluster || seen.has(id)) continue;
+    seen.add(id);
+    if (pins.has(id)) continue;
+    const m = merchants.find((one) => one.id === id);
+    if (!m) continue;
+    pins.set(
+      id,
+      new maplibregl.Marker({ element: pinFor(m) })
+        .setLngLat([m.longitude, m.latitude])
+        .addTo(map),
+    );
+  }
+  for (const [id, marker] of pins) {
+    if (seen.has(id)) continue;
+    marker.remove();
+    pins.delete(id);
+  }
+}
+
 function startMap() {
   if (!window.maplibregl) throw new Error("no map library");
   map = new maplibregl.Map({
@@ -266,18 +311,8 @@ function startMap() {
       },
       paint: { "text-color": "#ffffff" },
     });
-    map.addLayer({
-      id: "pins",
-      type: "circle",
-      source: "partners",
-      filter: ["!", ["has", "point_count"]],
-      paint: {
-        "circle-color": "#d9a441",
-        "circle-radius": 9,
-        "circle-stroke-width": 3,
-        "circle-stroke-color": "#1f3359",
-      },
-    });
+    // A place on its own is a round badge with its logo, drawn by syncPins.
+    map.on("render", syncPins);
 
     map.on("click", "clusters", async (event) => {
       const feature = event.features[0];
@@ -286,13 +321,7 @@ function startMap() {
         .getClusterExpansionZoom(feature.properties.cluster_id);
       map.easeTo({ center: feature.geometry.coordinates, zoom });
     });
-    map.on("click", "pins", (event) => {
-      const found = merchants.find(
-        (m) => m.id === event.features[0].properties.id,
-      );
-      if (found) openPartner(found, false);
-    });
-    for (const layer of ["clusters", "pins"]) {
+    for (const layer of ["clusters"]) {
       map.on("mouseenter", layer, () => {
         map.getCanvas().style.cursor = "pointer";
       });

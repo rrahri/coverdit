@@ -260,7 +260,7 @@
   margin: 6px 0 0;
 }
 
-.pin-card a {
+.pin-card a:not(.btn) {
   color: var(--navy);
   font-weight: 700;
 }
