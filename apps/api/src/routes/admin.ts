@@ -1,4 +1,5 @@
 import {
+  type AdminBusinessMoney,
   type AdminGiftsResponse,
   AdminLoginSchema,
   AdminMapUpdateSchema,
@@ -547,6 +548,177 @@ admin.get("/signups", requireAdmin, async (c) => {
       approvedAt: row.approvedAt?.toISOString() ?? null,
       hiddenAt: row.hiddenAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
+    })),
+  };
+  return c.json(body);
+});
+
+// One business's money: the gifts that covered items there, each item's
+// hand-over and payout, what is still owed, and the gifts given for its city.
+admin.get("/signups/:id/money", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const db = getDb(c.env.DATABASE_URL);
+  const [place] = await db
+    .select({
+      name: signups.organizationName,
+      city: signups.city,
+      state: signups.state,
+      account: signups.stripeAccountId,
+      ready: signups.stripePayoutsReady,
+    })
+    .from(signups)
+    .where(and(eq(signups.id, id), eq(signups.kind, "organization")));
+  if (!place) return c.json({ error: "not_found" }, 404);
+  const paidOrBack = inArray(gifts.status, ["paid", "refunded"]);
+  const hasCity = Boolean(place.city && place.state);
+  const inCity = and(
+    generalGift,
+    eq(gifts.status, "paid"),
+    sql`lower(${gifts.city}) = lower(${place.city ?? ""})`,
+    sql`lower(${gifts.state}) = lower(${place.state ?? ""})`,
+  );
+  const [rows, units, cityGiven, cityApplied] = await Promise.all([
+    db
+      .select({
+        id: gifts.id,
+        item: gifts.itemName,
+        itemNow: wallItems.name,
+        quantity: gifts.quantity,
+        giftCents: gifts.giftCents,
+        tipCents: gifts.tipCents,
+        feeCents: gifts.feeCents,
+        status: gifts.status,
+        paidAt: gifts.paidAt,
+        createdAt: gifts.createdAt,
+        paymentId: gifts.stripePaymentIntentId,
+        giverEmail: users.email,
+        giverName: users.name,
+      })
+      .from(gifts)
+      .innerJoin(wallItems, eq(wallItems.id, gifts.itemId))
+      .leftJoin(users, eq(users.id, gifts.userId))
+      .where(and(eq(wallItems.signupId, id), paidOrBack))
+      .orderBy(desc(sql`coalesce(${gifts.paidAt}, ${gifts.createdAt})`)),
+    db
+      .select({
+        id: wallUnits.id,
+        giftId: gifts.id,
+        status: wallUnits.status,
+        heldNow: sql<boolean>`(${wallUnits.status} = 'held' and ${wallUnits.heldUntil} >= now())`,
+        cents: sql<number>`(${gifts.giftCents} / ${gifts.quantity})::int`,
+        redeemedAt: wallUnits.redeemedAt,
+        transferId: wallUnits.transferId,
+        transferCents: wallUnits.transferCents,
+        transferredAt: wallUnits.transferredAt,
+      })
+      .from(wallUnits)
+      .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
+      .innerJoin(gifts, eq(gifts.id, wallUnits.giftId))
+      .where(and(eq(wallItems.signupId, id), paidOrBack))
+      .orderBy(asc(wallUnits.createdAt)),
+    db
+      .select({
+        count: sql<number>`count(*)::int`,
+        cents: sql<number>`coalesce(sum(${gifts.giftCents}), 0)::int`,
+      })
+      .from(gifts)
+      .where(inCity),
+    db
+      .select({
+        cents: sql<number>`coalesce(sum(${giftApplications.cents}), 0)::int`,
+      })
+      .from(giftApplications)
+      .innerJoin(gifts, eq(gifts.id, giftApplications.giftId))
+      .where(inCity),
+  ]);
+  const paidIds = new Set(
+    rows.filter((row) => row.status === "paid").map((row) => row.id),
+  );
+  const totals: AdminBusinessMoney["totals"] = {
+    gifts: paidIds.size,
+    givenCents: 0,
+    waiting: 0,
+    waitingCents: 0,
+    handed: 0,
+    paidCents: 0,
+    owedCents: 0,
+    refundedCents: 0,
+  };
+  for (const row of rows) {
+    if (row.status === "paid") totals.givenCents += row.giftCents;
+    else totals.refundedCents += row.giftCents;
+  }
+  const unitsOf = new Map<
+    string,
+    AdminBusinessMoney["gifts"][number]["units"]
+  >();
+  for (const unit of units) {
+    const status =
+      unit.status === "redeemed"
+        ? "handed"
+        : unit.status === "void"
+          ? "void"
+          : unit.heldNow
+            ? "held"
+            : "waiting";
+    // What was paid counts whatever became of the gift; the rest only while
+    // the gift stands, as a payout does.
+    if (unit.transferId) totals.paidCents += unit.transferCents ?? 0;
+    if (paidIds.has(unit.giftId)) {
+      if (status === "handed") {
+        totals.handed += 1;
+        if (!unit.transferId) totals.owedCents += unit.cents;
+      } else if (status !== "void") {
+        totals.waiting += 1;
+        totals.waitingCents += unit.cents;
+      }
+    }
+    const list = unitsOf.get(unit.giftId) ?? [];
+    list.push({
+      id: unit.id,
+      status,
+      cents: unit.cents,
+      handedAt: unit.redeemedAt?.toISOString() ?? null,
+      paidCents: unit.transferId ? (unit.transferCents ?? 0) : null,
+      paidAt: unit.transferredAt?.toISOString() ?? null,
+      transferId: unit.transferId,
+    });
+    unitsOf.set(unit.giftId, list);
+  }
+  const body: AdminBusinessMoney = {
+    business: {
+      id,
+      name: place.name ?? "",
+      area:
+        place.city && place.state
+          ? areaText({ city: place.city, state: place.state })
+          : null,
+      payouts: !place.account ? "none" : place.ready ? "ready" : "started",
+    },
+    totals,
+    city:
+      hasCity && place.city && place.state
+        ? {
+            area: areaText({ city: place.city, state: place.state }),
+            count: cityGiven[0]?.count ?? 0,
+            giftCents: cityGiven[0]?.cents ?? 0,
+            appliedCents: cityApplied[0]?.cents ?? 0,
+          }
+        : null,
+    gifts: rows.slice(0, 300).map((row) => ({
+      id: row.id,
+      item: row.item ?? row.itemNow,
+      quantity: row.quantity,
+      giftCents: row.giftCents,
+      tipCents: row.tipCents,
+      feeCents: row.feeCents,
+      status: row.status === "refunded" ? "refunded" : "paid",
+      paidAt: (row.paidAt ?? row.createdAt).toISOString(),
+      giverEmail: row.giverEmail,
+      giverName: row.giverName,
+      paymentId: row.paymentId,
+      units: unitsOf.get(row.id) ?? [],
     })),
   };
   return c.json(body);

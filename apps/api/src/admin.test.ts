@@ -715,6 +715,155 @@ describe("deleting people and sign-ups", () => {
     expect((await send()).status).toBeLessThan(300);
     expect(await list()).toHaveLength(1);
   });
+  it("shows one business's gifts, balance and its city's gifts", async () => {
+    const [place] = await db
+      .insert(schema.signups)
+      .values({
+        kind: "organization",
+        email: "owner@soup.example",
+        organizationName: "Soup Stop",
+        city: "Savannah",
+        state: "GA",
+        stripeAccountId: "acct_test",
+        stripePayoutsReady: true,
+      })
+      .returning({ id: schema.signups.id });
+    const path = `/admin/api/signups/${place?.id}/money`;
+    expect((await call(path)).status).toBe(401);
+    expect(
+      (
+        await call(`/admin/api/signups/${crypto.randomUUID()}/money`, {
+          cookie,
+        })
+      ).status,
+    ).toBe(404);
+    const [giver] = await db
+      .insert(schema.users)
+      .values({ email: "soupgiver@example.org", name: "Lena Ortiz" })
+      .returning();
+    const [item] = await db
+      .insert(schema.wallItems)
+      .values({ signupId: place?.id ?? "", name: "Soup", priceCents: 600 })
+      .returning();
+    const gift = async (values: object) =>
+      (
+        await db
+          .insert(schema.gifts)
+          .values({
+            requestId: crypto.randomUUID(),
+            userId: giver?.id,
+            giftCents: 1800,
+            tipCents: 90,
+            feeCents: 85,
+            itemId: item?.id,
+            itemName: "Soup",
+            quantity: 3,
+            status: "paid",
+            paidAt: new Date(),
+            stripePaymentIntentId: `pi_${crypto.randomUUID()}`,
+            ...values,
+          })
+          .returning()
+      )[0];
+    const first = await gift({});
+    const back = await gift({
+      status: "refunded",
+      quantity: 1,
+      giftCents: 600,
+    });
+    // A gift of money for the city, half of it applied, and one elsewhere.
+    const city = await gift({
+      itemId: null,
+      itemName: null,
+      quantity: 1,
+      giftCents: 4000,
+      city: "savannah",
+      state: "GA",
+    });
+    await gift({
+      itemId: null,
+      itemName: null,
+      quantity: 1,
+      city: "Macon",
+      state: "GA",
+    });
+    await db.insert(schema.giftApplications).values({
+      giftId: city?.id ?? "",
+      cents: 2000,
+      appliedBy: "ada@example.org",
+    });
+    const unit = (values: object) => ({
+      itemId: item?.id ?? "",
+      giftId: first?.id,
+      ...values,
+    });
+    await db.insert(schema.wallUnits).values([
+      // Handed over and paid for.
+      unit({
+        status: "redeemed",
+        redeemedAt: new Date(),
+        transferId: "tr_1",
+        transferCents: 600,
+        transferredAt: new Date(),
+      }),
+      // Handed over, payment still owed.
+      unit({ status: "redeemed", redeemedAt: new Date() }),
+      // A ticket that ran out counts as waiting again.
+      unit({ status: "held", heldUntil: new Date(Date.now() - 60_000) }),
+      // The refunded gift's item, and one the business put up itself.
+      unit({ giftId: back?.id, status: "void" }),
+      unit({ giftId: null }),
+    ]);
+
+    const body = (await (await call(path, { cookie })).json()) as {
+      business: object;
+      totals: object;
+      city: object;
+      gifts: {
+        item: string;
+        status: string;
+        giverName: string;
+        paymentId: string;
+        units: { status: string; paidCents: number | null }[];
+      }[];
+    };
+    expect(body.business).toMatchObject({
+      name: "Soup Stop",
+      area: "Savannah, GA",
+      payouts: "ready",
+    });
+    expect(body.totals).toEqual({
+      gifts: 1,
+      givenCents: 1800,
+      waiting: 1,
+      waitingCents: 600,
+      handed: 2,
+      paidCents: 600,
+      owedCents: 600,
+      refundedCents: 600,
+    });
+    expect(body.city).toEqual({
+      area: "Savannah, GA",
+      count: 1,
+      giftCents: 4000,
+      appliedCents: 2000,
+    });
+    expect(body.gifts).toHaveLength(2);
+    const shown = body.gifts.find((one) => one.status === "paid");
+    expect(shown).toMatchObject({
+      item: "Soup",
+      giverName: "Lena Ortiz",
+      paymentId: first?.stripePaymentIntentId,
+    });
+    expect(shown?.units.map((one) => [one.status, one.paidCents])).toEqual([
+      ["handed", 600],
+      ["handed", null],
+      ["waiting", null],
+    ]);
+    // Who received an item is never part of it.
+    expect(JSON.stringify(body)).not.toMatch(/heldBy|held_by|code/);
+  });
+
   it("lists gifts of money by the city the giver chose", async () => {
     expect((await call("/admin/api/gifts")).status).toBe(401);
     await db.delete(schema.gifts);

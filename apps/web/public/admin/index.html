@@ -277,15 +277,7 @@
               </form>
             </dialog>
 
-            <dialog id="ask-box" class="brand-box" aria-labelledby="ask-title">
-              <img class="brand-box-logo" src="/wordmark.png" alt="Coverdit" />
-              <h2 id="ask-title"></h2>
-              <p id="ask-lead" class="note"></p>
-              <div class="row-actions">
-                <button class="btn btn-navy" type="button" id="ask-yes">Yes</button>
-                <button class="btn btn-outline" type="button" id="ask-no">Cancel</button>
-              </div>
-            </dialog>
+
             <div class="chips" id="gifts-filters" role="group" aria-label="Show"></div>
             <p id="gifts-count" class="note"></p>
             <ul id="gifts" class="rows"></ul>
@@ -620,6 +612,31 @@
         </div>
       </section>
     </main>
+    <!-- Pop-ups used from more than one tab sit outside the tabs, since a
+         hidden tab hides what is in it. -->
+    <dialog id="money-box" class="brand-box is-wide" aria-labelledby="money-title">
+      <img class="brand-box-logo" src="/wordmark.png" alt="Coverdit" />
+      <h2 id="money-title"></h2>
+      <p id="money-lead" class="note"></p>
+      <dl id="money-totals" class="funnel"></dl>
+      <dl id="money-city" class="funnel"></dl>
+      <h3>Gifts and what became of each item</h3>
+      <p id="money-count" class="note"></p>
+      <ul id="money-gifts" class="rows"></ul>
+      <div class="row-actions">
+        <button class="btn btn-outline" type="button" id="money-close">Close</button>
+      </div>
+    </dialog>
+    <dialog id="ask-box" class="brand-box" aria-labelledby="ask-title">
+      <img class="brand-box-logo" src="/wordmark.png" alt="Coverdit" />
+      <h2 id="ask-title"></h2>
+      <p id="ask-lead" class="note"></p>
+      <div class="row-actions">
+        <button class="btn btn-navy" type="button" id="ask-yes">Yes</button>
+        <button class="btn btn-outline" type="button" id="ask-no">Cancel</button>
+      </div>
+    </dialog>
+
     <script src="/admin/admin.js" defer></script>
   </body>
 </html>
