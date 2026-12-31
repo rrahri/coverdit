@@ -4,7 +4,7 @@ import {
   LogoTypeSchema,
   type ManagedWallsResponse,
   OrganizationTypeSchema,
-  PayoutAccountSchema,
+  type PayoutLinkResponse,
   PickupSchema,
   RedeemTicketInputSchema,
   StaffAddInputSchema,
@@ -44,6 +44,7 @@ import { coverLeft, coveredToday } from "../lib/coverLimit";
 import { createInvite } from "../lib/invites";
 import { logger } from "../lib/logger";
 import { logoBytes, logoHeaders } from "../lib/logo";
+import { payOut, payoutAccount, payoutLink, stripeReady } from "../lib/payouts";
 import { permissionsFor, roleFrom } from "../lib/persona";
 import { afterResponse, pushToUsers } from "../lib/push";
 import { type UserEnv, requireUser } from "../lib/userAuth";
@@ -746,6 +747,9 @@ businessRoutes.post("/walls/:wallId/redeem", requireWall, async (c) => {
     .where(and(eq(wallUnits.id, unit.id), unitIsHeld))
     .returning({ id: wallUnits.id });
   if (!done) return c.json({ error: "code_expired" }, 410);
+  // Pay the business for it, once the counter has its answer.
+  const { business } = await readAppSettings(c.env.DATABASE_URL);
+  await afterResponse(c, payOut(c.env, wallId, business.payoutsEnabled));
   // Tell the giver their gift reached someone. It never says who.
   await afterResponse(
     c,
@@ -955,12 +959,6 @@ businessRoutes.delete(
   },
 );
 
-// Paying a business out needs Stripe Connect, which is not switched on yet. Until
-// it is, every business's payout account reads "not_available" and nothing has
-// been paid out. The screens are built against this shape so they need no change.
-const payoutAccount = () =>
-  PayoutAccountSchema.parse({ status: "not_available" });
-
 // What neighbors have paid for on this wall, at each item's menu price. Items the
 // business put up itself are not money and are left out.
 businessRoutes.get(
@@ -970,6 +968,14 @@ businessRoutes.get(
   async (c) => {
     const wallId = c.req.param("wallId");
     const db = getDb(c.env.DATABASE_URL);
+    const { business } = await readAppSettings(c.env.DATABASE_URL);
+    // Opening this screen is also when anything still owed is tried again.
+    const account = await payoutAccount(c.env, wallId, business.payoutsEnabled);
+    if (account.status === "ready") {
+      await payOut(c.env, wallId, business.payoutsEnabled);
+    }
+    // What the giver paid for one, which may not be today's price.
+    const each = sql<number>`(${gifts.giftCents} / ${gifts.quantity})::int`;
     const paidFor = and(
       eq(wallItems.signupId, wallId),
       isNotNull(wallUnits.giftId),
@@ -979,39 +985,43 @@ businessRoutes.get(
     const [[totals], rows] = await Promise.all([
       db
         .select({
-          handedOver: sql<number>`coalesce(sum(${wallItems.priceCents}) filter (where ${wallUnits.status} = 'redeemed'), 0)::int`,
-          waiting: sql<number>`coalesce(sum(${wallItems.priceCents}) filter (where ${wallUnits.status} <> 'redeemed'), 0)::int`,
+          handedOver: sql<number>`coalesce(sum(${each}) filter (where ${wallUnits.status} = 'redeemed'), 0)::int`,
+          waiting: sql<number>`coalesce(sum(${each}) filter (where ${wallUnits.status} <> 'redeemed'), 0)::int`,
+          paidOut: sql<number>`coalesce(sum(${wallUnits.transferCents}), 0)::int`,
         })
         .from(wallUnits)
         .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
+        .innerJoin(gifts, eq(gifts.id, wallUnits.giftId))
         .where(paidFor),
       db
         .select({
           id: wallUnits.id,
           itemName: wallItems.name,
-          amountCents: wallItems.priceCents,
+          amountCents: each,
           status: wallUnits.status,
+          transferId: wallUnits.transferId,
           held: sql<boolean>`${unitIsHeld}`,
           at: sql<string>`to_char(${when} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
         })
         .from(wallUnits)
         .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
-        .leftJoin(gifts, eq(gifts.id, wallUnits.giftId))
+        .innerJoin(gifts, eq(gifts.id, wallUnits.giftId))
         .where(paidFor)
         .orderBy(desc(when))
         .limit(50),
     ]);
     const body: WallPaymentsResponse = {
-      account: payoutAccount(),
+      account,
       handedOverCents: totals?.handedOver ?? 0,
       waitingCents: totals?.waiting ?? 0,
-      paidOutCents: 0,
+      paidOutCents: totals?.paidOut ?? 0,
       recent: rows.map((row) => ({
         id: row.id,
         itemName: row.itemName,
         amountCents: row.amountCents ?? 0,
-        status:
-          row.status === "redeemed"
+        status: row.transferId
+          ? "paid_out"
+          : row.status === "redeemed"
             ? "handed_over"
             : row.held
               ? "held"
@@ -1023,11 +1033,33 @@ businessRoutes.get(
   },
 );
 
-// Where the business would go to set up or change its payout account. Refused
-// until Stripe Connect is switched on; the screen says so in plain words.
+// Where the business goes to give or change its bank details: Stripe's own pages.
+// Refused while payouts are off, or when Stripe will not make the account, which
+// the screen says in plain words.
+const SITE = "https://coverdit.org";
 businessRoutes.post(
   "/walls/:wallId/payout-account",
   requireWall,
   allow("payments"),
-  (c) => c.json({ error: "payouts_not_available" }, 503),
+  async (c) => {
+    const { business } = await readAppSettings(c.env.DATABASE_URL);
+    if (!business.payoutsEnabled || !stripeReady(c.env)) {
+      return c.json({ error: "payouts_not_available" }, 503);
+    }
+    try {
+      const url = await payoutLink(c.env, c.req.param("wallId"), SITE);
+      if (!url) return c.json({ error: "not_found" }, 404);
+      const body: PayoutLinkResponse = { url };
+      return c.json(body);
+    } catch (err) {
+      // Most often: Connect is not switched on for Coverdit's Stripe account.
+      logger.warn("payout_link_not_made", {
+        reason:
+          (err as { code?: string; type?: string })?.code ??
+          (err as { type?: string })?.type ??
+          "unknown",
+      });
+      return c.json({ error: "payouts_not_available" }, 503);
+    }
+  },
 );

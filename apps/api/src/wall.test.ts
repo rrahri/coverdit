@@ -14,12 +14,20 @@ vi.mock("./db/client", () => ({ getDb: () => db }));
 vi.mock("./lib/geocode", () => ({ geocode: async () => null }));
 
 const createIntent = vi.fn();
+const retrieveIntent = vi.fn();
+const createAccount = vi.fn();
+const retrieveAccount = vi.fn();
+const createAccountLink = vi.fn();
+const createTransfer = vi.fn();
 let webhookEvent: unknown;
 vi.mock("stripe", () => ({
   default: class {
     static createFetchHttpClient() {}
     static createSubtleCryptoProvider() {}
-    paymentIntents = { create: createIntent };
+    paymentIntents = { create: createIntent, retrieve: retrieveIntent };
+    accounts = { create: createAccount, retrieve: retrieveAccount };
+    accountLinks = { create: createAccountLink };
+    transfers = { create: createTransfer };
     webhooks = { constructEventAsync: async () => webhookEvent };
   },
 }));
@@ -232,6 +240,15 @@ beforeEach(async () => {
   files.clear();
   sent.length = 0;
   createIntent.mockReset();
+  for (const fake of [
+    retrieveIntent,
+    createAccount,
+    retrieveAccount,
+    createAccountLink,
+    createTransfer,
+  ]) {
+    fake.mockReset();
+  }
   createIntent.mockResolvedValue({ id: "pi_1", client_secret: "pi_1_secret" });
 });
 
@@ -2654,21 +2671,22 @@ describe("who someone is at a business", () => {
     ).toHaveLength(2);
   });
 
-  it("shows an admin what neighbors paid for, and says payouts are not on yet", async () => {
-    const { wallId, owner, addItem, stock } = await managedWall();
+  it("pays a business for what it hands over, once its payout account is ready", async () => {
+    const { wallId, owner, addItem } = await managedWall();
     const coffee = await addItem({ name: "Coffee", priceCents: 300 });
-    // The business's own stock is not money.
-    await stock(coffee, 2);
+    // Paid for at 300 each; the menu price going up later changes nothing owed.
     const [gift] = await db
       .insert(schema.gifts)
       .values({
         requestId: crypto.randomUUID(),
         giftCents: 900,
-        tipCents: 0,
+        tipCents: 90,
+        feeCents: 10,
         itemId: coffee,
         quantity: 3,
         status: "paid",
         paidAt: new Date(),
+        stripeChargeId: "ch_1",
       })
       .returning({ id: schema.gifts.id });
     await db.insert(schema.wallUnits).values([
@@ -2681,29 +2699,149 @@ describe("who someone is at a business", () => {
         redeemedAt: new Date(),
       },
     ]);
-    const payments = await json<{
+    await call(`/business/items/${coffee}`, {
+      method: "PUT",
+      token: owner.token,
+      body: { name: "Coffee", priceCents: 450 },
+    });
+    type Payments = {
       account: { status: string };
       handedOverCents: number;
       waitingCents: number;
       paidOutCents: number;
       recent: { itemName: string; amountCents: number; status: string }[];
-    }>(call(`/business/walls/${wallId}/payments`, { token: owner.token }));
-    expect(payments).toMatchObject({
+    };
+    const payments = () =>
+      json<Payments>(
+        call(`/business/walls/${wallId}/payments`, { token: owner.token }),
+      );
+    const link = () =>
+      call(`/business/walls/${wallId}/payout-account`, {
+        token: owner.token,
+        body: {},
+      });
+    const payouts = async (payoutsEnabled: boolean) => {
+      const value = {
+        ...DEFAULT_APP_SETTINGS,
+        business: { ...DEFAULT_APP_SETTINGS.business, payoutsEnabled },
+      };
+      await db
+        .insert(schema.settings)
+        .values({ key: "app", value })
+        .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    };
+
+    // Switched off by an admin: nothing to set up, nothing sent.
+    await payouts(false);
+    expect(await payments()).toMatchObject({
       account: { status: "not_available" },
       handedOverCents: 300,
       waitingCents: 600,
       paidOutCents: 0,
     });
-    expect(payments.recent).toHaveLength(3);
-    expect(payments.recent.map((row) => row.status).sort()).toEqual([
-      "handed_over",
+    expect((await link()).status).toBe(503);
+    expect(createAccount).not.toHaveBeenCalled();
+
+    // On, with no account yet. Setting one up makes the business a Stripe account
+    // once, and sends Stripe nothing about the business.
+    await payouts(true);
+    expect((await payments()).account.status).toBe("not_set_up");
+    createAccount.mockResolvedValue({ id: "acct_1" });
+    createAccountLink.mockResolvedValue({ url: "https://connect.example/go" });
+    retrieveAccount.mockResolvedValue({
+      payouts_enabled: false,
+      details_submitted: false,
+    });
+    const first = await link();
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ url: "https://connect.example/go" });
+    expect((await link()).status).toBe(200);
+    expect(createAccount).toHaveBeenCalledTimes(1);
+    expect(createAccount.mock.calls[0]?.[0]).toEqual({
+      type: "express",
+      country: "US",
+      capabilities: { transfers: { requested: true } },
+      metadata: { signupId: wallId },
+    });
+    expect(createAccountLink.mock.calls[1]?.[0]).toMatchObject({
+      account: "acct_1",
+      type: "account_onboarding",
+    });
+    // An employee has no business here.
+    const sam = await person("sam@example.org");
+    await db
+      .insert(schema.wallManagers)
+      .values({ signupId: wallId, userId: sam.id, role: "employee" });
+    expect(
+      (
+        await call(`/business/walls/${wallId}/payout-account`, {
+          token: sam.token,
+          body: {},
+        })
+      ).status,
+    ).toBe(403);
+
+    // While Stripe is still checking, nothing is sent.
+    expect((await payments()).account.status).toBe("pending");
+    expect(createTransfer).not.toHaveBeenCalled();
+
+    // Ready: the one already handed over is paid, once, at what the giver paid.
+    retrieveAccount.mockResolvedValue({
+      payouts_enabled: true,
+      details_submitted: true,
+    });
+    createTransfer.mockImplementation(async () => ({
+      id: `tr_${createTransfer.mock.calls.length}`,
+    }));
+    const ready = await payments();
+    expect(ready).toMatchObject({
+      account: { status: "ready" },
+      handedOverCents: 300,
+      waitingCents: 600,
+      paidOutCents: 300,
+    });
+    expect(ready.recent.map((row) => row.status).sort()).toEqual([
+      "paid_out",
       "waiting",
       "waiting",
     ]);
-    const link = await call(`/business/walls/${wallId}/payout-account`, {
-      token: owner.token,
-      body: {},
+    expect(createTransfer).toHaveBeenCalledTimes(1);
+    expect(createTransfer.mock.calls[0]?.[0]).toMatchObject({
+      amount: 300,
+      currency: "usd",
+      destination: "acct_1",
+      source_transaction: "ch_1",
     });
-    expect(link.status).toBe(503);
+    await payments();
+    expect(createTransfer).toHaveBeenCalledTimes(1);
+
+    // A hand-over pays for itself. If the money cannot be sent, the hand-over
+    // still happens, and it is tried again later.
+    await saveSettings();
+    const neighbor = await person("neighbor@example.org");
+    const handOver = async () => {
+      const ticket = await json<Ticket>(
+        call(`/wall/items/${coffee}/claim`, {
+          method: "POST",
+          token: neighbor.token,
+        }),
+      );
+      return call(`/business/walls/${wallId}/redeem`, {
+        token: owner.token,
+        body: { code: ticket.code },
+      });
+    };
+    expect((await handOver()).status).toBe(200);
+    expect(createTransfer).toHaveBeenCalledTimes(2);
+    createTransfer.mockRejectedValueOnce({ code: "balance_insufficient" });
+    expect((await handOver()).status).toBe(200);
+    expect(createTransfer).toHaveBeenCalledTimes(3);
+    expect((await payments()).paidOutCents).toBe(900);
+    expect(createTransfer).toHaveBeenCalledTimes(4);
+    const keys = createTransfer.mock.calls.map(
+      (args) => (args[1] as { idempotencyKey: string }).idempotencyKey,
+    );
+    // The failed one and its second try carry the same key: paid once.
+    expect(new Set(keys).size).toBe(3);
   });
 });

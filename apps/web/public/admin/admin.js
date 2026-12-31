@@ -1317,6 +1317,7 @@ async function loadApp() {
   $("app-employee-stock").checked = business.employeesCanChangeStock;
   $("app-employee-pickup").checked = business.employeesCanChangePickup;
   $("app-business-money").checked = business.paymentsEnabled;
+  $("app-payouts-on").checked = business.payoutsEnabled;
   $("app-coming-soon").checked = business.comingSoonOnGive;
   $("app-invite-days").value = business.inviteDays;
   $("app-prefill-limit").value = business.prefillDailyLimit;
@@ -1408,6 +1409,7 @@ $("app-form").addEventListener("submit", async (event) => {
       employeesCanChangeStock: $("app-employee-stock").checked,
       employeesCanChangePickup: $("app-employee-pickup").checked,
       paymentsEnabled: $("app-business-money").checked,
+      payoutsEnabled: $("app-payouts-on").checked,
       comingSoonOnGive: $("app-coming-soon").checked,
       inviteDays: number($("app-invite-days").value),
       prefillDailyLimit: number($("app-prefill-limit").value),

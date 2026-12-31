@@ -582,6 +582,10 @@ export const BusinessSettingsSchema = z.object({
   // payout account. Setting up a payout account needs Stripe Connect, which is
   // not switched on yet; until it is, the screen says so.
   paymentsEnabled: z.boolean().default(true),
+  // Pay a business for what neighbors paid for, once it has handed it over,
+  // into the bank account it gave Stripe. Off, nothing is sent and a business
+  // cannot set an account up; what it is owed is kept and sent when this is on.
+  payoutsEnabled: z.boolean().default(true),
   // Show a business on the Give tab as "coming soon", greyed out, from the
   // moment it signs up until it is approved and has something to cover. Its
   // name and town are then public before anyone has approved it.
@@ -1219,8 +1223,9 @@ export const WallPaymentSchema = z.object({
   id: z.string().uuid(),
   itemName: z.string(),
   amountCents: z.number().int().min(0),
-  // "waiting" on the wall, "held" for someone, or "handed_over".
-  status: z.enum(["waiting", "held", "handed_over"]),
+  // "waiting" on the wall, "held" for someone, "handed_over", or "paid_out"
+  // once the money for it has been sent to the business.
+  status: z.enum(["waiting", "held", "handed_over", "paid_out"]),
   // When it was paid for, or handed over once it has been.
   at: z.string(),
 });
@@ -1243,6 +1248,7 @@ export const WallPaymentsResponseSchema = z.object({
 export type WallPaymentsResponse = z.infer<typeof WallPaymentsResponseSchema>;
 // Where the business goes to set up or change its payout account.
 export const PayoutLinkResponseSchema = z.object({ url: z.string().url() });
+export type PayoutLinkResponse = z.infer<typeof PayoutLinkResponseSchema>;
 
 // An admin naming the app account that may manage a business's wall.
 // When no account has that email yet, the person is invited instead: they get a
