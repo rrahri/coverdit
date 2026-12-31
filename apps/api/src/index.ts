@@ -7,6 +7,7 @@ import { suggestAddress } from "./routes/addresses";
 import { admin } from "./routes/admin";
 import { getAppConfig } from "./routes/appConfig";
 import { auth } from "./routes/auth";
+import { getBrandLogo } from "./routes/brand";
 import { businessRoutes } from "./routes/business";
 import { giftRoutes } from "./routes/gifts";
 import { health } from "./routes/health";
@@ -73,6 +74,8 @@ app.route("/give/wanted", wantedRoutes);
 app.get("/merchants/:id/wall", getWall);
 app.get("/address-suggest", suggestAddress);
 app.get("/site-settings", getSiteSettings);
+// The brand's logo: the one an admin uploaded, or else the website's own file.
+app.get("/wordmark.png", getBrandLogo);
 // The mobile app.
 app.get("/app-config", getAppConfig);
 app.route("/auth", auth);

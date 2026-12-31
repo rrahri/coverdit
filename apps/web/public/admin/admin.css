@@ -628,3 +628,15 @@
   font-weight: 800;
   color: var(--navy);
 }
+
+/* The Coverdit logo in use, on the Site tab. */
+.brand-logo-now {
+  display: block;
+  height: 54px;
+  width: auto;
+  max-width: 100%;
+  padding: 8px;
+  background: var(--white);
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+}

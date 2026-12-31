@@ -208,6 +208,27 @@
           </div>
 
           <div id="view-site" role="tabpanel" aria-labelledby="tab-site" hidden>
+            <h2>Logo</h2>
+            <p class="note">
+              The Coverdit logo at the top of every page of the website, in the
+              app and in every email. Upload a PNG or JPEG picture to replace
+              it. A wide picture on a white or see-through background works
+              best, about three times as wide as it is tall and at least 900
+              pixels wide. The website and emails change within five minutes,
+              and the app the next time it is opened. The app's icon on the
+              phone and the small icon in a browser tab do not change.
+            </p>
+            <p><img id="brand-logo-now" class="brand-logo-now" src="/wordmark.png" alt="The logo in use now" /></p>
+            <p id="brand-logo-state" class="note"></p>
+            <div class="field">
+              <label for="brand-logo">A new logo</label>
+              <input id="brand-logo" type="file" accept="image/png,image/jpeg" />
+            </div>
+            <p class="actions">
+              <button class="btn btn-navy" type="button" id="brand-logo-save">Use this logo</button>
+              <button class="btn btn-outline" type="button" id="brand-logo-remove" hidden>Go back to the original logo</button>
+            </p>
+
             <form id="site-form" novalidate>
               <h2>Trust signals</h2>
               <p class="note">

@@ -1026,6 +1026,77 @@ describe("prospects and invitations", () => {
     await outreach({ postalAddress: "1 Main St, Atlanta, GA" });
   });
 
+  it("lets an admin replace the Coverdit logo everywhere, and go back", async () => {
+    const files = new Map<string, Uint8Array>();
+    const MEDIA = {
+      put: async (key: string, bytes: Uint8Array) => {
+        files.set(key, bytes);
+      },
+      delete: async (key: string) => {
+        files.delete(key);
+      },
+      get: async (key: string) => {
+        const bytes = files.get(key);
+        return bytes ? { arrayBuffer: async () => bytes.buffer } : null;
+      },
+    };
+    const ASSETS = { fetch: async () => new Response("built in") };
+    const world = { MEDIA, ASSETS };
+    const png = new Uint8Array(32);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const upload = (bytes: Uint8Array, who = cookie) =>
+      app.request(
+        "/admin/api/brand-logo",
+        {
+          method: "PUT",
+          // What the browser says the file is counts for nothing.
+          headers: { "content-type": "image/png", cookie: who },
+          body: bytes as unknown as BodyInit,
+        },
+        { ...env, ...world },
+      );
+    const logo = () => call("/wordmark.png", {}, world);
+    const config = async () =>
+      (await (await call("/app-config", {}, world)).json()) as {
+        brandLogoUrl: string | null;
+      };
+
+    // With nothing uploaded, the website's own file is served.
+    expect(await (await logo()).text()).toBe("built in");
+    expect((await config()).brandLogoUrl).toBeNull();
+
+    // Only an admin, and only what really is a PNG or JPEG.
+    expect((await upload(png, "")).status).toBe(401);
+    expect((await upload(new Uint8Array(32))).status).toBe(415);
+    expect(files.size).toBe(0);
+
+    expect((await upload(png)).status).toBe(200);
+    const shown = await logo();
+    expect(shown.headers.get("content-type")).toBe("image/png");
+    expect(shown.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await shown.arrayBuffer())).toEqual(png);
+    const first = (await config()).brandLogoUrl;
+    expect(first).toMatch(/^\/wordmark\.png\?v=[0-9a-f]{8}$/);
+
+    // A second upload replaces the first: one file kept, and a new address so
+    // the app fetches it afresh.
+    const jpeg = new Uint8Array(32);
+    jpeg.set([0xff, 0xd8, 0xff, 0xe0]);
+    expect((await upload(jpeg)).status).toBe(200);
+    expect(files.size).toBe(1);
+    expect((await logo()).headers.get("content-type")).toBe("image/jpeg");
+    expect((await config()).brandLogoUrl).not.toBe(first);
+
+    // Going back is for an admin too, and the file is thrown away.
+    const remove = (who: string) =>
+      call("/admin/api/brand-logo", { method: "DELETE", cookie: who }, world);
+    expect((await remove("")).status).toBe(401);
+    expect((await remove(cookie)).status).toBe(200);
+    expect(files.size).toBe(0);
+    expect(await (await logo()).text()).toBe("built in");
+    expect((await config()).brandLogoUrl).toBeNull();
+  });
+
   it("puts a prospect's logo beside Coverdit's, and opens with the admin's own line", async () => {
     const files = new Map<string, Uint8Array>();
     const MEDIA = {

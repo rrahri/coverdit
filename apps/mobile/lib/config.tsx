@@ -21,6 +21,7 @@ const DEFAULTS: AppConfig = {
   stripePublishableKey: null,
   googleWebClientId: null,
   googleIosClientId: null,
+  brandLogoUrl: null,
 };
 
 const ConfigContext = createContext<{ config: AppConfig; ready: boolean }>({
