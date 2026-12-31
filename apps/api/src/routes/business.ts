@@ -1,27 +1,49 @@
 import {
+  type BusinessRole,
   type ChecklistStep,
   LogoTypeSchema,
   type ManagedWallsResponse,
   OrganizationTypeSchema,
+  PayoutAccountSchema,
   PickupSchema,
   RedeemTicketInputSchema,
+  StaffAddInputSchema,
+  type StaffAddResponse,
+  type StaffResponse,
+  StaffRoleInputSchema,
   WALL_MEDIA_TYPES,
   WallItemInputSchema,
   type WallMediaType,
+  type WallPaymentsResponse,
+  type WallPermissions,
   WallStockInputSchema,
 } from "@coverdit/shared";
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { getDb } from "../db/client";
 import {
   gifts,
   signups,
+  users,
+  wallInvites,
   wallItems,
   wallManagers,
   wallUnits,
 } from "../db/schema";
+import { createInvite } from "../lib/invites";
 import { logger } from "../lib/logger";
 import { logoBytes, logoHeaders } from "../lib/logo";
+import { permissionsFor, roleFrom } from "../lib/persona";
 import { afterResponse, pushToUsers } from "../lib/push";
 import { type UserEnv, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
@@ -40,33 +62,57 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const businessRoutes = new Hono<UserEnv>();
 businessRoutes.use("*", requireUser);
 
-async function manages(databaseUrl: string, userId: string, signupId: string) {
-  if (!UUID.test(signupId)) return false;
+// What the person is at this business, or null when they do not work there.
+async function roleAt(
+  databaseUrl: string,
+  userId: string,
+  signupId: string,
+): Promise<BusinessRole | null> {
+  if (!UUID.test(signupId)) return null;
   const [row] = await getDb(databaseUrl)
-    .select({ signupId: wallManagers.signupId })
+    .select({ role: wallManagers.role })
     .from(wallManagers)
     .where(
       and(eq(wallManagers.userId, userId), eq(wallManagers.signupId, signupId)),
     )
     .limit(1);
-  return Boolean(row);
+  return row ? roleFrom(row.role) : null;
 }
 
-// Routes with :wallId in the path: only for that wall's managers.
-const requireWall: MiddlewareHandler<UserEnv> = async (c, next) => {
+type WallEnv = UserEnv & {
+  Variables: UserEnv["Variables"] & { role: BusinessRole };
+};
+
+// Routes with :wallId in the path: only for the people who work at that wall.
+const requireWall: MiddlewareHandler<WallEnv> = async (c, next) => {
   const wallId = c.req.param("wallId") ?? "";
-  if (!(await manages(c.env.DATABASE_URL, c.var.user.id, wallId))) {
-    return c.json({ error: "not_found" }, 404);
-  }
+  const role = await roleAt(c.env.DATABASE_URL, c.var.user.id, wallId);
+  if (!role) return c.json({ error: "not_found" }, 404);
+  c.set("role", role);
   await next();
 };
 
+// After requireWall, requireItem or requireOwnBusiness: lets the request on only
+// if the person's role may do this. The app hides what is refused here.
+const allow =
+  (what: keyof WallPermissions): MiddlewareHandler<WallEnv> =>
+  async (c, next) => {
+    const { business } = await readAppSettings(c.env.DATABASE_URL);
+    if (!permissionsFor(c.var.role, business)[what]) {
+      return c.json({ error: "not_allowed" }, 403);
+    }
+    await next();
+  };
+
 // The business's logo: for its managers, and for the account that sent a sign-up
 // that is still waiting, so a logo can be ready before an admin looks.
-const requireOwnBusiness: MiddlewareHandler<UserEnv> = async (c, next) => {
+const requireOwnBusiness: MiddlewareHandler<WallEnv> = async (c, next) => {
   const wallId = c.req.param("wallId") ?? "";
   if (!UUID.test(wallId)) return c.json({ error: "not_found" }, 404);
-  if (!(await manages(c.env.DATABASE_URL, c.var.user.id, wallId))) {
+  const role = await roleAt(c.env.DATABASE_URL, c.var.user.id, wallId);
+  // Whoever sent a sign-up that is still waiting runs that business.
+  c.set("role", role ?? "admin");
+  if (!role) {
     const [waiting] = await getDb(c.env.DATABASE_URL)
       .select({ id: signups.id })
       .from(signups)
@@ -95,8 +141,8 @@ const ownLogoUrl = (row: {
     : null;
 
 // Routes with :itemId in the path: only for an item on a wall the person manages.
-type ItemEnv = UserEnv & {
-  Variables: UserEnv["Variables"] & {
+type ItemEnv = WallEnv & {
+  Variables: WallEnv["Variables"] & {
     item: typeof wallItems.$inferSelect;
   };
 };
@@ -108,12 +154,10 @@ const requireItem: MiddlewareHandler<ItemEnv> = async (c, next) => {
     .from(wallItems)
     .where(and(eq(wallItems.id, itemId), isNull(wallItems.archivedAt)))
     .limit(1);
-  if (
-    !item ||
-    !(await manages(c.env.DATABASE_URL, c.var.user.id, item.signupId))
-  ) {
-    return c.json({ error: "not_found" }, 404);
-  }
+  const role =
+    item && (await roleAt(c.env.DATABASE_URL, c.var.user.id, item.signupId));
+  if (!item || !role) return c.json({ error: "not_found" }, 404);
+  c.set("role", role);
   c.set("item", item);
   await next();
 };
@@ -131,6 +175,7 @@ businessRoutes.get("/", async (c) => {
       approvedAt: signups.approvedAt,
       hiddenAt: signups.hiddenAt,
       pickup: signups.pickup,
+      role: wallManagers.role,
     })
     .from(wallManagers)
     .innerJoin(signups, eq(signups.id, wallManagers.signupId))
@@ -226,9 +271,12 @@ businessRoutes.get("/", async (c) => {
         },
         { id: "first_handover", done: own.some((item) => item.redeemed > 0) },
       ];
+      const role = roleFrom(place.role);
       return {
         id: place.id,
         name: place.name ?? "",
+        role,
+        can: permissionsFor(role, business),
         kind,
         logoUrl: ownLogoUrl(place),
         checklist: business.checklistEnabled
@@ -264,72 +312,87 @@ businessRoutes.get("/", async (c) => {
 });
 
 // Sets when the business hands items over: a rule for each day of the week.
-businessRoutes.put("/walls/:wallId/pickup", requireWall, async (c) => {
-  const parsed = PickupSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-  const pickup = parsed.data;
-  if (pickup.timeZone) {
-    try {
-      new Intl.DateTimeFormat("en-US", { timeZone: pickup.timeZone });
-    } catch {
-      return c.json({ error: "invalid_request" }, 400);
+businessRoutes.put(
+  "/walls/:wallId/pickup",
+  requireWall,
+  allow("pickup"),
+  async (c) => {
+    const parsed = PickupSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+    const pickup = parsed.data;
+    if (pickup.timeZone) {
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone: pickup.timeZone });
+      } catch {
+        return c.json({ error: "invalid_request" }, 400);
+      }
     }
-  }
-  await getDb(c.env.DATABASE_URL)
-    .update(signups)
-    .set({ pickup })
-    .where(eq(signups.id, c.req.param("wallId")));
-  return c.json({ ok: true });
-});
+    await getDb(c.env.DATABASE_URL)
+      .update(signups)
+      .set({ pickup })
+      .where(eq(signups.id, c.req.param("wallId")));
+    return c.json({ ok: true });
+  },
+);
 
 // Back to "any time we are open".
-businessRoutes.delete("/walls/:wallId/pickup", requireWall, async (c) => {
-  await getDb(c.env.DATABASE_URL)
-    .update(signups)
-    .set({ pickup: null })
-    .where(eq(signups.id, c.req.param("wallId")));
-  return c.body(null, 204);
-});
+businessRoutes.delete(
+  "/walls/:wallId/pickup",
+  requireWall,
+  allow("pickup"),
+  async (c) => {
+    await getDb(c.env.DATABASE_URL)
+      .update(signups)
+      .set({ pickup: null })
+      .where(eq(signups.id, c.req.param("wallId")));
+    return c.body(null, 204);
+  },
+);
 
 async function readItemInput(c: { req: { json: () => Promise<unknown> } }) {
   return WallItemInputSchema.safeParse(await c.req.json().catch(() => null));
 }
 
-businessRoutes.post("/walls/:wallId/items", requireWall, async (c) => {
-  const parsed = await readItemInput(c);
-  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-  const { wall } = await readAppSettings(c.env.DATABASE_URL);
-  if (parsed.data.priceCents > wall.maxItemCents) {
-    return c.json(
-      { error: "price_too_high", maxCents: wall.maxItemCents },
-      422,
-    );
-  }
-  const wallId = c.req.param("wallId");
-  const db = getDb(c.env.DATABASE_URL);
-  const [count] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(wallItems)
-    .where(and(eq(wallItems.signupId, wallId), isNull(wallItems.archivedAt)));
-  if ((count?.n ?? 0) >= wall.maxItems) {
-    return c.json({ error: "too_many_items", max: wall.maxItems }, 422);
-  }
-  const [item] = await db
-    .insert(wallItems)
-    .values({
-      signupId: wallId,
-      name: parsed.data.name,
-      description: parsed.data.description || null,
-      priceCents: parsed.data.priceCents,
-      active: parsed.data.active,
-    })
-    .returning({ id: wallItems.id });
-  return c.json({ id: item?.id }, 201);
-});
+businessRoutes.post(
+  "/walls/:wallId/items",
+  requireWall,
+  allow("items"),
+  async (c) => {
+    const parsed = await readItemInput(c);
+    if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+    const { wall } = await readAppSettings(c.env.DATABASE_URL);
+    if (parsed.data.priceCents > wall.maxItemCents) {
+      return c.json(
+        { error: "price_too_high", maxCents: wall.maxItemCents },
+        422,
+      );
+    }
+    const wallId = c.req.param("wallId");
+    const db = getDb(c.env.DATABASE_URL);
+    const [count] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(wallItems)
+      .where(and(eq(wallItems.signupId, wallId), isNull(wallItems.archivedAt)));
+    if ((count?.n ?? 0) >= wall.maxItems) {
+      return c.json({ error: "too_many_items", max: wall.maxItems }, 422);
+    }
+    const [item] = await db
+      .insert(wallItems)
+      .values({
+        signupId: wallId,
+        name: parsed.data.name,
+        description: parsed.data.description || null,
+        priceCents: parsed.data.priceCents,
+        active: parsed.data.active,
+      })
+      .returning({ id: wallItems.id });
+    return c.json({ id: item?.id }, 201);
+  },
+);
 
 // Changes the name, words, price or pause switch. Items already covered keep the
 // price their giver paid; the new price applies to what is covered next.
-businessRoutes.put("/items/:itemId", requireItem, async (c) => {
+businessRoutes.put("/items/:itemId", requireItem, allow("items"), async (c) => {
   const parsed = await readItemInput(c);
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
   const { wall } = await readAppSettings(c.env.DATABASE_URL);
@@ -353,37 +416,42 @@ businessRoutes.put("/items/:itemId", requireItem, async (c) => {
 
 // Takes an item off the wall. Refused while a giver's money is waiting on it: the
 // business pauses it instead, and it leaves the wall when the last one is claimed.
-businessRoutes.delete("/items/:itemId", requireItem, async (c) => {
-  const db = getDb(c.env.DATABASE_URL);
-  const itemId = c.var.item.id;
-  const [paid] = await db
-    .select({ id: wallUnits.id })
-    .from(wallUnits)
-    .where(
-      and(
-        eq(wallUnits.itemId, itemId),
-        isNotNull(wallUnits.giftId),
-        inArray(wallUnits.status, ["available", "held"]),
-      ),
-    )
-    .limit(1);
-  if (paid) return c.json({ error: "has_covered_items" }, 409);
-  await db
-    .update(wallUnits)
-    .set({ status: "void" })
-    .where(and(eq(wallUnits.itemId, itemId), unitIsWaiting));
-  await db
-    .update(wallItems)
-    .set({
-      archivedAt: new Date(),
-      active: false,
-      mediaKey: null,
-      mediaType: null,
-    })
-    .where(eq(wallItems.id, itemId));
-  await forgetFile(c.env.MEDIA, c.var.item.mediaKey);
-  return c.body(null, 204);
-});
+businessRoutes.delete(
+  "/items/:itemId",
+  requireItem,
+  allow("items"),
+  async (c) => {
+    const db = getDb(c.env.DATABASE_URL);
+    const itemId = c.var.item.id;
+    const [paid] = await db
+      .select({ id: wallUnits.id })
+      .from(wallUnits)
+      .where(
+        and(
+          eq(wallUnits.itemId, itemId),
+          isNotNull(wallUnits.giftId),
+          inArray(wallUnits.status, ["available", "held"]),
+        ),
+      )
+      .limit(1);
+    if (paid) return c.json({ error: "has_covered_items" }, 409);
+    await db
+      .update(wallUnits)
+      .set({ status: "void" })
+      .where(and(eq(wallUnits.itemId, itemId), unitIsWaiting));
+    await db
+      .update(wallItems)
+      .set({
+        archivedAt: new Date(),
+        active: false,
+        mediaKey: null,
+        mediaType: null,
+      })
+      .where(eq(wallItems.id, itemId));
+    await forgetFile(c.env.MEDIA, c.var.item.mediaKey);
+    return c.body(null, 204);
+  },
+);
 
 // Removes a file nobody points at any more. Failing leaves an orphan in the bucket,
 // which costs a little storage and shows to nobody, so it never fails the request.
@@ -431,94 +499,111 @@ businessRoutes.get("/walls/:wallId/logo", requireOwnBusiness, async (c) => {
 
 // Adds or replaces the business's logo. The picture is the request body and its
 // kind is the Content-Type header. It is public as soon as the business is.
-businessRoutes.put("/walls/:wallId/logo", requireOwnBusiness, async (c) => {
-  const bucket = c.env.MEDIA;
-  const { business } = await readAppSettings(c.env.DATABASE_URL);
-  if (!bucket || !business.logoUploadEnabled) {
-    return c.json({ error: "media_off" }, 503);
-  }
-  const type = LogoTypeSchema.safeParse(
-    (c.req.header("content-type") ?? "").split(";")[0]?.trim().toLowerCase(),
-  ).data;
-  if (!type) return c.json({ error: "media_type_not_allowed" }, 415);
-  const maxBytes = business.maxLogoMb * 1024 * 1024;
-  const tooBig = () =>
-    c.json({ error: "media_too_big", maxBytes, kind: "photo" }, 413);
-  if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
-  const bytes = new Uint8Array(await c.req.arrayBuffer());
-  if (bytes.byteLength > maxBytes) return tooBig();
-  if (bytes.byteLength < 16 || !looksLike(type, bytes)) {
-    return c.json({ error: "media_type_not_allowed" }, 415);
-  }
+businessRoutes.put(
+  "/walls/:wallId/logo",
+  requireOwnBusiness,
+  allow("logo"),
+  async (c) => {
+    const bucket = c.env.MEDIA;
+    const { business } = await readAppSettings(c.env.DATABASE_URL);
+    if (!bucket || !business.logoUploadEnabled) {
+      return c.json({ error: "media_off" }, 503);
+    }
+    const type = LogoTypeSchema.safeParse(
+      (c.req.header("content-type") ?? "").split(";")[0]?.trim().toLowerCase(),
+    ).data;
+    if (!type) return c.json({ error: "media_type_not_allowed" }, 415);
+    const maxBytes = business.maxLogoMb * 1024 * 1024;
+    const tooBig = () =>
+      c.json({ error: "media_too_big", maxBytes, kind: "photo" }, 413);
+    if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (bytes.byteLength > maxBytes) return tooBig();
+    if (bytes.byteLength < 16 || !looksLike(type, bytes)) {
+      return c.json({ error: "media_type_not_allowed" }, 415);
+    }
 
-  const wallId = c.req.param("wallId");
-  const db = getDb(c.env.DATABASE_URL);
-  const [before] = await db
-    .select({ key: signups.logoKey })
-    .from(signups)
-    .where(eq(signups.id, wallId))
-    .limit(1);
-  const key = crypto.randomUUID();
-  await bucket.put(key, bytes, { httpMetadata: { contentType: type } });
-  await db
-    .update(signups)
-    .set({ logoKey: key, logoType: type, logoData: null })
-    .where(eq(signups.id, wallId));
-  await forgetFile(bucket, before?.key ?? null);
-  return c.json({
-    logoUrl: ownLogoUrl({ id: wallId, logoType: type, logoKey: key }),
-  });
-});
+    const wallId = c.req.param("wallId");
+    const db = getDb(c.env.DATABASE_URL);
+    const [before] = await db
+      .select({ key: signups.logoKey })
+      .from(signups)
+      .where(eq(signups.id, wallId))
+      .limit(1);
+    const key = crypto.randomUUID();
+    await bucket.put(key, bytes, { httpMetadata: { contentType: type } });
+    await db
+      .update(signups)
+      .set({ logoKey: key, logoType: type, logoData: null })
+      .where(eq(signups.id, wallId));
+    await forgetFile(bucket, before?.key ?? null);
+    return c.json({
+      logoUrl: ownLogoUrl({ id: wallId, logoType: type, logoKey: key }),
+    });
+  },
+);
 
-businessRoutes.delete("/walls/:wallId/logo", requireOwnBusiness, async (c) => {
-  const wallId = c.req.param("wallId");
-  const db = getDb(c.env.DATABASE_URL);
-  const [before] = await db
-    .select({ key: signups.logoKey })
-    .from(signups)
-    .where(eq(signups.id, wallId))
-    .limit(1);
-  await db
-    .update(signups)
-    .set({ logoKey: null, logoType: null, logoData: null })
-    .where(eq(signups.id, wallId));
-  await forgetFile(c.env.MEDIA, before?.key ?? null);
-  return c.body(null, 204);
-});
+businessRoutes.delete(
+  "/walls/:wallId/logo",
+  requireOwnBusiness,
+  allow("logo"),
+  async (c) => {
+    const wallId = c.req.param("wallId");
+    const db = getDb(c.env.DATABASE_URL);
+    const [before] = await db
+      .select({ key: signups.logoKey })
+      .from(signups)
+      .where(eq(signups.id, wallId))
+      .limit(1);
+    await db
+      .update(signups)
+      .set({ logoKey: null, logoType: null, logoData: null })
+      .where(eq(signups.id, wallId));
+    await forgetFile(c.env.MEDIA, before?.key ?? null);
+    return c.body(null, 204);
+  },
+);
 
 // Adds or replaces the item's photo or video. The file is the request body and its
 // kind is the Content-Type header.
-businessRoutes.put("/items/:itemId/media", requireItem, async (c) => {
-  const bucket = c.env.MEDIA;
-  const { wall } = await readAppSettings(c.env.DATABASE_URL);
-  if (!bucket || !wall.mediaEnabled) return c.json({ error: "media_off" }, 503);
+businessRoutes.put(
+  "/items/:itemId/media",
+  requireItem,
+  allow("items"),
+  async (c) => {
+    const bucket = c.env.MEDIA;
+    const { wall } = await readAppSettings(c.env.DATABASE_URL);
+    if (!bucket || !wall.mediaEnabled)
+      return c.json({ error: "media_off" }, 503);
 
-  const type = (c.req.header("content-type") ?? "")
-    .split(";")[0]
-    ?.trim()
-    .toLowerCase() as WallMediaType;
-  const kind = WALL_MEDIA_TYPES[type];
-  if (!kind) return c.json({ error: "media_type_not_allowed" }, 415);
-  const maxBytes =
-    (kind === "photo" ? wall.maxPhotoMb : wall.maxVideoMb) * 1024 * 1024;
-  const tooBig = () => c.json({ error: "media_too_big", maxBytes, kind }, 413);
-  if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
+    const type = (c.req.header("content-type") ?? "")
+      .split(";")[0]
+      ?.trim()
+      .toLowerCase() as WallMediaType;
+    const kind = WALL_MEDIA_TYPES[type];
+    if (!kind) return c.json({ error: "media_type_not_allowed" }, 415);
+    const maxBytes =
+      (kind === "photo" ? wall.maxPhotoMb : wall.maxVideoMb) * 1024 * 1024;
+    const tooBig = () =>
+      c.json({ error: "media_too_big", maxBytes, kind }, 413);
+    if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
 
-  const bytes = new Uint8Array(await c.req.arrayBuffer());
-  if (bytes.byteLength > maxBytes) return tooBig();
-  if (bytes.byteLength < 16 || !looksLike(type, bytes)) {
-    return c.json({ error: "media_type_not_allowed" }, 415);
-  }
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (bytes.byteLength > maxBytes) return tooBig();
+    if (bytes.byteLength < 16 || !looksLike(type, bytes)) {
+      return c.json({ error: "media_type_not_allowed" }, 415);
+    }
 
-  const key = crypto.randomUUID();
-  await bucket.put(key, bytes, { httpMetadata: { contentType: type } });
-  await getDb(c.env.DATABASE_URL)
-    .update(wallItems)
-    .set({ mediaKey: key, mediaType: type })
-    .where(eq(wallItems.id, c.var.item.id));
-  await forgetFile(bucket, c.var.item.mediaKey);
-  return c.json({ media: itemMedia(key, type) });
-});
+    const key = crypto.randomUUID();
+    await bucket.put(key, bytes, { httpMetadata: { contentType: type } });
+    await getDb(c.env.DATABASE_URL)
+      .update(wallItems)
+      .set({ mediaKey: key, mediaType: type })
+      .where(eq(wallItems.id, c.var.item.id));
+    await forgetFile(bucket, c.var.item.mediaKey);
+    return c.json({ media: itemMedia(key, type) });
+  },
+);
 
 // The item's photo or video for the business itself. The public address only
 // works once the business is approved; this one lets it see what it added while
@@ -529,48 +614,57 @@ businessRoutes.get("/items/:itemId/media", requireItem, async (c) => {
   return serveMedia(c, mediaKey, mediaType, "private, max-age=3600");
 });
 
-businessRoutes.delete("/items/:itemId/media", requireItem, async (c) => {
-  await getDb(c.env.DATABASE_URL)
-    .update(wallItems)
-    .set({ mediaKey: null, mediaType: null })
-    .where(eq(wallItems.id, c.var.item.id));
-  await forgetFile(c.env.MEDIA, c.var.item.mediaKey);
-  return c.body(null, 204);
-});
+businessRoutes.delete(
+  "/items/:itemId/media",
+  requireItem,
+  allow("items"),
+  async (c) => {
+    await getDb(c.env.DATABASE_URL)
+      .update(wallItems)
+      .set({ mediaKey: null, mediaType: null })
+      .where(eq(wallItems.id, c.var.item.id));
+    await forgetFile(c.env.MEDIA, c.var.item.mediaKey);
+    return c.body(null, 204);
+  },
+);
 
 // Sets how many of an item the business itself has put up. Items covered by
 // givers are separate and are never touched here.
-businessRoutes.put("/items/:itemId/stock", requireItem, async (c) => {
-  const parsed = WallStockInputSchema.safeParse(
-    await c.req.json().catch(() => null),
-  );
-  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-  const { wall } = await readAppSettings(c.env.DATABASE_URL);
-  if (parsed.data.count > wall.maxOwnStock) {
-    return c.json({ error: "too_many", max: wall.maxOwnStock }, 422);
-  }
-  const db = getDb(c.env.DATABASE_URL);
-  const itemId = c.var.item.id;
-  const own = and(
-    eq(wallUnits.itemId, itemId),
-    isNull(wallUnits.giftId),
-    unitIsWaiting,
-  );
-  const [now] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(wallUnits)
-    .where(own);
-  const change = parsed.data.count - (now?.n ?? 0);
-  if (change > 0) {
-    await db
-      .insert(wallUnits)
-      .values(Array.from({ length: change }, () => ({ itemId })));
-  } else if (change < 0) {
-    await db
-      .update(wallUnits)
-      .set({ status: "void", heldBy: null, heldUntil: null, code: null })
-      .where(
-        sql`${wallUnits.id} in (
+businessRoutes.put(
+  "/items/:itemId/stock",
+  requireItem,
+  allow("stock"),
+  async (c) => {
+    const parsed = WallStockInputSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+    const { wall } = await readAppSettings(c.env.DATABASE_URL);
+    if (parsed.data.count > wall.maxOwnStock) {
+      return c.json({ error: "too_many", max: wall.maxOwnStock }, 422);
+    }
+    const db = getDb(c.env.DATABASE_URL);
+    const itemId = c.var.item.id;
+    const own = and(
+      eq(wallUnits.itemId, itemId),
+      isNull(wallUnits.giftId),
+      unitIsWaiting,
+    );
+    const [now] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(wallUnits)
+      .where(own);
+    const change = parsed.data.count - (now?.n ?? 0);
+    if (change > 0) {
+      await db
+        .insert(wallUnits)
+        .values(Array.from({ length: change }, () => ({ itemId })));
+    } else if (change < 0) {
+      await db
+        .update(wallUnits)
+        .set({ status: "void", heldBy: null, heldUntil: null, code: null })
+        .where(
+          sql`${wallUnits.id} in (
           select u.id from wall_units u
           where u.item_id = ${itemId} and u.gift_id is null
             and (u.status = 'available' or (u.status = 'held' and u.held_until < now()))
@@ -578,10 +672,11 @@ businessRoutes.put("/items/:itemId/stock", requireItem, async (c) => {
           limit ${-change}
           for update skip locked
         )`,
-      );
-  }
-  return c.json({ ok: true });
-});
+        );
+    }
+    return c.json({ ok: true });
+  },
+);
 
 // The person shows the code on their phone; the business types it in and hands the
 // item over. A code works once, at this business only, until its hold runs out.
@@ -634,3 +729,275 @@ businessRoutes.post("/walls/:wallId/redeem", requireWall, async (c) => {
   );
   return c.json({ itemName: unit.itemName });
 });
+
+// The people who work at a business, and those invited who have not joined yet.
+async function staffOf(
+  databaseUrl: string,
+  wallId: string,
+  viewerId: string,
+): Promise<StaffResponse> {
+  const db = getDb(databaseUrl);
+  const [members, invites] = await Promise.all([
+    db
+      .select({
+        userId: users.id,
+        email: users.email,
+        name: users.name,
+        role: wallManagers.role,
+      })
+      .from(wallManagers)
+      .innerJoin(users, eq(users.id, wallManagers.userId))
+      .where(eq(wallManagers.signupId, wallId))
+      .orderBy(asc(users.email)),
+    db
+      .select({
+        id: wallInvites.id,
+        email: wallInvites.email,
+        role: wallInvites.role,
+        expiresAt: wallInvites.expiresAt,
+      })
+      .from(wallInvites)
+      .where(
+        and(
+          eq(wallInvites.signupId, wallId),
+          isNull(wallInvites.usedAt),
+          gt(wallInvites.expiresAt, new Date()),
+        ),
+      )
+      .orderBy(asc(wallInvites.email)),
+  ]);
+  return {
+    members: members.map((row) => ({
+      ...row,
+      role: roleFrom(row.role),
+      you: row.userId === viewerId,
+    })),
+    invites: invites.map((row) => ({
+      ...row,
+      role: roleFrom(row.role),
+      expiresAt: row.expiresAt.toISOString(),
+    })),
+  };
+}
+
+// True when taking this person's admin role away would leave nobody running the
+// business.
+async function isLastAdmin(
+  databaseUrl: string,
+  wallId: string,
+  userId: string,
+) {
+  const admins = await getDb(databaseUrl)
+    .select({ userId: wallManagers.userId })
+    .from(wallManagers)
+    .where(
+      and(eq(wallManagers.signupId, wallId), eq(wallManagers.role, "admin")),
+    );
+  return admins.length === 1 && admins[0]?.userId === userId;
+}
+
+businessRoutes.get(
+  "/walls/:wallId/team",
+  requireWall,
+  allow("team"),
+  async (c) =>
+    c.json(
+      await staffOf(c.env.DATABASE_URL, c.req.param("wallId"), c.var.user.id),
+    ),
+);
+
+// Adds someone to the team. The business's admin vouches that the address is
+// their colleague's. A person with an account works here at once; anyone else is
+// emailed a one-time code, and the code never comes back to the business.
+businessRoutes.post(
+  "/walls/:wallId/team",
+  requireWall,
+  allow("team"),
+  async (c) => {
+    const parsed = StaffAddInputSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+    const wallId = c.req.param("wallId");
+    const { email, role } = parsed.data;
+    const db = getDb(c.env.DATABASE_URL);
+    const [person] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, email), isNull(users.hiddenAt)))
+      .limit(1);
+    let outcome: StaffAddResponse["outcome"] = "added";
+    if (person) {
+      // Someone already on the team keeps the role they have.
+      await db
+        .insert(wallManagers)
+        .values({ signupId: wallId, userId: person.id, role })
+        .onConflictDoNothing();
+    } else {
+      const [place] = await db
+        .select({ approvedAt: signups.approvedAt })
+        .from(signups)
+        .where(eq(signups.id, wallId))
+        .limit(1);
+      const { emailed } = await createInvite(c.env, {
+        signupId: wallId,
+        email,
+        send: true,
+        approved: Boolean(place?.approvedAt),
+        role,
+      });
+      outcome = emailed ? "invited" : "invite_not_sent";
+    }
+    logger.info("team_member_added", { role, outcome });
+    const body: StaffAddResponse = {
+      ...(await staffOf(c.env.DATABASE_URL, wallId, c.var.user.id)),
+      outcome,
+    };
+    return c.json(body);
+  },
+);
+
+businessRoutes.put(
+  "/walls/:wallId/team/:userId",
+  requireWall,
+  allow("team"),
+  async (c) => {
+    const parsed = StaffRoleInputSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    const userId = c.req.param("userId");
+    if (!parsed.success || !UUID.test(userId)) {
+      return c.json({ error: "invalid_request" }, 400);
+    }
+    const wallId = c.req.param("wallId");
+    if (
+      parsed.data.role !== "admin" &&
+      (await isLastAdmin(c.env.DATABASE_URL, wallId, userId))
+    ) {
+      return c.json({ error: "last_admin" }, 409);
+    }
+    const changed = await getDb(c.env.DATABASE_URL)
+      .update(wallManagers)
+      .set({ role: parsed.data.role })
+      .where(
+        and(eq(wallManagers.signupId, wallId), eq(wallManagers.userId, userId)),
+      )
+      .returning({ userId: wallManagers.userId });
+    if (changed.length === 0) return c.json({ error: "not_found" }, 404);
+    return c.json(await staffOf(c.env.DATABASE_URL, wallId, c.var.user.id));
+  },
+);
+
+businessRoutes.delete(
+  "/walls/:wallId/team/:userId",
+  requireWall,
+  allow("team"),
+  async (c) => {
+    const userId = c.req.param("userId");
+    const wallId = c.req.param("wallId");
+    if (!UUID.test(userId)) return c.json({ error: "not_found" }, 404);
+    if (await isLastAdmin(c.env.DATABASE_URL, wallId, userId)) {
+      return c.json({ error: "last_admin" }, 409);
+    }
+    await getDb(c.env.DATABASE_URL)
+      .delete(wallManagers)
+      .where(
+        and(eq(wallManagers.signupId, wallId), eq(wallManagers.userId, userId)),
+      );
+    return c.json(await staffOf(c.env.DATABASE_URL, wallId, c.var.user.id));
+  },
+);
+
+businessRoutes.delete(
+  "/walls/:wallId/invites/:inviteId",
+  requireWall,
+  allow("team"),
+  async (c) => {
+    const inviteId = c.req.param("inviteId");
+    const wallId = c.req.param("wallId");
+    if (!UUID.test(inviteId)) return c.json({ error: "not_found" }, 404);
+    await getDb(c.env.DATABASE_URL)
+      .delete(wallInvites)
+      .where(
+        and(eq(wallInvites.id, inviteId), eq(wallInvites.signupId, wallId)),
+      );
+    return c.json(await staffOf(c.env.DATABASE_URL, wallId, c.var.user.id));
+  },
+);
+
+// Paying a business out needs Stripe Connect, which is not switched on yet. Until
+// it is, every business's payout account reads "not_available" and nothing has
+// been paid out. The screens are built against this shape so they need no change.
+const payoutAccount = () =>
+  PayoutAccountSchema.parse({ status: "not_available" });
+
+// What neighbors have paid for on this wall, at each item's menu price. Items the
+// business put up itself are not money and are left out.
+businessRoutes.get(
+  "/walls/:wallId/payments",
+  requireWall,
+  allow("payments"),
+  async (c) => {
+    const wallId = c.req.param("wallId");
+    const db = getDb(c.env.DATABASE_URL);
+    const paidFor = and(
+      eq(wallItems.signupId, wallId),
+      isNotNull(wallUnits.giftId),
+      inArray(wallUnits.status, ["available", "held", "redeemed"]),
+    );
+    const when = sql<Date>`coalesce(${wallUnits.redeemedAt}, ${gifts.paidAt}, ${wallUnits.createdAt})`;
+    const [[totals], rows] = await Promise.all([
+      db
+        .select({
+          handedOver: sql<number>`coalesce(sum(${wallItems.priceCents}) filter (where ${wallUnits.status} = 'redeemed'), 0)::int`,
+          waiting: sql<number>`coalesce(sum(${wallItems.priceCents}) filter (where ${wallUnits.status} <> 'redeemed'), 0)::int`,
+        })
+        .from(wallUnits)
+        .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
+        .where(paidFor),
+      db
+        .select({
+          id: wallUnits.id,
+          itemName: wallItems.name,
+          amountCents: wallItems.priceCents,
+          status: wallUnits.status,
+          held: sql<boolean>`${unitIsHeld}`,
+          at: sql<string>`to_char(${when} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
+        })
+        .from(wallUnits)
+        .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
+        .leftJoin(gifts, eq(gifts.id, wallUnits.giftId))
+        .where(paidFor)
+        .orderBy(desc(when))
+        .limit(50),
+    ]);
+    const body: WallPaymentsResponse = {
+      account: payoutAccount(),
+      handedOverCents: totals?.handedOver ?? 0,
+      waitingCents: totals?.waiting ?? 0,
+      paidOutCents: 0,
+      recent: rows.map((row) => ({
+        id: row.id,
+        itemName: row.itemName,
+        amountCents: row.amountCents ?? 0,
+        status:
+          row.status === "redeemed"
+            ? "handed_over"
+            : row.held
+              ? "held"
+              : "waiting",
+        at: row.at,
+      })),
+    };
+    return c.json(body);
+  },
+);
+
+// Where the business would go to set up or change its payout account. Refused
+// until Stripe Connect is switched on; the screen says so in plain words.
+businessRoutes.post(
+  "/walls/:wallId/payout-account",
+  requireWall,
+  allow("payments"),
+  (c) => c.json({ error: "payouts_not_available" }, 503),
+);

@@ -38,23 +38,7 @@ function Door({
 export default function Home() {
   const { account } = useSession();
   // Someone who already has a business goes to it; everyone else to the sign-up.
-  const [hasBusiness, setHasBusiness] = useState(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (!account) return setHasBusiness(false);
-      let current = true;
-      api
-        .myWalls()
-        .then((body) => {
-          if (current)
-            setHasBusiness(body.walls.length + body.pending.length > 0);
-        })
-        .catch(() => {});
-      return () => {
-        current = false;
-      };
-    }, [account]),
-  );
+  const hasBusiness = account?.persona === "business";
   return (
     <Screen>
       <RiseIn>

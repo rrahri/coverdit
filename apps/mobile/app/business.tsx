@@ -125,7 +125,7 @@ function Choices<T extends string>({
 // Sign a business or group up as a partner. This sends the same sign-up the website
 // does; an admin approves it before it shows on the map.
 export default function Business() {
-  const { account } = useSession();
+  const { account, refresh } = useSession();
   const [organizationName, setOrganizationName] = useState("");
   const [organizationType, setOrganizationType] =
     useState<OrganizationType | null>(null);
@@ -325,6 +325,8 @@ export default function Business() {
     try {
       const result = await api.signup(parsed.data);
       setEmailed(result.confirmation);
+      // Signed in, this account now runs a business: the app shows that side.
+      await refresh();
       setDone(true);
     } catch (err) {
       setProblem(

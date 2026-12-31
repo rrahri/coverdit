@@ -1262,6 +1262,11 @@ async function loadApp() {
   $("app-prefill-on").checked = business.prefillEnabled;
   $("app-invite-on").checked = business.inviteOnApproval;
   $("app-setup-on").checked = business.setupBeforeApproval;
+  $("app-persona-lock").checked = business.businessOnlyWhenSignedIn;
+  $("app-team-on").checked = business.teamEnabled;
+  $("app-employee-stock").checked = business.employeesCanChangeStock;
+  $("app-employee-pickup").checked = business.employeesCanChangePickup;
+  $("app-business-money").checked = business.paymentsEnabled;
   $("app-invite-days").value = business.inviteDays;
   $("app-prefill-limit").value = business.prefillDailyLimit;
   $("app-prefill-model").value = business.prefillModel;
@@ -1335,6 +1340,11 @@ $("app-form").addEventListener("submit", async (event) => {
       prefillEnabled: $("app-prefill-on").checked,
       inviteOnApproval: $("app-invite-on").checked,
       setupBeforeApproval: $("app-setup-on").checked,
+      businessOnlyWhenSignedIn: $("app-persona-lock").checked,
+      teamEnabled: $("app-team-on").checked,
+      employeesCanChangeStock: $("app-employee-stock").checked,
+      employeesCanChangePickup: $("app-employee-pickup").checked,
+      paymentsEnabled: $("app-business-money").checked,
       inviteDays: number($("app-invite-days").value),
       prefillDailyLimit: number($("app-prefill-limit").value),
       prefillModel: $("app-prefill-model").value.trim(),

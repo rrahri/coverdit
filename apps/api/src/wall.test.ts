@@ -2152,3 +2152,253 @@ describe("notifications", () => {
     expect(await phones()).toEqual([phone("owner")]);
   });
 });
+
+describe("who someone is at a business", () => {
+  type Me = { persona: string; businessRole: string | null };
+  const me = (token: string) => json<Me>(call("/auth/me", { token }));
+  type Staff = {
+    outcome?: string;
+    members: { userId: string; email: string; role: string; you: boolean }[];
+    invites: { id: string; email: string; role: string }[];
+  };
+  const team = (wallId: string, token: string) =>
+    call(`/business/walls/${wallId}/team`, { token });
+  const add = (wallId: string, token: string, email: string, role?: string) =>
+    call(`/business/walls/${wallId}/team`, { token, body: { email, role } });
+
+  it("tells the app whether the person is a neighbor, an employee or an admin", async () => {
+    const { wallId, owner } = await managedWall();
+    const ana = await person("ana@example.org");
+    const sam = await person("sam@example.org");
+    expect(await me(ana.token)).toMatchObject({
+      persona: "neighbor",
+      businessRole: null,
+    });
+    expect(await me(owner.token)).toMatchObject({
+      persona: "business",
+      businessRole: "admin",
+    });
+    expect((await add(wallId, owner.token, "sam@example.org")).status).toBe(
+      200,
+    );
+    expect(await me(sam.token)).toMatchObject({
+      persona: "business",
+      businessRole: "employee",
+    });
+    // Signing in says so too, so the app can open on the right side at once.
+    const again = await json<{ account: Me }>(
+      call("/auth/sign-in", {
+        body: {
+          provider: "password",
+          email: "sam@example.org",
+          password: "correct horse",
+        },
+      }),
+    );
+    expect(again.account).toMatchObject({ businessRole: "employee" });
+  });
+
+  it("lets an employee work the counter but not run the business", async () => {
+    const { wallId, owner, addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 0 });
+    await stock(soup, 1);
+    const sam = await person("sam@example.org");
+    await add(wallId, owner.token, "sam@example.org", "employee");
+    const as = (path: string, method: string, body?: unknown) =>
+      call(path, { method, token: sam.token, body });
+
+    const mine = await json<{
+      walls: { role: string; can: Record<string, boolean> }[];
+    }>(call("/business", { token: sam.token }));
+    expect(mine.walls[0]).toMatchObject({
+      role: "employee",
+      can: {
+        items: false,
+        stock: true,
+        pickup: false,
+        logo: false,
+        team: false,
+        payments: false,
+      },
+    });
+
+    // The menu, the times, the team and the money are the admin's.
+    const item = { name: "Tea", priceCents: 200 };
+    for (const [path, method, body] of [
+      [`/business/walls/${wallId}/items`, "POST", item],
+      [`/business/items/${soup}`, "PUT", { ...item, active: false }],
+      [`/business/items/${soup}`, "DELETE", undefined],
+      [`/business/walls/${wallId}/pickup`, "DELETE", undefined],
+      [`/business/walls/${wallId}/team`, "GET", undefined],
+      [`/business/walls/${wallId}/team`, "POST", { email: "x@example.org" }],
+      [`/business/walls/${wallId}/payments`, "GET", undefined],
+      [`/business/walls/${wallId}/payout-account`, "POST", {}],
+    ] as const) {
+      expect((await as(path, method, body)).status, `${method} ${path}`).toBe(
+        403,
+      );
+    }
+    // Putting stock up and handing a ticket over are the counter's work.
+    expect(
+      (await as(`/business/items/${soup}/stock`, "PUT", { count: 2 })).status,
+    ).toBe(200);
+    const ana = await person("ana@example.org");
+    const ticket = await json<Ticket>(
+      call(`/wall/items/${soup}/claim`, { method: "POST", token: ana.token }),
+    );
+    expect(
+      (
+        await as(`/business/walls/${wallId}/redeem`, "POST", {
+          code: ticket.code,
+        })
+      ).status,
+    ).toBe(200);
+
+    // An admin of Coverdit can keep stock for admins only.
+    const value = {
+      ...DEFAULT_APP_SETTINGS,
+      business: {
+        ...DEFAULT_APP_SETTINGS.business,
+        employeesCanChangeStock: false,
+      },
+    };
+    await db
+      .insert(schema.settings)
+      .values({ key: "app", value })
+      .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    expect(
+      (await as(`/business/items/${soup}/stock`, "PUT", { count: 1 })).status,
+    ).toBe(403);
+  });
+
+  it("lets an admin build the team, and never leaves a business with no admin", async () => {
+    const { wallId, owner } = await managedWall();
+    const sam = await person("sam@example.org");
+    sent.length = 0;
+
+    // Someone with an account works here at once.
+    const added = await json<Staff>(
+      add(wallId, owner.token, "sam@example.org"),
+    );
+    expect(added.outcome).toBe("added");
+    expect(added.members).toHaveLength(2);
+    expect(added.members.find((m) => m.you)?.userId).toBe(owner.id);
+    expect(added.members.find((m) => !m.you)).toMatchObject({
+      email: "sam@example.org",
+      role: "employee",
+    });
+    expect((await add(wallId, owner.token, "sam@example.con")).status).toBe(
+      400,
+    );
+
+    // Someone without one is emailed a code, which the business never sees.
+    const invited = await json<Staff>(
+      add(wallId, owner.token, "new@example.org", "employee"),
+    );
+    expect(invited.outcome).toBe("invited");
+    expect(invited.invites).toMatchObject([
+      { email: "new@example.org", role: "employee" },
+    ]);
+    expect(sent).toHaveLength(1);
+    const code = /code: ([A-Z2-9]{4})-([A-Z2-9]{4})/.exec(sent[0]?.text ?? "");
+    expect(JSON.stringify(invited)).not.toContain(code?.[1] ?? "none");
+    const joined = await json<{
+      token: string;
+      account: { businessRole: string };
+    }>(
+      call("/auth/invite", {
+        body: {
+          email: "new@example.org",
+          code: `${code?.[1]}${code?.[2]}`,
+          password: "correct horse",
+        },
+      }),
+    );
+    expect(joined.account.businessRole).toBe("employee");
+    expect((await team(wallId, joined.token)).status).toBe(403);
+
+    // Roles change, but the last admin stays one and cannot be removed.
+    const role = (userId: string, to: string) =>
+      call(`/business/walls/${wallId}/team/${userId}`, {
+        method: "PUT",
+        token: owner.token,
+        body: { role: to },
+      });
+    const remove = (userId: string, token = owner.token) =>
+      call(`/business/walls/${wallId}/team/${userId}`, {
+        method: "DELETE",
+        token,
+      });
+    expect((await role(owner.id, "employee")).status).toBe(409);
+    expect((await remove(owner.id)).status).toBe(409);
+    expect((await role(sam.id, "admin")).status).toBe(200);
+    expect((await team(wallId, sam.token)).status).toBe(200);
+    expect((await remove(owner.id, sam.token)).status).toBe(200);
+    expect((await team(wallId, owner.token)).status).toBe(404);
+
+    // An invitation not yet used can be taken back.
+    const pending = await json<Staff>(
+      add(wallId, sam.token, "later@example.org"),
+    );
+    const left = await json<Staff>(
+      call(`/business/walls/${wallId}/invites/${pending.invites[0]?.id}`, {
+        method: "DELETE",
+        token: sam.token,
+      }),
+    );
+    expect(left.invites).toHaveLength(0);
+  });
+
+  it("shows an admin what neighbors paid for, and says payouts are not on yet", async () => {
+    const { wallId, owner, addItem, stock } = await managedWall();
+    const coffee = await addItem({ name: "Coffee", priceCents: 300 });
+    // The business's own stock is not money.
+    await stock(coffee, 2);
+    const [gift] = await db
+      .insert(schema.gifts)
+      .values({
+        requestId: crypto.randomUUID(),
+        giftCents: 900,
+        tipCents: 0,
+        itemId: coffee,
+        quantity: 3,
+        status: "paid",
+        paidAt: new Date(),
+      })
+      .returning({ id: schema.gifts.id });
+    await db.insert(schema.wallUnits).values([
+      { itemId: coffee, giftId: gift?.id, status: "available" },
+      { itemId: coffee, giftId: gift?.id, status: "available" },
+      {
+        itemId: coffee,
+        giftId: gift?.id,
+        status: "redeemed",
+        redeemedAt: new Date(),
+      },
+    ]);
+    const payments = await json<{
+      account: { status: string };
+      handedOverCents: number;
+      waitingCents: number;
+      paidOutCents: number;
+      recent: { itemName: string; amountCents: number; status: string }[];
+    }>(call(`/business/walls/${wallId}/payments`, { token: owner.token }));
+    expect(payments).toMatchObject({
+      account: { status: "not_available" },
+      handedOverCents: 300,
+      waitingCents: 600,
+      paidOutCents: 0,
+    });
+    expect(payments.recent).toHaveLength(3);
+    expect(payments.recent.map((row) => row.status).sort()).toEqual([
+      "handed_over",
+      "waiting",
+      "waiting",
+    ]);
+    const link = await call(`/business/walls/${wallId}/payout-account`, {
+      token: owner.token,
+      body: {},
+    });
+    expect(link.status).toBe(503);
+  });
+});

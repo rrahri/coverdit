@@ -110,6 +110,30 @@
   };
 
   const header = document.querySelector(".site-header .wrap");
+
+  // Someone signed in who works at a business gets a way to it in the header,
+  // in place of the invitation to sign a business up. What they are is asked of
+  // the API on each page, and remembered so the header does not flicker.
+  const personaLink = (persona) => {
+    const cta = header?.querySelector("a.btn-navy");
+    if (!cta || persona !== "business") return;
+    cta.textContent = "Your business";
+    cta.href = "/manage";
+  };
+  try {
+    const token = localStorage.getItem("coverdit.session");
+    if (token) {
+      personaLink(localStorage.getItem("coverdit.persona"));
+      fetch("/auth/me", { headers: { authorization: `Bearer ${token}` } })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((account) => {
+          if (!account) return localStorage.removeItem("coverdit.persona");
+          localStorage.setItem("coverdit.persona", account.persona);
+          personaLink(account.persona);
+        })
+        .catch(() => {});
+    }
+  } catch {}
   const nav = header?.querySelector(".site-nav");
   if (header && nav) {
     nav.replaceChildren(...LINKS.filter((item) => item.header).map(link));

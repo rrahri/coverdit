@@ -539,6 +539,18 @@ export const BusinessSettingsSchema = z.object({
   // adds is public until an admin approves it.
   setupBeforeApproval: z.boolean().default(true),
   inviteDays: z.number().int().min(1).max(30).default(7),
+  // Someone who works at a business sees only the business side of the app and
+  // the website once signed in. Off lets them also give and claim as a neighbor.
+  businessOnlyWhenSignedIn: z.boolean().default(true),
+  // Let a business's admins add employees and other admins themselves.
+  teamEnabled: z.boolean().default(true),
+  // What an employee may do beyond handing over tickets and seeing the times.
+  employeesCanChangeStock: z.boolean().default(true),
+  employeesCanChangePickup: z.boolean().default(false),
+  // Show a business's admins the money screens: what neighbors paid for, and the
+  // payout account. Setting up a payout account needs Stripe Connect, which is
+  // not switched on yet; until it is, the screen says so.
+  paymentsEnabled: z.boolean().default(true),
 });
 export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
 
@@ -646,10 +658,23 @@ export type SignInRequest = z.infer<typeof SignInRequestSchema>;
 export type SignInInput = z.input<typeof SignInRequestSchema>;
 export type IdTokenSignIn = Exclude<SignInRequest, { provider: "password" }>;
 
+// What someone does at a business. An admin runs it: the menu, pickup times, the
+// team and the money. An employee works the counter: the wall, tickets, the times.
+export const BusinessRoleSchema = z.enum(["admin", "employee"]);
+export type BusinessRole = z.infer<typeof BusinessRoleSchema>;
+// Who the signed-in person is to Coverdit, which decides what the app and the
+// website show them. "business" is anyone who manages a wall or has a business
+// sign-up waiting; everyone else is a neighbor.
+export const PersonaSchema = z.enum(["neighbor", "business"]);
+export type Persona = z.infer<typeof PersonaSchema>;
+
 export const AccountSchema = z.object({
   id: z.string().uuid(),
   email: z.string(),
   name: z.string().nullable(),
+  persona: PersonaSchema.default("neighbor"),
+  // The most this person may do at any business: admin if they are one anywhere.
+  businessRole: BusinessRoleSchema.nullable().default(null),
 });
 export type Account = z.infer<typeof AccountSchema>;
 
@@ -971,9 +996,29 @@ export const PendingBusinessSchema = z.object({
 });
 export type PendingBusiness = z.infer<typeof PendingBusinessSchema>;
 
+// What the signed-in person may do at one business. Worked out by the API from
+// their role and the admin's settings; the app only hides what is false, and the
+// API refuses it too.
+export const WallPermissionsSchema = z.object({
+  // Add, change, switch on or off and remove menu items and their photos.
+  items: z.boolean().default(true),
+  // Put the business's own items on the wall and take them down.
+  stock: z.boolean().default(true),
+  // Change when items are handed over. Everyone may see the times.
+  pickup: z.boolean().default(true),
+  logo: z.boolean().default(true),
+  // See and change who works here.
+  team: z.boolean().default(true),
+  // See what neighbors have paid for, and the account that is paid out to.
+  payments: z.boolean().default(true),
+});
+export type WallPermissions = z.infer<typeof WallPermissionsSchema>;
+
 export const ManagedWallSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
+  role: BusinessRoleSchema.default("admin"),
+  can: WallPermissionsSchema.default({}),
   kind: OrganizationTypeSchema.default("one_location"),
   // Empty when an admin has switched the list off.
   checklist: z.array(ChecklistStepSchema).default([]),
@@ -998,6 +1043,74 @@ export const ManagedWallsResponseSchema = z.object({
   pending: z.array(PendingBusinessSchema).default([]),
 });
 export type ManagedWallsResponse = z.infer<typeof ManagedWallsResponseSchema>;
+
+// The people who work at a business, as its admins see them.
+export const StaffMemberSchema = z.object({
+  userId: z.string().uuid(),
+  email: z.string(),
+  name: z.string().nullable(),
+  role: BusinessRoleSchema,
+  // The person looking at the list.
+  you: z.boolean(),
+});
+export type StaffMember = z.infer<typeof StaffMemberSchema>;
+export const StaffInviteSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string(),
+  role: BusinessRoleSchema,
+  expiresAt: z.string(),
+});
+export type StaffInvite = z.infer<typeof StaffInviteSchema>;
+export const StaffResponseSchema = z.object({
+  members: z.array(StaffMemberSchema),
+  invites: z.array(StaffInviteSchema),
+});
+export type StaffResponse = z.infer<typeof StaffResponseSchema>;
+// Adding someone to the team. A person with no account yet is emailed a one-time
+// code to set up their sign-in.
+export const StaffAddInputSchema = z.object({
+  email: newEmail,
+  role: BusinessRoleSchema.default("employee"),
+});
+export type StaffAddInput = z.input<typeof StaffAddInputSchema>;
+export const StaffAddResponseSchema = StaffResponseSchema.extend({
+  // "added": they had an account and can work here now. "invited": a code was
+  // emailed. "invite_not_sent": the invitation exists but the email failed.
+  outcome: z.enum(["added", "invited", "invite_not_sent"]),
+});
+export type StaffAddResponse = z.infer<typeof StaffAddResponseSchema>;
+export const StaffRoleInputSchema = z.object({ role: BusinessRoleSchema });
+
+// The money side of a wall. Amounts are the menu price of each item a neighbor
+// paid for; items the business put up itself are not money and are left out.
+export const WallPaymentSchema = z.object({
+  id: z.string().uuid(),
+  itemName: z.string(),
+  amountCents: z.number().int().min(0),
+  // "waiting" on the wall, "held" for someone, or "handed_over".
+  status: z.enum(["waiting", "held", "handed_over"]),
+  // When it was paid for, or handed over once it has been.
+  at: z.string(),
+});
+export type WallPayment = z.infer<typeof WallPaymentSchema>;
+export const PayoutAccountSchema = z.object({
+  // "not_available": Coverdit has not switched payouts on yet. "not_set_up": the
+  // business has no payout account. "pending": Stripe is checking it. "ready".
+  status: z.enum(["not_available", "not_set_up", "pending", "ready"]),
+});
+export type PayoutAccount = z.infer<typeof PayoutAccountSchema>;
+export const WallPaymentsResponseSchema = z.object({
+  account: PayoutAccountSchema,
+  // Paid for by neighbors, by what has become of it.
+  handedOverCents: z.number().int().min(0),
+  waitingCents: z.number().int().min(0),
+  // Sent to the business's bank so far.
+  paidOutCents: z.number().int().min(0),
+  recent: z.array(WallPaymentSchema),
+});
+export type WallPaymentsResponse = z.infer<typeof WallPaymentsResponseSchema>;
+// Where the business goes to set up or change its payout account.
+export const PayoutLinkResponseSchema = z.object({ url: z.string().url() });
 
 // An admin naming the app account that may manage a business's wall.
 // When no account has that email yet, the person is invited instead: they get a

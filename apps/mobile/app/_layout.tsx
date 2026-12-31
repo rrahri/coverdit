@@ -70,6 +70,7 @@ function App() {
           }}
         >
           <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="(business)" />
           <Stack.Screen name="welcome" options={{ animation: "fade" }} />
         </Stack>
       ) : null}
