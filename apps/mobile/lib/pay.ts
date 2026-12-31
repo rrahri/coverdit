@@ -30,7 +30,10 @@ const amount = (cents: number) => (cents / 100).toFixed(2);
 // The rows on the Apple Pay sheet. They come from the API's answer, which is also what
 // Stripe will charge, so the sheet can never show a different total.
 export function applePayRows(
-  gift: Pick<CreateGiftResponse, "giftCents" | "tipCents" | "totalCents">,
+  gift: Pick<
+    CreateGiftResponse,
+    "giftCents" | "tipCents" | "feeCents" | "totalCents"
+  >,
 ): PlatformPay.CartSummaryItem[] {
   const row = (label: string, cents: number) => ({
     label,
@@ -40,6 +43,7 @@ export function applePayRows(
   return [
     row("Gift", gift.giftCents),
     ...(gift.tipCents ? [row("Help run Coverdit", gift.tipCents)] : []),
+    ...(gift.feeCents ? [row("Processing fee", gift.feeCents)] : []),
     // Apple shows the last row as "Pay Coverdit" with the total.
     row(NAME, gift.totalCents),
   ];

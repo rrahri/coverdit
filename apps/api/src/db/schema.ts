@@ -102,6 +102,8 @@ export const gifts = pgTable("gifts", {
   userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
   giftCents: integer("gift_cents").notNull(),
   tipCents: integer("tip_cents").notNull(),
+  // The processing fee the giver paid on top.
+  feeCents: integer("fee_cents").notNull().default(0),
   // Set when the gift covers items on a wall. The name is kept for the receipt in
   // case the item is later renamed or removed.
   itemId: uuid("item_id").references((): AnyPgColumn => wallItems.id, {
