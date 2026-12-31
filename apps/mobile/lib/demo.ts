@@ -380,7 +380,11 @@ export const demoApi = {
   removeFromTeam: async () => staff,
   cancelTeamInvite: async () => staff,
   payments: async () => ({
-    account: { status: "not_available" as const },
+    account: {
+      status: "not_available" as const,
+      bank: null,
+      canDisconnect: false,
+    },
     handedOverCents: 11900,
     waitingCents: 2550,
     paidOutCents: 0,
@@ -409,5 +413,6 @@ export const demoApi = {
     ],
   }),
   payoutLink: off,
+  disconnectPayouts: off,
   handOver: async () => ({ itemName: "Breakfast plate" }),
 };

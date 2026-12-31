@@ -180,6 +180,10 @@ export const signups = pgTable(
     stripePayoutsReady: boolean("stripe_payouts_ready")
       .notNull()
       .default(false),
+    // How many times the business has disconnected its payout account. Part of
+    // the key a new Stripe account is made with, so connecting again makes a
+    // new account and never hands back the one that was disconnected.
+    stripeAccountResets: integer("stripe_account_resets").notNull().default(0),
     // The app account that was signed in when a business sent this sign-up. Set
     // only when the row is first made, never by signing up again, so nobody can
     // attach themselves to someone else's sign-up. Approving it makes this account

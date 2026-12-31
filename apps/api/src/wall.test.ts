@@ -2858,5 +2858,66 @@ describe("who someone is at a business", () => {
     );
     // The failed one and its second try carry the same key: paid once.
     expect(new Set(keys).size).toBe(3);
+
+    // The Money screen shows where the money goes, cut down to the bank's name,
+    // the last four digits and a masked holder name. Nothing else Stripe says
+    // about the account leaves the server.
+    retrieveAccount.mockResolvedValue({
+      payouts_enabled: true,
+      details_submitted: true,
+      external_accounts: {
+        data: [
+          {
+            object: "bank_account",
+            bank_name: "First Bank",
+            last4: "2744",
+            account_holder_name: "Rosa Diaz",
+            routing_number: "110000000",
+          },
+        ],
+      },
+    });
+    const seen = await payments();
+    expect(seen.account).toEqual({
+      status: "ready",
+      bank: { name: "First Bank", last4: "2744", holder: "R••• D•••" },
+      canDisconnect: true,
+    });
+    expect(JSON.stringify(seen)).not.toContain("110000000");
+    expect(JSON.stringify(seen)).not.toContain("Rosa Diaz");
+
+    // Disconnecting is for the business's admins. What is owed is sent to the
+    // account first, and then the business has no account.
+    const disconnect = (token: string) =>
+      call(`/business/walls/${wallId}/payout-account`, {
+        method: "DELETE",
+        token,
+      });
+    expect((await disconnect(sam.token)).status).toBe(403);
+    await db.insert(schema.wallUnits).values({
+      itemId: coffee,
+      giftId: gift?.id,
+      status: "redeemed",
+      redeemedAt: new Date(),
+    });
+    const before = createTransfer.mock.calls.length;
+    expect((await disconnect(owner.token)).status).toBe(200);
+    expect(createTransfer).toHaveBeenCalledTimes(before + 1);
+    expect(createTransfer.mock.calls.at(-1)?.[0]).toMatchObject({
+      destination: "acct_1",
+    });
+    expect((await payments()).account).toEqual({
+      status: "not_set_up",
+      bank: null,
+      canDisconnect: false,
+    });
+    expect((await disconnect(owner.token)).status).toBe(404);
+
+    // Connecting again makes a new Stripe account, never the old one back.
+    createAccount.mockResolvedValue({ id: "acct_2" });
+    expect((await link()).status).toBe(200);
+    expect(createAccount.mock.calls.at(-1)?.[1]).toEqual({
+      idempotencyKey: `payout-account-${wallId}-1`,
+    });
   });
 });

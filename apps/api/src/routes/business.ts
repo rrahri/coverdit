@@ -44,7 +44,13 @@ import { coverLeft, coveredToday } from "../lib/coverLimit";
 import { createInvite } from "../lib/invites";
 import { logger } from "../lib/logger";
 import { logoBytes, logoHeaders } from "../lib/logo";
-import { payOut, payoutAccount, payoutLink, stripeReady } from "../lib/payouts";
+import {
+  disconnectPayoutAccount,
+  payOut,
+  payoutAccount,
+  payoutLink,
+  stripeReady,
+} from "../lib/payouts";
 import { permissionsFor, roleFrom } from "../lib/persona";
 import { afterResponse, pushToUsers } from "../lib/push";
 import { type UserEnv, requireUser } from "../lib/userAuth";
@@ -973,7 +979,13 @@ businessRoutes.get(
     const db = getDb(c.env.DATABASE_URL);
     const { business } = await readAppSettings(c.env.DATABASE_URL);
     // Opening this screen is also when anything still owed is tried again.
-    const account = await payoutAccount(c.env, wallId, business.payoutsEnabled);
+    const account = {
+      ...(await payoutAccount(c.env, wallId, business.payoutsEnabled)),
+      canDisconnect: false,
+    };
+    account.canDisconnect =
+      business.payoutDisconnectEnabled &&
+      (account.status === "ready" || account.status === "pending");
     if (account.status === "ready") {
       await payOut(c.env, wallId, business.payoutsEnabled);
     }
@@ -1039,6 +1051,25 @@ businessRoutes.get(
 // Where the business goes to give or change its bank details: Stripe's own pages.
 // Refused while payouts are off, or when Stripe will not make the account, which
 // the screen says in plain words.
+// Disconnects the payout account, after sending anything already owed to it.
+businessRoutes.delete(
+  "/walls/:wallId/payout-account",
+  requireWall,
+  allow("payments"),
+  async (c) => {
+    const { business } = await readAppSettings(c.env.DATABASE_URL);
+    if (
+      !business.payoutsEnabled ||
+      !business.payoutDisconnectEnabled ||
+      !stripeReady(c.env)
+    ) {
+      return c.json({ error: "payouts_not_available" }, 503);
+    }
+    const done = await disconnectPayoutAccount(c.env, c.req.param("wallId"));
+    return done ? c.json({ ok: true }) : c.json({ error: "not_found" }, 404);
+  },
+);
+
 const SITE = "https://coverdit.org";
 businessRoutes.post(
   "/walls/:wallId/payout-account",

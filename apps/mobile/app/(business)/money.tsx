@@ -3,7 +3,7 @@ import { PressScale, SkeletonHandoff } from "@coverdit/ui";
 import { useFocusEffect } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useState } from "react";
-import { View } from "react-native";
+import { Alert, View } from "react-native";
 import { BusinessScreen } from "../../components/BusinessScreen";
 import { Txt } from "../../components/Txt";
 import { ApiError, api } from "../../lib/api";
@@ -90,6 +90,34 @@ function Payments({ wallId }: { wallId: string }) {
     }
   };
 
+  // Asked twice, because connecting again means giving Stripe the details again.
+  const disconnect = () =>
+    Alert.alert(
+      "Disconnect your payout account?",
+      "Anything you are owed for items already handed over is sent to this account first. After that, money for items you hand over waits with Coverdit until you connect an account again.",
+      [
+        { text: "Keep it", style: "cancel" },
+        {
+          text: "Disconnect",
+          style: "destructive",
+          onPress: async () => {
+            setNote(null);
+            setBusy(true);
+            try {
+              await api.disconnectPayouts(wallId);
+              await load();
+            } catch {
+              setNote(
+                "That did not disconnect. Check your connection and try again.",
+              );
+            } finally {
+              setBusy(false);
+            }
+          },
+        },
+      ],
+    );
+
   if (failed && !data) {
     return <Txt>We couldn't load your payments. Check your connection.</Txt>;
   }
@@ -101,6 +129,22 @@ function Payments({ wallId }: { wallId: string }) {
           <View style={shared.card} accessibilityLabel="Payout account">
             <Txt kind="strong">{account.title}</Txt>
             <Txt kind="soft">{account.words}</Txt>
+            {data.account.bank ? (
+              <View
+                accessible
+                accessibilityLabel={`Paid to ${data.account.bank.name ?? "your account"}, ending in ${data.account.bank.last4}`}
+              >
+                <Txt kind="strong">
+                  {data.account.bank.name ?? "Account"} ····{" "}
+                  {data.account.bank.last4}
+                </Txt>
+                {data.account.bank.holder ? (
+                  <Txt kind="soft">
+                    In the name of {data.account.bank.holder}
+                  </Txt>
+                ) : null}
+              </View>
+            ) : null}
             {account.button ? (
               <PressScale
                 disabled={busy}
@@ -110,6 +154,21 @@ function Payments({ wallId }: { wallId: string }) {
               >
                 <Txt kind="strong" style={shared.white}>
                   {account.button}
+                </Txt>
+              </PressScale>
+            ) : null}
+            {data.account.canDisconnect ? (
+              <PressScale
+                disabled={busy}
+                onPress={disconnect}
+                accessibilityRole="button"
+                style={[
+                  { minHeight: 44, justifyContent: "center" },
+                  busy && shared.off,
+                ]}
+              >
+                <Txt kind="strong" style={shared.error}>
+                  Disconnect this payout account
                 </Txt>
               </PressScale>
             ) : null}

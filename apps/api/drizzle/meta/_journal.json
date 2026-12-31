@@ -176,6 +176,13 @@
       "when": 1798744601647,
       "tag": "0024_melted_spot",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798746925873,
+      "tag": "0025_unknown_warhawk",
+      "breakpoints": true
     }
   ]
 }
