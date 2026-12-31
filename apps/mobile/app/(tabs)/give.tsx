@@ -1,5 +1,6 @@
 import {
   GIFT_QUANTITY_MAX,
+  type GivePlace,
   type Merchant,
   type WallItem,
   giftFeePercent,
@@ -20,12 +21,12 @@ import { PlatformPay, PlatformPayButton } from "@stripe/stripe-react-native";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { Image, StyleSheet, TextInput, View } from "react-native";
 import { Art } from "../../components/Art";
 import { ItemMedia } from "../../components/ItemMedia";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
-import { ApiError, api } from "../../lib/api";
+import { ApiError, api, mediaUrl } from "../../lib/api";
 import { useConfig } from "../../lib/config";
 import { centsFromText, usd, usdShort } from "../../lib/format";
 import {
@@ -436,25 +437,48 @@ function AmountChooser({
 
 // Choose a place, then one of the things on its wall that a giver can pay for.
 // Opened from a wall's "Cover one" button, it starts with that item chosen.
+const townOf = (place: GivePlace) =>
+  [place.city, place.state].filter(Boolean).join(", ");
+// A place's logo in a small round badge, or the shop drawing when it has none.
+function PlaceLogo({ place }: { place: GivePlace }) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <View style={styles.logo}>
+      {place.logoUrl && !broken ? (
+        <Image
+          source={{ uri: mediaUrl(place.logoUrl) }}
+          style={styles.logoPicture}
+          resizeMode="contain"
+          onError={() => setBroken(true)}
+        />
+      ) : (
+        <Art name="shop" size={24} />
+      )}
+    </View>
+  );
+}
+
 function ItemPicker({
   picked,
   onPick,
 }: { picked: Picked | null; onPick: (choice: Picked | null) => void }) {
   const params = useLocalSearchParams<{ item?: string; place?: string }>();
-  const [places, setPlaces] = useState<Merchant[] | null>(null);
+  const [places, setPlaces] = useState<GivePlace[] | null>(null);
+  const [search, setSearch] = useState("");
+  const [chosenId, setChosenId] = useState<string | null>(null);
   const [place, setPlace] = useState<Merchant | null>(picked?.place ?? null);
   const [items, setItems] = useState<WallItem[] | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     api
-      .merchants()
-      .then((body) => setPlaces(body.merchants))
+      .givePlaces()
+      .then((body) => setPlaces(body.places))
       .catch(() => setFailed(true));
   }, []);
 
   // A place to open: the one the wall screen sent, or the one tapped here.
-  const placeId = params.place ?? place?.id ?? null;
+  const placeId = params.place ?? place?.id ?? chosenId;
   const wanted = params.item;
   useEffect(() => {
     if (!placeId) return;
@@ -483,6 +507,16 @@ function ItemPicker({
   if (failed) {
     return <Txt>We couldn't load the places. Check your connection.</Txt>;
   }
+  const wantedText = search.trim().toLowerCase();
+  const shown = (places ?? []).filter(
+    (option) =>
+      !wantedText ||
+      `${option.name} ${option.city} ${option.state}`
+        .toLowerCase()
+        .includes(wantedText),
+  );
+  const ready = shown.filter((option) => option.ready);
+  const soon = shown.filter((option) => !option.ready);
   if (!placeId) {
     return (
       <>
@@ -492,22 +526,68 @@ function ItemPicker({
         ) : places.length === 0 ? (
           <Txt kind="soft">No places yet. You can still give any amount.</Txt>
         ) : (
-          places.map((option) => (
-            <PressScale
-              key={option.id}
-              accessibilityLabel={`Give at ${option.name}`}
-              onPress={() => setPlace(option)}
-              style={[shared.card, shared.row]}
-            >
-              <View style={shared.grow}>
-                <Txt kind="strong">{option.name}</Txt>
+          <>
+            {places.length > 5 ? (
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder="Search by name or town"
+                placeholderTextColor={colors.text}
+                accessibilityLabel="Search places by name or town"
+                autoCorrect={false}
+                clearButtonMode="while-editing"
+                maxLength={60}
+                style={shared.input}
+              />
+            ) : null}
+            {ready.map((option) => (
+              <PressScale
+                key={option.id}
+                accessibilityLabel={`Give at ${option.name}`}
+                onPress={() => setChosenId(option.id)}
+                style={[shared.card, shared.row]}
+              >
+                <PlaceLogo place={option} />
+                <View style={shared.grow}>
+                  <Txt kind="strong">{option.name}</Txt>
+                  <Txt kind="soft">{townOf(option)}</Txt>
+                </View>
+                <Txt kind="h2">›</Txt>
+              </PressScale>
+            ))}
+            {ready.length === 0 ? (
+              <Txt kind="soft">
+                {search.trim()
+                  ? "No place you can give at matches that."
+                  : "No place is ready to give at yet. You can still give any amount."}
+              </Txt>
+            ) : null}
+            {soon.length ? (
+              <>
+                <Txt kind="h2">Coming soon</Txt>
                 <Txt kind="soft">
-                  {option.city}, {option.state}
+                  These places have signed up and are getting ready. You can
+                  give there once they open.
                 </Txt>
-              </View>
-              <Txt kind="h2">›</Txt>
-            </PressScale>
-          ))
+                {soon.map((option) => (
+                  <View
+                    key={option.id}
+                    accessible
+                    accessibilityLabel={`${option.name}, coming soon`}
+                    accessibilityState={{ disabled: true }}
+                    style={[shared.card, shared.row, shared.off]}
+                  >
+                    <PlaceLogo place={option} />
+                    <View style={shared.grow}>
+                      <Txt kind="strong">{option.name}</Txt>
+                      <Txt kind="soft">{townOf(option)}</Txt>
+                    </View>
+                    <Txt kind="soft">Coming soon</Txt>
+                  </View>
+                ))}
+              </>
+            ) : null}
+          </>
         )}
       </>
     );
@@ -521,6 +601,7 @@ function ItemPicker({
         <PressScale
           onPress={() => {
             router.setParams({ item: undefined, place: undefined });
+            setChosenId(null);
             setPlace(null);
             setItems(null);
             onPick(null);
@@ -597,6 +678,18 @@ function message(err: unknown): string {
 
 const styles = StyleSheet.create({
   fee: { flexDirection: "row", alignItems: "center", gap: 12 },
+  logo: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: colors.navy,
+    backgroundColor: colors.white,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  logoPicture: { width: "100%", height: "100%" },
   total: {
     backgroundColor: colors.gold,
     borderRadius: radius,

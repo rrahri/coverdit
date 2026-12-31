@@ -427,6 +427,21 @@ export const MerchantSchema = z.object({
   available: z.number().int().min(0).default(0),
 });
 export type Merchant = z.infer<typeof MerchantSchema>;
+// A place on the Give tab. `ready` means it is approved and has something a giver
+// can pay for; otherwise it is shown as coming soon and cannot be chosen.
+export const GivePlaceSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  city: z.string(),
+  state: z.string(),
+  logoUrl: z.string().nullable(),
+  ready: z.boolean(),
+});
+export type GivePlace = z.infer<typeof GivePlaceSchema>;
+export const GivePlacesResponseSchema = z.object({
+  places: z.array(GivePlaceSchema),
+});
+export type GivePlacesResponse = z.infer<typeof GivePlacesResponseSchema>;
 export const MerchantsResponseSchema = z.object({
   merchants: z.array(MerchantSchema),
 });
@@ -561,6 +576,10 @@ export const BusinessSettingsSchema = z.object({
   // payout account. Setting up a payout account needs Stripe Connect, which is
   // not switched on yet; until it is, the screen says so.
   paymentsEnabled: z.boolean().default(true),
+  // Show a business on the Give tab as "coming soon", greyed out, from the
+  // moment it signs up until it is approved and has something to cover. Its
+  // name and town are then public before anyone has approved it.
+  comingSoonOnGive: z.boolean().default(true),
 });
 export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
 

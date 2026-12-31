@@ -293,6 +293,26 @@ export const demoAccount = account;
 export const demoApi = {
   config: async () => config,
   merchants: async () => ({ merchants }),
+  givePlaces: async () => ({
+    places: [
+      ...merchants.map((m) => ({
+        id: m.id,
+        name: m.name,
+        city: m.city,
+        state: m.state,
+        logoUrl: m.logoUrl,
+        ready: true,
+      })),
+      {
+        id: id(990),
+        name: "Maple Street Laundry",
+        city: "Austin",
+        state: "TX",
+        logoUrl: null,
+        ready: false,
+      },
+    ],
+  }),
   suggestAddress: async () => ({ suggestions: [] }),
   signup: off,
   signupPrefillStatus: async () => ({ enabled: false }),

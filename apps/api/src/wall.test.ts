@@ -997,6 +997,62 @@ describe("when a business hands items over", () => {
   });
 });
 
+describe("the places on the Give tab", () => {
+  type Places = {
+    places: { id: string; name: string; ready: boolean; logoUrl: null }[];
+  };
+  const list = () => json<Places>(call("/give/places"));
+
+  it("offers approved places with something to cover, and shows the rest as coming soon", async () => {
+    const { wallId, addItem, owner } = await managedWall("Ready Cafe");
+    const soup = await addItem({ name: "Soup", priceCents: 500 });
+    // Approved, but only a free item: nothing for a giver to pay for.
+    const empty = await managedWall("Empty Diner");
+    await empty.addItem({ name: "Water", priceCents: 0 });
+    const waiting = await business("Waiting Bakery", false);
+    const hidden = await business("Hidden Shop", false);
+    await db
+      .update(schema.signups)
+      .set({ hiddenAt: new Date() })
+      .where(eq(schema.signups.id, hidden));
+    const free = await business("Free Pantry", false);
+    await db
+      .update(schema.signups)
+      .set({ organizationType: "gives_for_free" })
+      .where(eq(schema.signups.id, free));
+
+    const first = (await list()).places;
+    expect(first.map((p) => [p.name, p.ready])).toEqual([
+      ["Ready Cafe", true],
+      ["Empty Diner", false],
+      ["Waiting Bakery", false],
+    ]);
+    expect(first.every((p) => p.logoUrl === null)).toBe(true);
+    expect(first.find((p) => p.id === waiting)).toBeTruthy();
+
+    // A paused item is not something to cover.
+    await call(`/business/items/${soup}`, {
+      method: "PUT",
+      token: owner.token,
+      body: { name: "Soup", priceCents: 500, active: false },
+    });
+    expect((await list()).places.find((p) => p.id === wallId)?.ready).toBe(
+      false,
+    );
+
+    // With the switch off, only places that are ready are listed.
+    const value = {
+      ...DEFAULT_APP_SETTINGS,
+      business: { ...DEFAULT_APP_SETTINGS.business, comingSoonOnGive: false },
+    };
+    await db
+      .insert(schema.settings)
+      .values({ key: "app", value })
+      .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    expect((await list()).places).toEqual([]);
+  });
+});
+
 describe("covering an item", () => {
   const paid = (giftId: string, event = "evt_1") =>
     hook({
