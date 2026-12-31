@@ -220,6 +220,7 @@ const gifts: Gift[] = [
     createdAt: soon(-60 * 26),
     itemName: "Breakfast plate",
     quantity: 2,
+    area: null,
   },
   {
     id: id(702),
@@ -230,6 +231,7 @@ const gifts: Gift[] = [
     createdAt: soon(-60 * 24 * 9),
     itemName: null,
     quantity: 1,
+    area: null,
   },
 ];
 
@@ -339,6 +341,14 @@ export const demoApi = {
   signOut: nothing,
   deleteAccount: nothing,
   createGift: off,
+  giveCities: async () => ({
+    cities: [...new Set(merchants.map((m) => `${m.city}|${m.state}`))].map(
+      (text) => {
+        const [city = "", state = ""] = text.split("|");
+        return { city, state };
+      },
+    ),
+  }),
   gifts: async () => ({ gifts }),
   wall: async (wallId: string) => ({
     merchant:

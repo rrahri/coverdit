@@ -3,6 +3,7 @@ import {
   type CreateGiftResponse,
   type Gift,
   type GiftsResponse,
+  areaText,
   giftFeePercent,
   giftTotals,
 } from "@coverdit/shared";
@@ -103,6 +104,30 @@ giftRoutes.post("/", requireUser, async (c) => {
       if (quantity > left) return c.json({ error: "cover_limit", left }, 409);
     }
   }
+  // A gift with no item may be given to a city, and only one where an approved
+  // business is. The spelling kept is the business's own.
+  let area: { city: string; state: string } | null = null;
+  if (parsed.data.area) {
+    if (item) return c.json({ error: "invalid_request" }, 400);
+    const asked = parsed.data.area;
+    const [found] = payments.cityChoiceEnabled
+      ? await db
+          .select({ city: signups.city, state: signups.state })
+          .from(signups)
+          .where(
+            and(
+              isPublicBusiness,
+              sql`lower(trim(${signups.city})) = ${asked.city.toLowerCase()}`,
+              sql`lower(trim(${signups.state})) = ${asked.state.toLowerCase()}`,
+            ),
+          )
+          .limit(1)
+      : [];
+    if (!found?.city || !found.state) {
+      return c.json({ error: "city_not_available" }, 422);
+    }
+    area = { city: found.city.trim(), state: found.state.trim() };
+  }
   if (
     (!item && giftCents < payments.minCents) ||
     giftCents > payments.maxCents ||
@@ -134,6 +159,8 @@ giftRoutes.post("/", requireUser, async (c) => {
       itemId: item?.id ?? null,
       itemName: item?.name ?? null,
       quantity: item ? quantity : 1,
+      city: area?.city ?? null,
+      state: area?.state ?? null,
     })
     .onConflictDoNothing();
   const [gift] = await db
@@ -148,6 +175,8 @@ giftRoutes.post("/", requireUser, async (c) => {
     gift.tipCents !== totals.tipCents ||
     gift.feeCents !== totals.feeCents ||
     gift.itemId !== (item?.id ?? null) ||
+    gift.city !== (area?.city ?? null) ||
+    gift.state !== (area?.state ?? null) ||
     gift.status !== "pending"
   ) {
     return c.json({ error: "request_id_used" }, 409);
@@ -166,7 +195,9 @@ giftRoutes.post("/", requireUser, async (c) => {
       receipt_email: c.var.user.email,
       description: item
         ? `Coverdit gift: ${quantity} × ${item.name}`.slice(0, 200)
-        : "Coverdit gift",
+        : area
+          ? `Coverdit gift: ${areaText(area)}`.slice(0, 200)
+          : "Coverdit gift",
       metadata: {
         giftId: gift.id,
         giftCents: String(totals.giftCents),
@@ -186,6 +217,7 @@ giftRoutes.post("/", requireUser, async (c) => {
     giftId: gift.id,
     clientSecret: intent.client_secret,
     ...totals,
+    area: area ? areaText(area) : null,
   };
   return c.json(body, 201);
 });
@@ -208,6 +240,10 @@ giftRoutes.get("/", requireUser, async (c) => {
       createdAt: row.createdAt.toISOString(),
       itemName: row.itemName,
       quantity: row.quantity,
+      area:
+        row.city && row.state
+          ? areaText({ city: row.city, state: row.state })
+          : null,
     })),
   };
   return c.json(body);
@@ -226,7 +262,7 @@ export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
       set status = 'paid', paid_at = now(), stripe_payment_intent_id = ${intent.id},
           stripe_charge_id = ${typeof intent.latest_charge === "string" ? intent.latest_charge : (intent.latest_charge?.id ?? null)}
       where id = ${giftId} and status = 'pending'
-      returning id, item_id, quantity, user_id, item_name, gift_cents, tip_cents, fee_cents
+      returning id, item_id, quantity, user_id, item_name, gift_cents, tip_cents, fee_cents, city, state
     ), covered as (
       insert into wall_units (item_id, gift_id)
       select paid.item_id, paid.id
@@ -242,7 +278,9 @@ export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
       (select item_name from paid) as item_name,
       (select gift_cents from paid) as gift_cents,
       (select tip_cents from paid) as tip_cents,
-      (select fee_cents from paid) as fee_cents
+      (select fee_cents from paid) as fee_cents,
+      (select city from paid) as city,
+      (select state from paid) as state
   `);
   const [row] = result.rows as {
     paid: number;
@@ -253,6 +291,8 @@ export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
     gift_cents: number | null;
     tip_cents: number | null;
     fee_cents: number | null;
+    city: string | null;
+    state: string | null;
   }[];
   if (!row?.paid) return logger.warn("gift_not_pending", { giftId });
   const db = getDb(env.DATABASE_URL);
@@ -273,7 +313,7 @@ export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
   const { payments } = await readAppSettings(env.DATABASE_URL);
   if (payments.receiptEmail && row.user_id) {
     const [giver] = await db
-      .select({ email: users.email })
+      .select({ email: users.email, name: users.name })
       .from(users)
       .where(eq(users.id, row.user_id))
       .limit(1);
@@ -290,6 +330,11 @@ export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
           giftCents: row.gift_cents ?? 0,
           tipCents: row.tip_cents ?? 0,
           feeCents: row.fee_cents ?? 0,
+          giverName: giver.name,
+          area:
+            row.city && row.state
+              ? areaText({ city: row.city, state: row.state })
+              : null,
           contactEmail: site.contactEmail,
         }),
       );

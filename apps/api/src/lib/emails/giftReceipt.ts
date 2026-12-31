@@ -1,3 +1,4 @@
+import { giftThanks } from "@coverdit/shared";
 import type { Email } from "../email";
 import { layout, strong } from "./layout";
 
@@ -16,6 +17,9 @@ export function giftReceipt(details: {
   giftCents: number;
   tipCents: number;
   feeCents: number;
+  // For a gift not tied to a place: who gave, and the city they chose, if any.
+  giverName?: string | null;
+  area?: string | null;
   contactEmail: string;
 }): Email {
   const total = details.giftCents + details.tipCents + details.feeCents;
@@ -37,7 +41,9 @@ export function giftReceipt(details: {
     : `You gave ${usd(details.giftCents)} to Coverdit.`;
   const next = item
     ? "It is on the wall now, waiting for a neighbor to pick it up. We will let you know in the app when someone does."
-    : "Thank you for helping neighbors look after each other.";
+    : giftThanks(null, details.area ?? null).replace(/^Thank you\. /, "");
+  const first = item ? "" : details.giverName?.trim().split(/\s+/)[0];
+  const heading = first ? `Thanks, ${first}.` : "Thank you.";
   const reference = `Reference ${details.giftId.slice(0, 8).toUpperCase()}`;
   const help = details.contactEmail
     ? `Something not right? Write to ${details.contactEmail}.`
@@ -51,7 +57,7 @@ export function giftReceipt(details: {
       : `Your receipt: ${usd(total)} to Coverdit`,
     html: layout({
       preview: `${opening} Total paid ${usd(total)}.`,
-      heading: "Thank you.",
+      heading,
       intro: item
         ? `You covered ${strong(what)}${business ? ` at ${strong(business)}` : ""}. ${next}`
         : `You gave ${strong(usd(details.giftCents))} to Coverdit. ${next}`,
@@ -62,7 +68,7 @@ export function giftReceipt(details: {
       smallPrint,
     }),
     text: [
-      "Thank you.",
+      heading,
       "",
       opening,
       next,

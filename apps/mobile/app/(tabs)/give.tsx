@@ -1,9 +1,12 @@
 import {
   GIFT_QUANTITY_MAX,
+  type GiftArea,
   type GivePlace,
   type Merchant,
   type WallItem,
+  areaText,
   giftFeePercent,
+  giftThanks,
   giftTotals,
 } from "@coverdit/shared";
 import {
@@ -104,6 +107,20 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
   const [thanks, setThanks] = useState<string | null>(null);
   // An item on a place's wall, or money not tied to any wall.
   const [mode, setMode] = useState<"item" | "amount">("item");
+  // Money not tied to a wall may be given to a city, or left for anywhere.
+  const { account } = useSession();
+  const [cities, setCities] = useState<GiftArea[]>([]);
+  const [chosenArea, setArea] = useState<GiftArea | null>(null);
+  useEffect(() => {
+    api
+      .giveCities()
+      .then((body) => setCities(body.cities))
+      .catch(() => {});
+  }, []);
+  const area =
+    mode === "amount" && chosenArea && cities.includes(chosenArea)
+      ? chosenArea
+      : null;
   const [picked, setPicked] = useState<Picked | null>(null);
   const [quantity, setQuantity] = useState(1);
   const pick = useCallback((choice: Picked | null) => {
@@ -162,7 +179,7 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
   // closed sheet carries on with one gift. A new choice, or a finished gift, gets a new id.
   const attempt = useRef({ choice: "", id: "" });
   const requestId = () => {
-    const choice = `${item?.id ?? ""}/${quantity}/${giftCents}/${tip}/${totals.feeCents}`;
+    const choice = `${item?.id ?? ""}/${quantity}/${giftCents}/${tip}/${totals.feeCents}/${area ? areaText(area) : ""}`;
     if (attempt.current.choice !== choice) {
       attempt.current = { choice, id: Crypto.randomUUID() };
     }
@@ -181,6 +198,7 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
         tipPercent: tip,
         coverFee,
         ...(item ? { itemId: item.id, quantity } : {}),
+        ...(area ? { area } : {}),
       });
       const result: PayResult =
         how === "wallet"
@@ -192,7 +210,7 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
       setThanks(
         item && picked
           ? `Thank you. ${quantity} × ${item.name} will be on the wall at ${picked.place.name} in a moment.`
-          : `Thank you for giving ${usd(gift.totalCents)}. It shows under You in a moment.`,
+          : giftThanks(account?.name ?? null, gift.area),
       );
       setState("done");
       setTimeout(() => setState("idle"), 2200);
@@ -301,6 +319,35 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
           }}
         />
       )}
+      {mode === "amount" && cities.length ? (
+        <>
+          <Txt kind="h2">Where should it help someone?</Txt>
+          <View
+            accessibilityRole="radiogroup"
+            style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+          >
+            {[null, ...cities].map((option) => {
+              const on = option === area;
+              return (
+                <PressScale
+                  key={option ? areaText(option) : "anywhere"}
+                  onPress={() => setArea(option)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on }}
+                  style={[
+                    shared.outline,
+                    on && { backgroundColor: colors.navy },
+                  ]}
+                >
+                  <Txt kind="strong" style={on && { color: colors.white }}>
+                    {option ? areaText(option) : "Anywhere in the nation"}
+                  </Txt>
+                </PressScale>
+              );
+            })}
+          </View>
+        </>
+      ) : null}
 
       <Txt kind="h2">Help run Coverdit</Txt>
       <Txt kind="soft">

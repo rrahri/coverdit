@@ -488,6 +488,9 @@ export const PaymentSettingsSchema = z
     // Let people give from the website's Give page as well as in the app. The
     // page hides itself when this is off; the API takes a gift from either.
     webEnabled: z.boolean().default(true),
+    // Let a gift that is not tied to one place be given to a city where an
+    // approved business is. Off, every such gift is for anywhere.
+    cityChoiceEnabled: z.boolean().default(true),
   })
   .refine((p) => p.minCents <= p.maxCents, {
     message: "The smallest gift must not be more than the largest.",
@@ -813,6 +816,23 @@ export function giftFeePercent(
 }
 
 export const GIFT_QUANTITY_MAX = 10;
+// A city a gift can be given to: one where an approved business is.
+export const GiftAreaSchema = z.object({
+  city: z.string().trim().min(1).max(100),
+  state: z.string().trim().min(1).max(50),
+});
+export type GiftArea = z.infer<typeof GiftAreaSchema>;
+export const GiftCitiesResponseSchema = z.object({
+  cities: z.array(GiftAreaSchema),
+});
+export type GiftCitiesResponse = z.infer<typeof GiftCitiesResponseSchema>;
+export const areaText = (area: GiftArea) => `${area.city}, ${area.state}`;
+// What a giver is told once a gift not tied to a place has gone through. The
+// website says the same in give.js; keep the two in step.
+export function giftThanks(name: string | null, area: string | null): string {
+  const first = name?.trim().split(/\s+/)[0];
+  return `${first ? `Thanks, ${first}.` : "Thank you."} Your gift has been received. We will apply it first come, first served to a person in need${area ? ` in ${area}` : ""}.`;
+}
 export const CreateGiftRequestSchema = z.object({
   // Made once per attempt, so a retry after a dropped connection is not a second gift.
   requestId: z.string().uuid(),
@@ -824,6 +844,9 @@ export const CreateGiftRequestSchema = z.object({
   quantity: z.number().int().min(1).max(GIFT_QUANTITY_MAX).optional(),
   // Whether the giver left the processing fee on.
   coverFee: z.boolean().optional(),
+  // For a gift not tied to an item: the city it should help someone in. Left
+  // out, it may help someone anywhere.
+  area: GiftAreaSchema.optional(),
 });
 export type CreateGiftRequest = z.infer<typeof CreateGiftRequestSchema>;
 
@@ -834,6 +857,8 @@ export const CreateGiftResponseSchema = z.object({
   tipCents: cents,
   feeCents: cents.default(0),
   totalCents: cents,
+  // The city the gift was given to, as "City, ST", or null for anywhere.
+  area: z.string().nullable().default(null),
 });
 export type CreateGiftResponse = z.infer<typeof CreateGiftResponseSchema>;
 
@@ -847,6 +872,8 @@ export const GiftSchema = z.object({
   // What the gift covered, when it was for items on a wall.
   itemName: z.string().nullable().default(null),
   quantity: z.number().int().min(1).default(1),
+  // The city a gift not tied to a place was given to, or null for anywhere.
+  area: z.string().nullable().default(null),
 });
 export type Gift = z.infer<typeof GiftSchema>;
 export const GiftsResponseSchema = z.object({ gifts: z.array(GiftSchema) });

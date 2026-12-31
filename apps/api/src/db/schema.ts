@@ -111,6 +111,10 @@ export const gifts = pgTable("gifts", {
   }),
   itemName: text("item_name"),
   quantity: integer("quantity").notNull().default(1),
+  // For a gift not tied to an item: the city the giver chose to help someone
+  // in. Both null means anywhere.
+  city: text("city"),
+  state: text("state"),
   status: text("status").notNull().default("pending"), // "pending" | "paid" | "refunded"
   stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
   // The charge that paid for it, which a business's payout is drawn from.

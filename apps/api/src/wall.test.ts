@@ -1212,6 +1212,96 @@ describe("covering an item", () => {
       data: { object: { id: "pi_1", metadata: { giftId } } },
     });
 
+  it("lets a gift not tied to a place go to a city with an approved business, or anywhere", async () => {
+    await saveSettings();
+    await business("Corner Cafe");
+    await business("Second Cafe");
+    const waiting = await business("Waiting Bakery", false);
+    await db
+      .update(schema.signups)
+      .set({ city: "Macon" })
+      .where(eq(schema.signups.id, waiting));
+    const cities = () =>
+      json<{ cities: object[] }>(call("/give/cities")).then((b) => b.cities);
+    // Each city once, and only where an approved business is.
+    expect(await cities()).toEqual([{ city: "Atlanta", state: "GA" }]);
+
+    const giver = await person("giver@example.org");
+    await db
+      .update(schema.users)
+      .set({ name: "Rosa Diaz" })
+      .where(eq(schema.users.email, "giver@example.org"));
+    const give = (body: object) =>
+      call("/gifts", {
+        token: giver.token,
+        body: {
+          requestId: crypto.randomUUID(),
+          tipPercent: 0,
+          giftCents: 1000,
+          ...body,
+        },
+      });
+    type Made = { giftId: string; area: string | null };
+    createIntent.mockImplementation(async () => {
+      const id = `pi_${createIntent.mock.calls.length}`;
+      return { id, client_secret: `${id}_secret` };
+    });
+    expect((await json<Made>(give({}))).area).toBeNull();
+    const macon = await give({ area: { city: "Macon", state: "GA" } });
+    expect(macon.status).toBe(422);
+    expect(await macon.json()).toEqual({ error: "city_not_available" });
+
+    // Typed in any case, it is kept as the business spells it.
+    const made = await json<Made>(
+      give({ area: { city: "atlanta", state: "ga" } }),
+    );
+    expect(made.area).toBe("Atlanta, GA");
+    expect(createIntent.mock.calls.at(-1)?.[0]).toMatchObject({
+      description: "Coverdit gift: Atlanta, GA",
+    });
+
+    sent.length = 0;
+    await hook({
+      id: "evt_city",
+      type: "payment_intent.succeeded",
+      data: {
+        object: {
+          id: `pi_${createIntent.mock.calls.length}`,
+          metadata: { giftId: made.giftId },
+        },
+      },
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.text).toContain("Thanks, Rosa.");
+    expect(sent[0]?.text).toContain(
+      "Your gift has been received. We will apply it first come, first served to a person in need in Atlanta, GA.",
+    );
+    const mine = await json<{ gifts: { id: string; area: string | null }[] }>(
+      call("/gifts", { token: giver.token }),
+    );
+    expect(mine.gifts).toMatchObject([
+      { id: made.giftId, area: "Atlanta, GA" },
+    ]);
+
+    // With the choice switched off, no city is offered or taken.
+    const value = {
+      ...DEFAULT_APP_SETTINGS,
+      payments: {
+        ...DEFAULT_APP_SETTINGS.payments,
+        enabled: true,
+        cityChoiceEnabled: false,
+      },
+    };
+    await db
+      .insert(schema.settings)
+      .values({ key: "app", value })
+      .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    expect(await cities()).toEqual([]);
+    expect(
+      (await give({ area: { city: "Atlanta", state: "GA" } })).status,
+    ).toBe(422);
+  });
+
   it("charges the business's price and puts the items up only once Stripe has the money", async () => {
     await saveSettings();
     const { wallId, owner, addItem } = await managedWall();

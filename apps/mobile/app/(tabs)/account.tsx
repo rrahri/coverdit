@@ -116,7 +116,9 @@ export default function AccountScreen() {
                   <Txt kind="strong">
                     {gift.itemName
                       ? `${gift.quantity} × ${gift.itemName}, ${usd(gift.giftCents)}`
-                      : usd(gift.giftCents)}
+                      : gift.area
+                        ? `${usd(gift.giftCents)}, for someone in ${gift.area}`
+                        : usd(gift.giftCents)}
                   </Txt>
                   <Txt kind="soft">
                     {new Date(gift.createdAt).toLocaleDateString()}
