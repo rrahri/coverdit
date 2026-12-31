@@ -864,7 +864,14 @@ describe("prospects and invitations", () => {
     expect(mail[0]?.to).toBe("rosa@cafe.example");
     expect(mail[0]?.text).toContain("Hello Rosa,");
     expect(mail[0]?.text).toContain(
-      "Neighbors want to cover coffee at Rosa's <b>Cafe</b>.",
+      "Let community members and non-profits cover coffee at Rosa's <b>Cafe</b>.",
+    );
+    expect(mail[0]?.subject).toBe(
+      "Let community members and non-profits cover something at Rosa's <b>Cafe</b>",
+    );
+    // The brand's logo is at the top, with its name where pictures are off.
+    expect(mail[0]?.html).toContain(
+      '<img src="https://coverdit.org/wordmark.png" alt="Coverdit"',
     );
     expect(mail[0]?.text).toContain("Coverdit, 1 Main St, Atlanta, GA");
     expect(mail[0]?.text).toContain("https://coverdit.org/signup");
@@ -1016,6 +1023,111 @@ describe("prospects and invitations", () => {
       (await call(`/give/wanted/${fade}`, { method: "POST", headers: bo }))
         .status,
     ).toBe(404);
+    await outreach({ postalAddress: "1 Main St, Atlanta, GA" });
+  });
+
+  it("puts a prospect's logo beside Coverdit's, and opens with the admin's own line", async () => {
+    const files = new Map<string, Uint8Array>();
+    const MEDIA = {
+      put: async (key: string, bytes: Uint8Array) => {
+        files.set(key, bytes);
+      },
+      delete: async (key: string) => {
+        files.delete(key);
+      },
+      get: async (key: string) => {
+        const bytes = files.get(key);
+        return bytes ? { arrayBuffer: async () => bytes.buffer } : null;
+      },
+    };
+    const png = new Uint8Array(32);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const upload = (
+      id: string,
+      type: string,
+      bytes: Uint8Array,
+      who = cookie,
+    ) =>
+      app.request(
+        `/admin/api/prospects/${id}/logo`,
+        {
+          method: "PUT",
+          headers: { "content-type": type, cookie: who },
+          body: bytes as unknown as BodyInit,
+        },
+        { ...env, MEDIA },
+      );
+    const fade = (await list()).rows.find(
+      (row) => row.email === "hi@fade.example",
+    ) as Row & { logoUrl: string | null };
+    expect(fade.logoUrl).toBeNull();
+
+    // Only an admin, only a PNG or JPEG, and only what really is one.
+    expect((await upload(fade.id, "image/png", png, "")).status).toBe(401);
+    expect((await upload(fade.id, "image/webp", png)).status).toBe(415);
+    expect((await upload(fade.id, "image/jpeg", png)).status).toBe(415);
+    expect(files.size).toBe(0);
+    const saved = await upload(fade.id, "image/png", png);
+    expect(saved.status).toBe(200);
+    const { logoUrl } = (await saved.json()) as { logoUrl: string };
+    expect(logoUrl).toMatch(/^\/outreach\/logo\/[0-9a-f-]{36}$/);
+
+    // Anyone can fetch it by that name, as an email program must; nothing else
+    // in the bucket is served there.
+    const shown = await call(logoUrl, {}, { MEDIA });
+    expect(shown.status).toBe(200);
+    expect(shown.headers.get("content-type")).toBe("image/png");
+    files.set("11111111-1111-4111-8111-111111111111", png);
+    expect(
+      (
+        await call(
+          "/outreach/logo/11111111-1111-4111-8111-111111111111",
+          {},
+          { MEDIA },
+        )
+      ).status,
+    ).toBe(404);
+    files.delete("11111111-1111-4111-8111-111111111111");
+
+    // The invitation shows their logo, then Coverdit's, and opens with the line
+    // from the settings. One neighbor is still asking from the test before.
+    await outreach({
+      postalAddress: "1 Main St, Atlanta, GA",
+      opening: "Let {business} offer {items} to a neighbor <i>today</i>.",
+    });
+    const target = { kind: "prospect", id: fade.id };
+    const preview = async () =>
+      (await (await post("/outreach/preview", target)).json()) as {
+        subject: string;
+        html: string;
+      };
+    const withCount = await preview();
+    expect(withCount.subject).toBe(
+      "1 giver wants to cover something at Fade Barbers",
+    );
+    const theirs = withCount.html.indexOf(`https://coverdit.org${logoUrl}`);
+    expect(theirs).toBeGreaterThan(-1);
+    expect(theirs).toBeLessThan(withCount.html.indexOf("wordmark.png"));
+    expect(withCount.html).toContain('alt="Fade Barbers"');
+    await db.delete(schema.prospectInterest);
+    const plain = await preview();
+    expect(plain.subject).toBe(
+      "Let Fade Barbers offer something to a neighbor <i>today</i>",
+    );
+    expect(plain.html).toContain("&lt;i&gt;today&lt;/i&gt;");
+    expect(plain.html).not.toContain("<i>today</i>");
+
+    // A new logo replaces the file; removing it, or the prospect, deletes it.
+    await upload(fade.id, "image/png", png);
+    expect(files.size).toBe(1);
+    expect((await call(logoUrl, {}, { MEDIA })).status).toBe(404);
+    await call(
+      `/admin/api/prospects/${fade.id}/logo`,
+      { method: "DELETE", cookie },
+      { MEDIA },
+    );
+    expect(files.size).toBe(0);
+    expect((await preview()).html).not.toContain("/outreach/logo/");
     await outreach({ postalAddress: "1 Main St, Atlanta, GA" });
   });
 

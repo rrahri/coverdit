@@ -100,6 +100,8 @@ export type OrganizationType = z.infer<typeof OrganizationTypeSchema>;
 // A logo sent with an organization sign-up. The website shrinks the picture before
 // sending it, so 200 KB is generous. SVG is left out because it can carry scripts.
 export const LOGO_MAX_BYTES = 200_000;
+// A prospect's logo goes in an email, and some email programs cannot show WebP.
+export const EmailLogoTypeSchema = z.enum(["image/png", "image/jpeg"]);
 export const LogoTypeSchema = z.enum(["image/png", "image/jpeg", "image/webp"]);
 export type LogoType = z.infer<typeof LogoTypeSchema>;
 export const LogoUploadSchema = z.object({
@@ -660,6 +662,17 @@ export const AppSettingsSchema = z.object({
         .max(600)
         .default(
           "Coverdit lets people cover meals, haircuts and other essentials a local business offers, for a neighbor who needs it. You are paid your normal price, and you choose what is offered and when.",
+        ),
+      // The line an invitation opens with while no neighbor has asked for the
+      // business yet. {items} and {business} are filled in for each one. Once
+      // neighbors have asked, the line states how many instead.
+      opening: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .default(
+          "Let community members and non-profits cover {items} at {business}.",
         ),
       // The postal address printed at the foot of each invitation. The law asks
       // for one, so nothing is sent while this is empty.
@@ -1382,6 +1395,8 @@ export const OutreachRowSchema = z.object({
   stage: z.enum(["not_started", "applied", "approved"]),
   // How many neighbors said in the app that they would cover something there.
   interested: z.number().int(),
+  // The prospect's own logo, shown beside Coverdit's in its invitation.
+  logoUrl: z.string().nullable(),
   emailsSent: z.number().int(),
   lastSentAt: z.string().nullable(),
   optedOut: z.boolean(),

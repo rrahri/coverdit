@@ -133,7 +133,7 @@
                 <input id="prospect-email" type="email" maxlength="254" autocomplete="off" required />
               </div>
               <div class="field">
-                <label for="prospect-items">What neighbors would cover there <span class="hint">As it reads after "Neighbors want to cover", such as: coffee and breakfast sandwiches.</span></label>
+                <label for="prospect-items">What could be covered there <span class="hint">Write it so it reads after the word "cover", such as: a haircut, or: coffee and a breakfast sandwich. The invitation then opens "Let community members and non-profits cover a haircut at [business]." The wording of that line is under App, Inviting businesses.</span></label>
                 <input id="prospect-items" type="text" maxlength="200" autocomplete="off" required />
               </div>
               <div class="field">
@@ -143,6 +143,14 @@
               <div class="field">
                 <label for="prospect-phone">Phone <span class="hint">Optional.</span></label>
                 <input id="prospect-phone" type="tel" maxlength="32" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="prospect-logo">The business's logo <span class="hint">Optional. A PNG or JPEG picture. It is shown beside Coverdit's logo at the top of the invitation, as: their logo × Coverdit. Use only a logo the business shows in public, such as the one on its website.</span></label>
+                <div class="prospect-inline">
+                  <img id="prospect-logo-now" class="prospect-logo" alt="" hidden />
+                  <input id="prospect-logo" type="file" accept="image/png,image/jpeg" />
+                  <button class="btn btn-outline" type="button" id="prospect-logo-remove" hidden>Remove the logo</button>
+                </div>
               </div>
               <div class="form-error" id="prospect-error" role="alert" hidden></div>
               <div class="prospect-inline">
@@ -404,6 +412,11 @@
                 <label for="app-outreach-address">Coverdit's postal address <span class="hint">Printed at the foot of every invitation. The law asks for one, so nothing is sent while this is empty.</span></label>
                 <input id="app-outreach-address" type="text" maxlength="200" autocomplete="off" />
               </div>
+              <div class="field">
+                <label for="app-outreach-opening">The line an invitation opens with <span class="hint">Write {items} where what could be covered goes, and {business} where the business's name goes. Both are filled in from the Prospects tab, so "Let community members and non-profits cover {items} at {business}." becomes "…cover a haircut at Fade Barbers." The email's subject is the same line, with "something" in place of {items}. Once neighbors have asked for a business in the app, its invitation opens with the real number instead: "4 givers want to cover a haircut at Fade Barbers."</span></label>
+                <input id="app-outreach-opening" type="text" maxlength="200" autocomplete="off" />
+              </div>
+              <p class="note">Every Coverdit email carries the Coverdit logo at the top. To put a business's own logo beside it in its invitation, add the logo to that business on the Prospects tab.</p>
               <div class="field">
                 <label for="app-outreach-mission">What Coverdit is for <span class="hint">A few sentences, shown in every invitation.</span></label>
                 <textarea id="app-outreach-mission" rows="4" maxlength="600"></textarea>

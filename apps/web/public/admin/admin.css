@@ -591,3 +591,14 @@
 .prospect-form .field {
   margin-bottom: 12px;
 }
+
+/* A prospect's own logo: whatever its shape, inside a small box. */
+.prospect-logo {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  object-fit: contain;
+  background: var(--white);
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+}

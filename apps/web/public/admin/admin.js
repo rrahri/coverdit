@@ -1253,6 +1253,10 @@ const APP_FIELDS = [
   ["outreach.maxEmails", "the most invitations to one business (1 to 10)"],
   ["outreach.minInterested", "how many neighbors must ask first (0 to 1000)"],
   ["outreach.mission", "what Coverdit is for (up to 600 characters)"],
+  [
+    "outreach.opening",
+    "the line an invitation opens with (1 to 200 characters)",
+  ],
   ["outreach.postalAddress", "the postal address (up to 200 characters)"],
   [
     "payments.presetCents",
@@ -1315,6 +1319,7 @@ async function loadApp() {
   $("app-outreach-on").checked = outreach.enabled;
   $("app-outreach-address").value = outreach.postalAddress;
   $("app-outreach-mission").value = outreach.mission;
+  $("app-outreach-opening").value = outreach.opening;
   $("app-outreach-days").value = outreach.minDaysBetween;
   $("app-outreach-max").value = outreach.maxEmails;
   $("app-outreach-ask").checked = outreach.askNeighbors;
@@ -1441,6 +1446,7 @@ $("app-form").addEventListener("submit", async (event) => {
       enabled: $("app-outreach-on").checked,
       postalAddress: $("app-outreach-address").value.trim(),
       mission: $("app-outreach-mission").value.trim(),
+      opening: $("app-outreach-opening").value.trim(),
       minDaysBetween: Number($("app-outreach-days").value.trim() || Number.NaN),
       maxEmails: Number($("app-outreach-max").value.trim() || Number.NaN),
       askNeighbors: $("app-outreach-ask").checked,
@@ -1509,6 +1515,8 @@ const ACTIONS = {
   prospect_added: ["Added a prospect:", "add"],
   prospect_changed: ["Changed a prospect:", "add"],
   prospect_removed: ["Removed a prospect:", "remove"],
+  prospect_logo_set: ["Added a logo to a prospect:", "add"],
+  prospect_logo_removed: ["Removed a prospect's logo:", "remove"],
   outreach_sent: ["Sent an invitation to", "add"],
   outreach_opted_out: ["Put on the do-not-contact list:", "remove"],
   wall_manager_removed: ["Stopped an app account managing a wall:", "remove"],
@@ -1621,6 +1629,12 @@ function fillProspect(row) {
   $("prospect-items").value = row?.items ?? "";
   $("prospect-phone").value = row?.phone ?? "";
   $("prospect-contact").value = row?.contactName ?? "";
+  $("prospect-logo").value = "";
+  const logo = $("prospect-logo-now");
+  logo.hidden = !row?.logoUrl;
+  if (row?.logoUrl) logo.src = row.logoUrl;
+  else logo.removeAttribute("src");
+  $("prospect-logo-remove").hidden = !row?.logoUrl;
   $("prospect-form-title").textContent = row
     ? `Change ${row.organizationName}`
     : "Add a business";
@@ -1633,7 +1647,7 @@ const prospectProblem = (status, data) =>
   status === 409 && data.error === "email_in_use"
     ? "That email is already on the list."
     : status === 400
-      ? "Check the name, the email and what neighbors would cover. All three are needed, and the email must be a real address."
+      ? "Check the name, the email and what could be covered. All three are needed, and the email must be a real address."
       : "That did not save. Try again.";
 
 async function loadProspects() {
@@ -1754,18 +1768,27 @@ function prospectRow(row) {
       ),
     );
   }
-  return el(
-    "li",
-    { className: "row" },
-    el(
-      "div",
-      { className: "row-main" },
-      el("strong", {}, row.organizationName || row.email),
-      el("span", {}, facts.join(" · ")),
-      el("span", {}, `${STAGE[row.stage]} · ${sent}`),
-    ),
-    actions,
+  const main = el(
+    "div",
+    { className: "row-main" },
+    el("strong", {}, row.organizationName || row.email),
+    el("span", {}, facts.join(" · ")),
+    el("span", {}, `${STAGE[row.stage]} · ${sent}`),
   );
+  return row.logoUrl
+    ? el(
+        "li",
+        { className: "row" },
+        el("img", {
+          className: "prospect-logo",
+          src: row.logoUrl,
+          alt: `${row.organizationName} logo`,
+          loading: "lazy",
+        }),
+        main,
+        actions,
+      )
+    : el("li", { className: "row" }, main, actions);
 }
 
 async function previewProspect(row) {
@@ -1822,7 +1845,50 @@ $("prospect-form").addEventListener("submit", async (event) => {
     error.hidden = false;
     return;
   }
-  notify(prospectEditing ? "Saved." : "Added to the list.");
+  // The logo goes up on its own, once the business has a row to hold it.
+  const id = prospectEditing ?? result.data.id;
+  const file = $("prospect-logo").files[0];
+  const problem = file ? await sendProspectLogo(id, file) : "";
+  notify(
+    problem
+      ? `Saved, but not the logo. ${problem}`
+      : prospectEditing
+        ? "Saved."
+        : "Added to the list.",
+    Boolean(problem),
+  );
+  fillProspect(null);
+  loadProspects();
+});
+
+// Sends the picture as it is; the server checks what it really is. Returns what
+// went wrong in words, or "" when it is saved.
+async function sendProspectLogo(id, file) {
+  const response = await fetch(`/admin/api/prospects/${id}/logo`, {
+    method: "PUT",
+    headers: { "content-type": file.type || "application/octet-stream" },
+    body: file,
+    credentials: "same-origin",
+  }).catch(() => null);
+  if (response?.ok) return "";
+  if (response?.status === 401) showGate();
+  const data = (await response?.json().catch(() => ({}))) ?? {};
+  return response?.status === 413
+    ? `That picture is too big. The most is ${Math.round(data.maxBytes / 1024 / 1024)} MB.`
+    : response?.status === 415
+      ? "It must be a PNG or JPEG picture."
+      : response?.status === 503
+        ? "Pictures cannot be stored just now."
+        : "Try again.";
+}
+
+$("prospect-logo-remove").addEventListener("click", async () => {
+  if (!prospectEditing) return;
+  const result = await api(`/prospects/${prospectEditing}/logo`, {
+    method: "DELETE",
+  });
+  if (!result.ok) return notify("The logo was not removed. Try again.", true);
+  notify("Logo removed.");
   fillProspect(null);
   loadProspects();
 });
