@@ -874,6 +874,58 @@ describe("deleting people and sign-ups", () => {
     expect((await log()).some((one) => one.action === "gift_unapplied")).toBe(
       true,
     );
+
+    // One amount from a city's gifts, oldest first: Atlanta has $10 untouched
+    // in its older gift and $10 left in the $25 one.
+    const fromArea = (send: object, who = cookie) =>
+      call("/admin/api/gifts/apply", { body: send, cookie: who });
+    expect(
+      (await fromArea({ area: "Atlanta, GA", cents: 100 }, "")).status,
+    ).toBe(401);
+    expect((await fromArea({ area: "Atlanta, GA" })).status).toBe(400);
+    expect((await fromArea({ area: "Nowhere, ZZ", cents: 100 })).status).toBe(
+      404,
+    );
+    // A refunded gift is not there to apply.
+    expect((await fromArea({ area: "Macon, GA", cents: 100 })).status).toBe(
+      404,
+    );
+    const tooMuch = await fromArea({ area: "Atlanta, GA", cents: 2001 });
+    expect(tooMuch.status).toBe(409);
+    expect(await tooMuch.json()).toEqual({
+      error: "too_much",
+      remainingCents: 2000,
+    });
+    const drawn = await fromArea({
+      area: "Atlanta, GA",
+      cents: 1200,
+      note: "Groceries",
+    });
+    expect(drawn.status).toBe(200);
+    expect(await drawn.json()).toEqual({ ok: true, gifts: 2 });
+    now = await list();
+    expect(now.areas[1]?.appliedCents).toBe(2700);
+    const atlanta = now.gifts.filter((one) => one.area === "Atlanta, GA");
+    // The older $10 gift is used up before the $25 one is touched again.
+    expect(atlanta.find((one) => one.giftCents === 1000)).toMatchObject({
+      appliedCents: 1000,
+      applications: [{ cents: 1000, note: "Groceries" }],
+    });
+    expect(atlanta.find((one) => one.id === big?.id)?.appliedCents).toBe(1700);
+    expect(
+      (await log()).find((one) => one.action === "gifts_applied"),
+    ).toMatchObject({
+      target: "Atlanta, GA",
+      detail: "$12.00 from 2 gifts: Groceries",
+    });
+    // And from the gifts with no city, which Atlanta's amount left alone.
+    expect((await fromArea({ area: null, cents: 1700 })).status).toBe(200);
+    expect((await fromArea({ area: null, cents: 1 })).status).toBe(409);
+    expect((await list()).areas[0]).toMatchObject({
+      area: null,
+      giftCents: 1700,
+      appliedCents: 1700,
+    });
   });
 });
 
