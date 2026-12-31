@@ -134,6 +134,13 @@
       "when": 1798683886863,
       "tag": "0018_furry_psylocke",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798689270643,
+      "tag": "0019_complete_valkyrie",
+      "breakpoints": true
     }
   ]
 }

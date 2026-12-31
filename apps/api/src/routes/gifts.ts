@@ -3,6 +3,7 @@ import {
   type CreateGiftResponse,
   type Gift,
   type GiftsResponse,
+  giftFeePercent,
   giftTotals,
 } from "@coverdit/shared";
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
@@ -88,7 +89,11 @@ giftRoutes.post("/", requireUser, async (c) => {
       422,
     );
   }
-  const totals = giftTotals(giftCents, tipPercent);
+  const totals = giftTotals(
+    giftCents,
+    tipPercent,
+    giftFeePercent(payments, parsed.data.coverFee),
+  );
 
   await db
     .insert(gifts)
@@ -97,6 +102,7 @@ giftRoutes.post("/", requireUser, async (c) => {
       userId: c.var.user.id,
       giftCents: totals.giftCents,
       tipCents: totals.tipCents,
+      feeCents: totals.feeCents,
       itemId: item?.id ?? null,
       itemName: item?.name ?? null,
       quantity: item ? quantity : 1,
@@ -112,6 +118,7 @@ giftRoutes.post("/", requireUser, async (c) => {
     gift.userId !== c.var.user.id ||
     gift.giftCents !== totals.giftCents ||
     gift.tipCents !== totals.tipCents ||
+    gift.feeCents !== totals.feeCents ||
     gift.itemId !== (item?.id ?? null) ||
     gift.status !== "pending"
   ) {
@@ -136,6 +143,7 @@ giftRoutes.post("/", requireUser, async (c) => {
         giftId: gift.id,
         giftCents: String(totals.giftCents),
         tipCents: String(totals.tipCents),
+        feeCents: String(totals.feeCents),
       },
     },
     { idempotencyKey: `gift-${gift.id}` },
@@ -167,6 +175,7 @@ giftRoutes.get("/", requireUser, async (c) => {
       id: row.id,
       giftCents: row.giftCents,
       tipCents: row.tipCents,
+      feeCents: row.feeCents,
       status: row.status as Gift["status"],
       createdAt: row.createdAt.toISOString(),
       itemName: row.itemName,

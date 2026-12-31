@@ -2,6 +2,7 @@ import {
   GIFT_QUANTITY_MAX,
   type Merchant,
   type WallItem,
+  giftFeePercent,
   giftTotals,
 } from "@coverdit/shared";
 import {
@@ -10,6 +11,7 @@ import {
   PressScale,
   RiseIn,
   TapPillGlide,
+  ToggleSquash,
   colors,
   radius,
   useMotion,
@@ -89,6 +91,9 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
   const tip = payments.tipPercents.includes(chosenTip)
     ? chosenTip
     : payments.defaultTipPercent;
+  // The processing fee starts on. The giver can take it off when that is allowed.
+  const [feeOn, setFeeOn] = useState(true);
+  const coverFee = feeOn || !payments.feeOptional;
   const [wallet, setWallet] = useState(false);
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
@@ -142,13 +147,17 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
       : cents !== null &&
         cents >= payments.minCents &&
         cents <= payments.maxCents;
-  const totals = giftTotals(allowed && giftCents !== null ? giftCents : 0, tip);
+  const totals = giftTotals(
+    allowed && giftCents !== null ? giftCents : 0,
+    tip,
+    giftFeePercent(payments, coverFee),
+  );
 
   // The same choice keeps the same id, so trying again after a dropped connection or a
   // closed sheet carries on with one gift. A new choice, or a finished gift, gets a new id.
   const attempt = useRef({ choice: "", id: "" });
   const requestId = () => {
-    const choice = `${item?.id ?? ""}/${quantity}/${giftCents}/${tip}`;
+    const choice = `${item?.id ?? ""}/${quantity}/${giftCents}/${tip}/${totals.feeCents}`;
     if (attempt.current.choice !== choice) {
       attempt.current = { choice, id: Crypto.randomUUID() };
     }
@@ -165,6 +174,7 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
         requestId: requestId(),
         giftCents,
         tipPercent: tip,
+        coverFee,
         ...(item ? { itemId: item.id, quantity } : {}),
       });
       const result: PayResult =
@@ -208,6 +218,9 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
               : totals.tipCents
                 ? `${usd(totals.giftCents)} gift and ${usd(totals.tipCents)} to help run Coverdit`
                 : "All of it goes to your gift"}
+          {totals.feeCents
+            ? `, plus a ${usd(totals.feeCents)} processing fee`
+            : ""}
         </Txt>
       </View>
 
@@ -303,6 +316,24 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
           </Txt>
         )}
       />
+
+      {payments.feeEnabled && payments.feePercent > 0 ? (
+        <>
+          <Txt kind="h2">Processing fee</Txt>
+          <View style={styles.fee}>
+            {payments.feeOptional ? (
+              <ToggleSquash
+                value={feeOn}
+                onChange={setFeeOn}
+                label={`Add ${payments.feePercent}% to cover the cost of taking the payment`}
+              />
+            ) : null}
+            <Txt style={styles.grow}>
+              {`Add ${payments.feePercent}% to cover the cost of taking the payment${totals.feeCents ? `: ${usd(totals.feeCents)}` : ""}`}
+            </Txt>
+          </View>
+        </>
+      ) : null}
 
       {error ? (
         <Txt style={styles.error} accessibilityLiveRegion="assertive">
@@ -565,6 +596,7 @@ function message(err: unknown): string {
 }
 
 const styles = StyleSheet.create({
+  fee: { flexDirection: "row", alignItems: "center", gap: 12 },
   total: {
     backgroundColor: colors.gold,
     borderRadius: radius,

@@ -1265,6 +1265,10 @@ const APP_FIELDS = [
     "payments.defaultTipPercent",
     "the percent chosen at first (it must be one of the choices)",
   ],
+  [
+    "payments.feePercent",
+    "the processing fee (0 to 10 percent, to one decimal place)",
+  ],
   ["wall.holdMinutes", "how long a claim is held (5 to 1440 minutes)"],
   [
     "wall.lastClaimMinutes",
@@ -1338,6 +1342,9 @@ async function loadApp() {
   $("app-max").value = dollars(payments.maxCents);
   $("app-tips").value = payments.tipPercents.join(", ");
   $("app-tip").value = payments.defaultTipPercent;
+  $("app-fee-on").checked = payments.feeEnabled;
+  $("app-fee").value = payments.feePercent;
+  $("app-fee-optional").checked = payments.feeOptional;
   $("app-video-on").checked = welcome.videoEnabled;
   $("app-video-url").value = welcome.videoUrl;
   $("app-splash-on").checked = loading.videoEnabled;
@@ -1362,6 +1369,9 @@ $("app-form").addEventListener("submit", async (event) => {
       maxCents: toCents($("app-max").value),
       tipPercents: list($("app-tips").value).map(Number),
       defaultTipPercent: number($("app-tip").value),
+      feeEnabled: $("app-fee-on").checked,
+      feePercent: Number($("app-fee").value.trim() || Number.NaN),
+      feeOptional: $("app-fee-optional").checked,
     },
     wall: {
       ...savedWall,

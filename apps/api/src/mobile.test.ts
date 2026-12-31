@@ -428,6 +428,59 @@ describe("gifts", () => {
     });
   });
 
+  it("adds the processing fee only when the giver was shown it", async () => {
+    await turnOnPayments();
+    const token = await signIn();
+    let made = 0;
+    createIntent.mockImplementation(async () => {
+      made += 1;
+      return { id: `pi_fee_${made}`, client_secret: `pi_fee_${made}_secret` };
+    });
+    const give = async (extra: object) => {
+      const response = await call("/gifts", {
+        body: { ...body, requestId: crypto.randomUUID(), ...extra },
+        token,
+      });
+      return (await response.json()) as {
+        feeCents: number;
+        totalCents: number;
+      };
+    };
+    // 1% of the gift and the extra: 2550 + 255 = 2805, so 28.
+    expect(await give({ coverFee: true })).toMatchObject({
+      feeCents: 28,
+      totalCents: 2833,
+    });
+    expect(createIntent.mock.calls.at(-1)?.[0]).toMatchObject({ amount: 2833 });
+    // Taken off by the giver, or an app from before the fee: none.
+    expect(await give({ coverFee: false })).toMatchObject({
+      feeCents: 0,
+      totalCents: 2805,
+    });
+    expect(await give({})).toMatchObject({ feeCents: 0, totalCents: 2805 });
+
+    const settings = async (payments: object) => {
+      const value = {
+        ...DEFAULT_APP_SETTINGS,
+        payments: {
+          ...DEFAULT_APP_SETTINGS.payments,
+          enabled: true,
+          ...payments,
+        },
+      };
+      await db
+        .insert(schema.settings)
+        .values({ key: "app", value })
+        .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    };
+    // An admin's rate, and a fee the giver may not take off.
+    await settings({ feePercent: 2.9, feeOptional: false });
+    expect(await give({ coverFee: false })).toMatchObject({ feeCents: 81 });
+    expect(await give({})).toMatchObject({ feeCents: 0 });
+    await settings({ feeEnabled: false });
+    expect(await give({ coverFee: true })).toMatchObject({ feeCents: 0 });
+  });
+
   it("refuses amounts outside the admin's limits", async () => {
     await turnOnPayments();
     const token = await signIn();

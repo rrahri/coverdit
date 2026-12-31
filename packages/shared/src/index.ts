@@ -454,6 +454,12 @@ export const PaymentSettingsSchema = z
       .max(4)
       .default([0, 5, 10, 15]),
     defaultTipPercent: z.number().int().min(0).max(30).default(10),
+    // A processing fee added to what the giver pays, as a percent of the gift
+    // and anything extra, to one decimal place. It starts switched on for the
+    // giver; `feeOptional` lets them take it off.
+    feeEnabled: z.boolean().default(true),
+    feePercent: z.number().min(0).max(10).multipleOf(0.1).default(1),
+    feeOptional: z.boolean().default(true),
   })
   .refine((p) => p.minCents <= p.maxCents, {
     message: "The smallest gift must not be more than the largest.",
@@ -690,9 +696,28 @@ export type SignInResponse = z.infer<typeof SignInResponseSchema>;
 
 // Gifts. The app sends what the giver chose; the API works out the total and Stripe
 // charges that. The app shows the API's numbers on the Apple Pay sheet, never its own.
-export function giftTotals(giftCents: number, tipPercent: number) {
+export function giftTotals(
+  giftCents: number,
+  tipPercent: number,
+  feePercent = 0,
+) {
   const tipCents = Math.round((giftCents * tipPercent) / 100);
-  return { giftCents, tipCents, totalCents: giftCents + tipCents };
+  const feeCents = Math.round(((giftCents + tipCents) * feePercent) / 100);
+  return {
+    giftCents,
+    tipCents,
+    feeCents,
+    totalCents: giftCents + tipCents + feeCents,
+  };
+}
+// The fee percent a gift is charged. A copy of the app from before the fee says
+// nothing about it and is never charged one, because it could not have shown it.
+export function giftFeePercent(
+  payments: { feeEnabled: boolean; feePercent: number; feeOptional: boolean },
+  coverFee: boolean | undefined,
+): number {
+  if (!payments.feeEnabled || coverFee === undefined) return 0;
+  return coverFee || !payments.feeOptional ? payments.feePercent : 0;
 }
 
 export const GIFT_QUANTITY_MAX = 10;
@@ -705,6 +730,8 @@ export const CreateGiftRequestSchema = z.object({
   // was shown times the quantity, and the API refuses it if the price has changed.
   itemId: z.string().uuid().optional(),
   quantity: z.number().int().min(1).max(GIFT_QUANTITY_MAX).optional(),
+  // Whether the giver left the processing fee on.
+  coverFee: z.boolean().optional(),
 });
 export type CreateGiftRequest = z.infer<typeof CreateGiftRequestSchema>;
 
@@ -713,6 +740,7 @@ export const CreateGiftResponseSchema = z.object({
   clientSecret: z.string(),
   giftCents: cents,
   tipCents: cents,
+  feeCents: cents.default(0),
   totalCents: cents,
 });
 export type CreateGiftResponse = z.infer<typeof CreateGiftResponseSchema>;
@@ -721,6 +749,7 @@ export const GiftSchema = z.object({
   id: z.string().uuid(),
   giftCents: cents,
   tipCents: cents,
+  feeCents: cents.default(0),
   status: z.enum(["pending", "paid", "refunded"]),
   createdAt: z.string(),
   // What the gift covered, when it was for items on a wall.
