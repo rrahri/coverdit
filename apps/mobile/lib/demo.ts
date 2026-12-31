@@ -311,6 +311,7 @@ export const demoApi = {
   }),
   want: async () => undefined,
   unwant: async () => undefined,
+  suggestBusiness: async () => undefined,
   givePlaces: async () => ({
     places: [
       ...merchants.map((m) => ({

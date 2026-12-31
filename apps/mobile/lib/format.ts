@@ -1,4 +1,13 @@
+import type { Gift } from "@coverdit/shared";
+
 export const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+// One gift in a line, as the giver's history shows it.
+export const giftLine = (gift: Gift) =>
+  gift.itemName
+    ? `${gift.quantity} × ${gift.itemName}, ${usd(gift.giftCents)}`
+    : gift.area
+      ? `${usd(gift.giftCents)}, for someone in ${gift.area}`
+      : usd(gift.giftCents);
 // "$25" for a round amount, "$12.50" otherwise.
 export const usdShort = (cents: number) =>
   cents % 100 ? usd(cents) : `$${cents / 100}`;

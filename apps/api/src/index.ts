@@ -33,6 +33,7 @@ import {
 import { createSignup } from "./routes/signups";
 import { getSiteSettings } from "./routes/siteSettings";
 import { stripeWebhook } from "./routes/stripe";
+import { suggestionRoutes } from "./routes/suggestions";
 import { getWall, getWallMedia, ticketRoutes, wallRoutes } from "./routes/wall";
 import {
   appleAppSiteAssociation,
@@ -78,6 +79,7 @@ app.get("/give/places/:id/logo", getGivePlaceLogo);
 app.post("/outreach/unsubscribe", unsubscribe);
 app.get("/outreach/logo/:key", prospectLogo);
 app.route("/give/wanted", wantedRoutes);
+app.route("/suggestions", suggestionRoutes);
 app.get("/merchants/:id/wall", getWall);
 app.get("/address-suggest", suggestAddress);
 app.get("/site-settings", getSiteSettings);
