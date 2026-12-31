@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import type { Env } from "../env";
+import { APPLE_PAY_DOMAIN_FILE } from "../lib/applePayDomainFile";
 
 // These must match `ios.bundleIdentifier` and `android.package` in apps/mobile/app.json.
 export const IOS_BUNDLE_ID = "com.coverdit.app";
@@ -44,4 +45,11 @@ export function assetLinks(c: Context<{ Bindings: Env }>) {
       },
     },
   ]);
+}
+
+// Apple fetches this from
+// https://coverdit.org/.well-known/apple-developer-merchantid-domain-association.txt
+// to confirm the domain is ours before Apple Pay may be offered on the website.
+export function applePayDomainAssociation(c: Context<{ Bindings: Env }>) {
+  return c.text(APPLE_PAY_DOMAIN_FILE);
 }

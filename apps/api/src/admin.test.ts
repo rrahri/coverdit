@@ -1562,3 +1562,20 @@ describe("prospects and invitations", () => {
     expect((await send([target])).results[0]?.reason).toBe("not_found");
   });
 });
+
+describe("Apple's domain file for Apple Pay on the website", () => {
+  it("is served as Apple signed it, naming coverdit.org", async () => {
+    const res = await call(
+      "/.well-known/apple-developer-merchantid-domain-association.txt",
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/plain");
+    const body = await res.text();
+    expect(body.startsWith("MIIQXwYJKoZIhvcNAQcC")).toBe(true);
+    expect(body).toHaveLength(5667);
+    const decoded = atob(
+      body.replace(/\n/g, "").replace(/-/g, "+").replace(/_/g, "/"),
+    );
+    expect(decoded).toContain('"domain":"coverdit.org"');
+  });
+});
