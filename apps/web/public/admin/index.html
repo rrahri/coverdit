@@ -152,6 +152,10 @@
                   <button class="btn btn-outline" type="button" id="prospect-logo-remove" hidden>Remove the logo</button>
                 </div>
               </div>
+              <div class="field">
+                <label for="prospect-logo-link">Or a link to the logo <span class="hint">The web address of the picture itself, such as https://example.com/logo.png. On the business's website, right-click its logo and choose "Copy image address". Coverdit fetches the picture once and keeps its own copy. If you also choose a file above, the file is used.</span></label>
+                <input id="prospect-logo-link" type="text" inputmode="url" maxlength="500" autocomplete="off" />
+              </div>
               <div class="form-error" id="prospect-error" role="alert" hidden></div>
               <div class="prospect-inline">
                 <button class="btn btn-navy" type="submit" id="prospect-save">Add to the list</button>

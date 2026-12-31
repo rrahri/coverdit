@@ -1444,3 +1444,8 @@ export const OutreachFunnelSchema = z.object({
   followUpDue: z.number().int(),
 });
 export type OutreachFunnel = z.infer<typeof OutreachFunnelSchema>;
+
+// Where on the web a prospect's logo is, for the server to fetch and keep.
+export const ProspectLogoLinkSchema = z.object({
+  url: z.string().trim().min(1).max(500),
+});

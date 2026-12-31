@@ -1638,6 +1638,7 @@ function fillProspect(row) {
   $("prospect-phone").value = row?.phone ?? "";
   $("prospect-contact").value = row?.contactName ?? "";
   $("prospect-logo").value = "";
+  $("prospect-logo-link").value = "";
   const logo = $("prospect-logo-now");
   logo.hidden = !row?.logoUrl;
   if (row?.logoUrl) logo.src = row.logoUrl;
@@ -1904,7 +1905,12 @@ $("prospect-form").addEventListener("submit", async (event) => {
   // The logo goes up on its own, once the business has a row to hold it.
   const id = prospectEditing ?? result.data.id;
   const file = $("prospect-logo").files[0];
-  const problem = file ? await sendProspectLogo(id, file) : "";
+  const link = $("prospect-logo-link").value.trim();
+  const problem = file
+    ? await sendProspectLogo(id, file)
+    : link
+      ? await sendProspectLogoLink(id, link)
+      : "";
   notify(
     problem
       ? `Saved, but not the logo. ${problem}`
@@ -1936,6 +1942,23 @@ async function sendProspectLogo(id, file) {
       : response?.status === 503
         ? "Pictures cannot be stored just now."
         : "Try again.";
+}
+
+// Asks the server to fetch the logo from a web address and keep a copy.
+async function sendProspectLogoLink(id, url) {
+  const result = await api(`/prospects/${id}/logo-link`, { body: { url } });
+  if (result.ok) return "";
+  return result.status === 400
+    ? "That link cannot be used. It must be a public web address starting with https://."
+    : result.status === 422
+      ? "Nothing could be fetched from that link. Check it opens the picture in a browser."
+      : result.status === 413
+        ? `That picture is too big. The most is ${Math.round(result.data.maxBytes / 1024 / 1024)} MB.`
+        : result.status === 415
+          ? "That link is not a PNG or JPEG picture. It may be a web page, or another kind of picture such as SVG or WebP."
+          : result.status === 503
+            ? "Pictures cannot be stored just now."
+            : "Try again.";
 }
 
 $("prospect-logo-remove").addEventListener("click", async () => {

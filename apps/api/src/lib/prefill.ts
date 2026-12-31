@@ -33,15 +33,21 @@ export function safeUrl(raw: string): URL | null {
   return url;
 }
 
-async function fetchPage(start: URL): Promise<string | null> {
+// Fetches one public file, reading no more than `maxBytes` of it. Redirects are
+// followed by hand, so each new address is checked too. `whole` is false when
+// the file was longer than what was read.
+export async function fetchPublic(
+  start: URL,
+  accept: string,
+  maxBytes: number,
+): Promise<{ bytes: Uint8Array; type: string; whole: boolean } | null> {
   let url = start;
-  // Follow a few redirects by hand, so each new address is checked too.
   for (let hop = 0; hop < 4; hop++) {
     const response = await fetch(url, {
       redirect: "manual",
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: {
-        accept: "text/html",
+        accept,
         "user-agent": "CoverditSignup/1.0 (+https://coverdit.org)",
       },
     });
@@ -54,21 +60,18 @@ async function fetchPage(start: URL): Promise<string | null> {
       continue;
     }
     if (!response.ok || !response.body) return null;
-    if (!(response.headers.get("content-type") ?? "").includes("html")) {
-      return null;
-    }
-    // Stop reading once there is enough: a page can be any size.
+    // Stop reading once there is enough: a file can be any size.
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
-    while (size < MAX_PAGE_BYTES) {
+    while (size <= maxBytes) {
       const { done, value } = await reader.read();
       if (done) break;
       chunks.push(value);
       size += value.byteLength;
     }
     await reader.cancel().catch(() => {});
-    const bytes = new Uint8Array(Math.min(size, MAX_PAGE_BYTES));
+    const bytes = new Uint8Array(Math.min(size, maxBytes));
     let offset = 0;
     for (const chunk of chunks) {
       const part = chunk.subarray(0, bytes.length - offset);
@@ -76,9 +79,19 @@ async function fetchPage(start: URL): Promise<string | null> {
       offset += part.byteLength;
       if (offset >= bytes.length) break;
     }
-    return new TextDecoder().decode(bytes);
+    return {
+      bytes,
+      type: response.headers.get("content-type") ?? "",
+      whole: size <= maxBytes,
+    };
   }
   return null;
+}
+
+async function fetchPage(start: URL): Promise<string | null> {
+  const page = await fetchPublic(start, "text/html", MAX_PAGE_BYTES);
+  if (!page || !page.type.includes("html")) return null;
+  return new TextDecoder().decode(page.bytes);
 }
 
 const decode = (text: string) =>

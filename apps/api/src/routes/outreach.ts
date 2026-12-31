@@ -8,6 +8,7 @@ import {
   type OutreachTarget,
   OutreachTargetSchema,
   ProspectInputSchema,
+  ProspectLogoLinkSchema,
   SignupPrefillRequestSchema,
   UnsubscribeInputSchema,
   type WantedPlacesResponse,
@@ -30,7 +31,7 @@ import { businessOutreach } from "../lib/emails/businessOutreach";
 import { logger } from "../lib/logger";
 import { logoHeaders } from "../lib/logo";
 import { randomToken, sha256Hex } from "../lib/passwords";
-import { prefillFromWebsite } from "../lib/prefill";
+import { fetchPublic, prefillFromWebsite, safeUrl } from "../lib/prefill";
 import { type UserEnv, currentUser, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import { forgetFile, looksLike } from "./business";
@@ -466,24 +467,20 @@ outreachAdmin.delete("/prospects/:id", requireAdmin, async (c) => {
   return c.json({ ok: true });
 });
 
-// Adds or replaces a prospect's logo. The picture is the request body and its
-// kind is the Content-Type header; the first bytes are checked, never the claim.
-outreachAdmin.put("/prospects/:id/logo", requireAdmin, async (c) => {
-  const id = c.req.param("id");
-  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+// Keeps a picture as a prospect's logo, in place of any it had. The first bytes
+// decide what it is, never what the sender or another website said.
+async function keepLogo(
+  c: Context<AdminEnv>,
+  id: string,
+  bytes: Uint8Array,
+  claimed: string | null,
+) {
   const bucket = c.env.MEDIA;
   if (!bucket) return c.json({ error: "media_off" }, 503);
-  const type = EmailLogoTypeSchema.safeParse(
-    (c.req.header("content-type") ?? "").split(";")[0]?.trim().toLowerCase(),
-  ).data;
-  if (!type) return c.json({ error: "media_type_not_allowed" }, 415);
-  const { business } = await readAppSettings(c.env.DATABASE_URL);
-  const maxBytes = business.maxLogoMb * 1024 * 1024;
-  const tooBig = () => c.json({ error: "media_too_big", maxBytes }, 413);
-  if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
-  const bytes = new Uint8Array(await c.req.arrayBuffer());
-  if (bytes.byteLength > maxBytes) return tooBig();
-  if (bytes.byteLength < 16 || !looksLike(type, bytes)) {
+  const type = EmailLogoTypeSchema.options.find(
+    (kind) => bytes.byteLength >= 16 && looksLike(kind, bytes),
+  );
+  if (!type || (claimed !== null && claimed !== type)) {
     return c.json({ error: "media_type_not_allowed" }, 415);
   }
   const db = getDb(c.env.DATABASE_URL);
@@ -502,6 +499,50 @@ outreachAdmin.put("/prospects/:id/logo", requireAdmin, async (c) => {
   await forgetFile(bucket, before.key);
   await recordAudit(c, c.var.admin.email, "prospect_logo_set", id, before.name);
   return c.json({ logoUrl: logoPath(key) });
+}
+
+const maxLogoBytes = async (env: Env) =>
+  (await readAppSettings(env.DATABASE_URL)).business.maxLogoMb * 1024 * 1024;
+
+// Adds or replaces a prospect's logo. The picture is the request body and its
+// kind is the Content-Type header.
+outreachAdmin.put("/prospects/:id/logo", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const claimed = (c.req.header("content-type") ?? "")
+    .split(";")[0]
+    ?.trim()
+    .toLowerCase();
+  if (!EmailLogoTypeSchema.safeParse(claimed).success) {
+    return c.json({ error: "media_type_not_allowed" }, 415);
+  }
+  const maxBytes = await maxLogoBytes(c.env);
+  const tooBig = () => c.json({ error: "media_too_big", maxBytes }, 413);
+  if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  if (bytes.byteLength > maxBytes) return tooBig();
+  return keepLogo(c, id, bytes, claimed ?? null);
+});
+
+// The same, from a link: the server fetches the picture once and keeps its own
+// copy, so the email does not depend on another website. Only a public address
+// is fetched, and what comes back is a stranger's file until its bytes say PNG
+// or JPEG.
+outreachAdmin.post("/prospects/:id/logo-link", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const parsed = ProspectLogoLinkSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  const url = parsed.success ? safeUrl(parsed.data.url) : null;
+  if (!url) return c.json({ error: "link_not_allowed" }, 400);
+  const maxBytes = await maxLogoBytes(c.env);
+  const file = await fetchPublic(url, "image/png, image/jpeg", maxBytes).catch(
+    () => null,
+  );
+  if (!file) return c.json({ error: "link_not_read" }, 422);
+  if (!file.whole) return c.json({ error: "media_too_big", maxBytes }, 413);
+  return keepLogo(c, id, file.bytes, null);
 });
 
 outreachAdmin.delete("/prospects/:id/logo", requireAdmin, async (c) => {

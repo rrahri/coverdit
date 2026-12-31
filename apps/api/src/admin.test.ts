@@ -1118,6 +1118,49 @@ describe("prospects and invitations", () => {
     expect(plain.html).toContain("&lt;i&gt;today&lt;/i&gt;");
     expect(plain.html).not.toContain("<i>today</i>");
 
+    // From a link: the server fetches it once and keeps its own copy. Only a
+    // public address is fetched, and a web page is not a picture.
+    const fetched: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: URL | string) => {
+      const url = String(input);
+      fetched.push(url);
+      return url.endsWith("/logo.png")
+        ? new Response(png, { headers: { "content-type": "image/png" } })
+        : new Response("<html>a page that is not a picture</html>", {
+            headers: { "content-type": "image/png" },
+          });
+    }) as typeof fetch;
+    const link = (url: string) =>
+      call(
+        `/admin/api/prospects/${fade.id}/logo-link`,
+        { body: { url }, cookie },
+        { MEDIA },
+      );
+    try {
+      for (const bad of [
+        "http://localhost/logo.png",
+        "http://10.0.0.5/logo.png",
+        "https://coverdit.org/logo.png",
+        "file:///etc/passwd",
+      ]) {
+        expect((await link(bad)).status).toBe(400);
+      }
+      expect(fetched).toEqual([]);
+      expect((await link("https://fade.example/about")).status).toBe(415);
+      const linked = await link("https://fade.example/logo.png");
+      expect(linked.status).toBe(200);
+      const body = (await linked.json()) as { logoUrl: string };
+      expect(body.logoUrl).not.toBe(logoUrl);
+      // The email points at Coverdit's copy, never at the other website.
+      const html = (await preview()).html;
+      expect(html).toContain(`https://coverdit.org${body.logoUrl}`);
+      expect(html).not.toContain("fade.example/logo.png");
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(files.size).toBe(1);
+
     // A new logo replaces the file; removing it, or the prospect, deletes it.
     await upload(fade.id, "image/png", png);
     expect(files.size).toBe(1);
