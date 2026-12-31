@@ -2166,6 +2166,10 @@ button.give-place:focus-visible {
   opacity: 0.6;
 }
 
+.give-place.is-soon img {
+  filter: grayscale(1);
+}
+
 .give-place.is-wanted {
   flex-wrap: wrap;
 }

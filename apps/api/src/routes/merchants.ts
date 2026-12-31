@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import { getDb } from "../db/client";
 import { signups } from "../db/schema";
 import type { Env } from "../env";
+import { logoBytes, logoHeaders } from "../lib/logo";
 import { readAppSettings } from "./appConfig";
 import { listCacheControl } from "./siteSettings";
 import { waitingByBusiness } from "./wall";
@@ -68,8 +69,8 @@ export async function listMerchants(c: Context<{ Bindings: Env }>) {
 }
 
 // The places on the app's Give tab. One that is approved and has something a giver
-// can pay for can be chosen. The rest are "coming soon": a name and a town, no
-// logo and no wall, and only while an admin leaves that switched on. A group that
+// can pay for can be chosen. The rest are "coming soon": a name, a town and its
+// logo, no wall, and only while an admin leaves that switched on. A group that
 // gives for free never has anything to pay for, so it is not kept waiting there.
 export async function listGivePlaces(c: Context<{ Bindings: Env }>) {
   const { business } = await readAppSettings(c.env.DATABASE_URL);
@@ -105,8 +106,11 @@ export async function listGivePlaces(c: Context<{ Bindings: Env }>) {
         name: row.name ?? "",
         city: row.city ?? "",
         state: row.state ?? "",
-        logoUrl:
-          row.approvedAt && row.logoType ? `/partners/${row.id}/logo` : null,
+        logoUrl: !row.logoType
+          ? null
+          : row.approvedAt
+            ? `/partners/${row.id}/logo`
+            : `/give/places/${row.id}/logo`,
         ready,
         free: row.organizationType === "gives_for_free",
       };
@@ -121,4 +125,43 @@ export async function listGivePlaces(c: Context<{ Bindings: Env }>) {
   const body: GivePlacesResponse = { places };
   c.header("Cache-Control", await listCacheControl(c.env.DATABASE_URL));
   return c.json(body);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// The logo of a place shown as "coming soon", which is not approved yet and so
+// is not served with the partners' logos. Only while an admin leaves "coming
+// soon" switched on, and never for a sign-up that is hidden or gives for free.
+export async function getGivePlaceLogo(c: Context<{ Bindings: Env }>) {
+  const id = c.req.param("id") ?? "";
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const { business } = await readAppSettings(c.env.DATABASE_URL);
+  if (!business.comingSoonOnGive) return c.json({ error: "not_found" }, 404);
+  const [row] = await getDb(c.env.DATABASE_URL)
+    .select({
+      data: signups.logoData,
+      key: signups.logoKey,
+      type: signups.logoType,
+      name: signups.organizationName,
+      organizationType: signups.organizationType,
+    })
+    .from(signups)
+    .where(
+      and(
+        eq(signups.id, id),
+        eq(signups.kind, "organization"),
+        isNull(signups.hiddenAt),
+      ),
+    )
+    .limit(1);
+  if (!row?.name || row.organizationType === "gives_for_free") {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const logo = await logoBytes(c.env, row);
+  if (!logo) return c.json({ error: "not_found" }, 404);
+  return c.body(
+    logo.bytes,
+    200,
+    logoHeaders(logo.type, "public, max-age=3600"),
+  );
 }

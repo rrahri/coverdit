@@ -183,6 +183,13 @@
       "when": 1798746925873,
       "tag": "0025_unknown_warhawk",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798749878653,
+      "tag": "0026_fee_and_extra_defaults",
+      "breakpoints": true
     }
   ]
 }

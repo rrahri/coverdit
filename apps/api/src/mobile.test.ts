@@ -420,10 +420,12 @@ describe("gifts", () => {
       clientSecret: "pi_1_secret",
       giftCents: 2550,
       tipCents: 255,
-      totalCents: 2805,
+      // The 1% processing fee every giver pays.
+      feeCents: 28,
+      totalCents: 2833,
     });
     expect(createIntent.mock.calls[0]?.[0]).toMatchObject({
-      amount: 2805,
+      amount: 2833,
       currency: "usd",
     });
   });
@@ -431,6 +433,20 @@ describe("gifts", () => {
   it("adds the processing fee only when the giver was shown it", async () => {
     await turnOnPayments();
     const token = await signIn();
+    const settings = async (payments: object) => {
+      const value = {
+        ...DEFAULT_APP_SETTINGS,
+        payments: {
+          ...DEFAULT_APP_SETTINGS.payments,
+          enabled: true,
+          ...payments,
+        },
+      };
+      await db
+        .insert(schema.settings)
+        .values({ key: "app", value })
+        .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    };
     let made = 0;
     createIntent.mockImplementation(async () => {
       made += 1;
@@ -446,7 +462,15 @@ describe("gifts", () => {
         totalCents: number;
       };
     };
-    // 1% of the gift and the extra: 2550 + 255 = 2805, so 28.
+    // Every giver pays the fee unless an admin makes it a choice, whatever the
+    // request says. 1% of the gift and the extra: 2550 + 255 = 2805, so 28.
+    for (const extra of [{ coverFee: false }, {}]) {
+      expect(await give(extra)).toMatchObject({
+        feeCents: 28,
+        totalCents: 2833,
+      });
+    }
+    await settings({ feeOptional: true });
     expect(await give({ coverFee: true })).toMatchObject({
       feeCents: 28,
       totalCents: 2833,
@@ -459,24 +483,10 @@ describe("gifts", () => {
     });
     expect(await give({})).toMatchObject({ feeCents: 0, totalCents: 2805 });
 
-    const settings = async (payments: object) => {
-      const value = {
-        ...DEFAULT_APP_SETTINGS,
-        payments: {
-          ...DEFAULT_APP_SETTINGS.payments,
-          enabled: true,
-          ...payments,
-        },
-      };
-      await db
-        .insert(schema.settings)
-        .values({ key: "app", value })
-        .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
-    };
     // An admin's rate, and a fee the giver may not take off.
     await settings({ feePercent: 2.9, feeOptional: false });
     expect(await give({ coverFee: false })).toMatchObject({ feeCents: 81 });
-    expect(await give({})).toMatchObject({ feeCents: 0 });
+    expect(await give({})).toMatchObject({ feeCents: 81 });
     await settings({ feeEnabled: false });
     expect(await give({ coverFee: true })).toMatchObject({ feeCents: 0 });
   });

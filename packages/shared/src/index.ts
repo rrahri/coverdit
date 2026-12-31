@@ -468,15 +468,15 @@ export const PaymentSettingsSchema = z
     tipPercents: z
       .array(z.number().int().min(0).max(30))
       .min(1)
-      .max(4)
-      .default([0, 5, 10, 15]),
-    defaultTipPercent: z.number().int().min(0).max(30).default(10),
+      .max(5)
+      .default([0, 1, 5, 10, 15]),
+    defaultTipPercent: z.number().int().min(0).max(30).default(5),
     // A processing fee added to what the giver pays, as a percent of the gift
-    // and anything extra, to one decimal place. It starts switched on for the
-    // giver; `feeOptional` lets them take it off.
+    // and anything extra, to one decimal place. The giver always pays it unless
+    // `feeOptional` lets them take it off.
     feeEnabled: z.boolean().default(true),
     feePercent: z.number().min(0).max(10).multipleOf(0.1).default(1),
-    feeOptional: z.boolean().default(true),
+    feeOptional: z.boolean().default(false),
     // Email the giver a receipt once Stripe has the money.
     receiptEmail: z.boolean().default(true),
     // Let people give from the website's Give page as well as in the app. The
@@ -597,7 +597,7 @@ export const BusinessSettingsSchema = z.object({
   payoutDisconnectEnabled: z.boolean().default(true),
   // Show a business on the Give tab as "coming soon", greyed out, from the
   // moment it signs up until it is approved and has something to cover. Its
-  // name and town are then public before anyone has approved it.
+  // name, town and logo are then public before anyone has approved it.
   comingSoonOnGive: z.boolean().default(true),
 });
 export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
@@ -792,13 +792,14 @@ export function giftTotals(
     totalCents: giftCents + tipCents + feeCents,
   };
 }
-// The fee percent a gift is charged. A copy of the app from before the fee says
-// nothing about it and is never charged one, because it could not have shown it.
+// The fee percent a gift is charged. While the fee is the giver's choice, a
+// request that says nothing about it is not charged one. While every giver must
+// pay it, what the request says makes no difference.
 export function giftFeePercent(
   payments: { feeEnabled: boolean; feePercent: number; feeOptional: boolean },
   coverFee: boolean | undefined,
 ): number {
-  if (!payments.feeEnabled || coverFee === undefined) return 0;
+  if (!payments.feeEnabled) return 0;
   return coverFee || !payments.feeOptional ? payments.feePercent : 0;
 }
 

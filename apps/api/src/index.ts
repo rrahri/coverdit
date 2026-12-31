@@ -10,7 +10,11 @@ import { auth } from "./routes/auth";
 import { businessRoutes } from "./routes/business";
 import { giftRoutes } from "./routes/gifts";
 import { health } from "./routes/health";
-import { listGivePlaces, listMerchants } from "./routes/merchants";
+import {
+  getGivePlaceLogo,
+  listGivePlaces,
+  listMerchants,
+} from "./routes/merchants";
 import {
   prospectLogo,
   runFollowUps,
@@ -62,6 +66,7 @@ app.get("/partners", listPartners);
 app.get("/partners/:id/logo", getPartnerLogo);
 app.get("/merchants", listMerchants);
 app.get("/give/places", listGivePlaces);
+app.get("/give/places/:id/logo", getGivePlaceLogo);
 app.post("/outreach/unsubscribe", unsubscribe);
 app.get("/outreach/logo/:key", prospectLogo);
 app.route("/give/wanted", wantedRoutes);
