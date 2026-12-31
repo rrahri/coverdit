@@ -1059,6 +1059,17 @@ describe("how many a business will take in a day", () => {
     // Two started: their places are kept while the giver pays.
     const attempt = crypto.randomUUID();
     expect((await give(giver.token, soup, 2, attempt)).status).toBe(201);
+    // Stripe is told what the money is for and who gave it, for the books.
+    const sentToStripe = createIntent.mock.calls.at(-1)?.[0];
+    expect(sentToStripe.description).toMatch(/^Coverdit gift: 2 × Soup at \S/);
+    expect(sentToStripe.metadata).toMatchObject({
+      giftFor: "item",
+      item: "Soup",
+      quantity: "2",
+      businessId: wallId,
+      giverEmail: "giver@example.org",
+    });
+    expect(sentToStripe.metadata.business).toBeTruthy();
     expect((await shown(wallId, soup))?.coverLeftToday).toBe(1);
     // Trying the same payment again is not counted against itself.
     expect((await give(giver.token, soup, 2, attempt)).status).toBe(201);
@@ -1247,6 +1258,13 @@ describe("covering an item", () => {
       return { id, client_secret: `${id}_secret` };
     });
     expect((await json<Made>(give({}))).area).toBeNull();
+    expect(createIntent.mock.calls.at(-1)?.[0]).toMatchObject({
+      description: "Coverdit gift: any amount, anywhere",
+      metadata: { giftFor: "anywhere" },
+    });
+    expect(createIntent.mock.calls.at(-1)?.[0].metadata).not.toHaveProperty(
+      "city",
+    );
     const macon = await give({ area: { city: "Macon", state: "GA" } });
     expect(macon.status).toBe(422);
     expect(await macon.json()).toEqual({ error: "city_not_available" });
@@ -1257,8 +1275,14 @@ describe("covering an item", () => {
     );
     expect(made.area).toBe("Atlanta, GA");
     expect(createIntent.mock.calls.at(-1)?.[0]).toMatchObject({
-      description: "Coverdit gift: Atlanta, GA",
+      description: "Coverdit gift: any amount, for Atlanta, GA",
+      metadata: { giftFor: "city", city: "Atlanta, GA" },
     });
+    // Who gave is in the details, never in the description the giver's own
+    // Stripe receipt shows.
+    const details = createIntent.mock.calls.at(-1)?.[0].metadata;
+    expect(details.giverEmail).toContain("@");
+    expect(details.giverId).toMatch(/^[0-9a-f-]{36}$/);
 
     sent.length = 0;
     await hook({
