@@ -1,0 +1,453 @@
+import {
+  type AppSettings,
+  type OutreachRefusal,
+  type OutreachRow,
+  OutreachSendInputSchema,
+  type OutreachTarget,
+  OutreachTargetSchema,
+  ProspectInputSchema,
+  SignupPrefillRequestSchema,
+  UnsubscribeInputSchema,
+} from "@coverdit/shared";
+import { desc, eq, inArray, sql } from "drizzle-orm";
+import { type Context, Hono } from "hono";
+import { getDb } from "../db/client";
+import {
+  outreachOptOuts,
+  outreachSends,
+  prospects,
+  signups,
+} from "../db/schema";
+import type { Env } from "../env";
+import { type AdminEnv, recordAudit, requireAdmin } from "../lib/adminAuth";
+import { sendEmail } from "../lib/email";
+import { businessOutreach } from "../lib/emails/businessOutreach";
+import { randomToken, sha256Hex } from "../lib/passwords";
+import { prefillFromWebsite } from "../lib/prefill";
+import { readAppSettings } from "./appConfig";
+import { readSiteSettings } from "./siteSettings";
+
+// Inviting businesses on to Coverdit. An admin keeps a list of prospects and
+// sends each an invitation; a business that signed up and is not approved yet is
+// in the same list and gets a different one. Three things hold whoever asks: an
+// address that opted out is never emailed, no address is emailed more often or
+// more times than the settings allow, and nothing goes out without a postal
+// address to print on it.
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const DAY_MS = 86_400_000;
+
+type Target = {
+  kind: "prospect" | "signup";
+  id: string;
+  organizationName: string;
+  email: string;
+  website: string;
+  items: string;
+  phone: string;
+  contactName: string;
+  stage: OutreachRow["stage"];
+};
+type History = { sent: number; last: Date | null; optedOut: boolean };
+
+// Every business that could be invited: the prospects, then the sign-ups still
+// waiting whose address is not already a prospect's.
+async function targets(env: Env): Promise<Target[]> {
+  const db = getDb(env.DATABASE_URL);
+  const [listed, businesses] = await Promise.all([
+    db.select().from(prospects).orderBy(desc(prospects.createdAt)),
+    db
+      .select({
+        id: signups.id,
+        name: signups.organizationName,
+        email: signups.email,
+        website: signups.website,
+        phone: signups.phone,
+        contactName: signups.name,
+        approvedAt: signups.approvedAt,
+        hiddenAt: signups.hiddenAt,
+      })
+      .from(signups)
+      .where(eq(signups.kind, "organization"))
+      .orderBy(desc(signups.createdAt)),
+  ]);
+  const byEmail = new Map(
+    businesses.map((row) => [row.email.toLowerCase(), row]),
+  );
+  const mine = new Set(listed.map((row) => row.email));
+  return [
+    ...listed.map((row): Target => {
+      const signedUp = byEmail.get(row.email);
+      return {
+        kind: "prospect",
+        id: row.id,
+        organizationName: row.organizationName,
+        email: row.email,
+        website: row.website,
+        items: row.items,
+        phone: row.phone,
+        contactName: row.contactName,
+        stage: !signedUp
+          ? "not_started"
+          : signedUp.approvedAt
+            ? "approved"
+            : "applied",
+      };
+    }),
+    ...businesses
+      .filter(
+        (row) =>
+          !row.approvedAt &&
+          !row.hiddenAt &&
+          !mine.has(row.email.toLowerCase()),
+      )
+      .map(
+        (row): Target => ({
+          kind: "signup",
+          id: row.id,
+          organizationName: row.name ?? "",
+          email: row.email.toLowerCase(),
+          website: row.website ?? "",
+          items: "",
+          phone: row.phone ?? "",
+          contactName: row.contactName ?? "",
+          stage: "applied",
+        }),
+      ),
+  ];
+}
+
+async function histories(
+  env: Env,
+  emails: string[],
+): Promise<Map<string, History>> {
+  const found = new Map<string, History>();
+  if (emails.length === 0) return found;
+  const db = getDb(env.DATABASE_URL);
+  const [sends, optOuts] = await Promise.all([
+    db
+      .select({
+        email: outreachSends.email,
+        sent: sql<number>`count(*)::int`,
+        last: sql<string>`max(${outreachSends.sentAt})`,
+      })
+      .from(outreachSends)
+      .where(inArray(outreachSends.email, emails))
+      .groupBy(outreachSends.email),
+    db
+      .select({ email: outreachOptOuts.email })
+      .from(outreachOptOuts)
+      .where(inArray(outreachOptOuts.email, emails)),
+  ]);
+  for (const email of emails) {
+    found.set(email, { sent: 0, last: null, optedOut: false });
+  }
+  for (const row of sends) {
+    const history = found.get(row.email);
+    if (history) {
+      history.sent = row.sent;
+      history.last = new Date(row.last);
+    }
+  }
+  for (const row of optOuts) {
+    const history = found.get(row.email);
+    if (history) history.optedOut = true;
+  }
+  return found;
+}
+
+// Why this one may not be emailed now, or null when it may.
+function blocked(
+  target: Target,
+  history: History,
+  outreach: AppSettings["outreach"],
+  now: number,
+): OutreachRefusal | null {
+  if (target.stage === "approved") return "approved";
+  if (history.optedOut) return "opted_out";
+  if (history.sent >= outreach.maxEmails) return "limit";
+  if (
+    history.last &&
+    now - history.last.getTime() < outreach.minDaysBetween * DAY_MS
+  ) {
+    return "too_soon";
+  }
+  return null;
+}
+
+// The email for one business. The unsubscribe link here is a stand-in when the
+// admin is only looking; a real one is made at the moment of sending.
+async function emailFor(env: Env, target: Target, unsubscribeUrl: string) {
+  const [{ outreach }, site] = await Promise.all([
+    readAppSettings(env.DATABASE_URL),
+    readSiteSettings(env.DATABASE_URL),
+  ]);
+  return businessOutreach({
+    to: target.email,
+    flavor: target.stage === "applied" ? "applied" : "not_started",
+    organizationName: target.organizationName,
+    contactName: target.contactName,
+    items: target.items,
+    mission: outreach.mission,
+    postalAddress: outreach.postalAddress,
+    unsubscribeUrl,
+    contactEmail: site.contactEmail,
+  });
+}
+
+const find = (all: Target[], wanted: OutreachTarget) =>
+  all.find((row) => row.kind === wanted.kind && row.id === wanted.id);
+
+export const outreachAdmin = new Hono<AdminEnv>();
+
+outreachAdmin.get("/prospects", requireAdmin, async (c) => {
+  const [all, { outreach }] = await Promise.all([
+    targets(c.env),
+    readAppSettings(c.env.DATABASE_URL),
+  ]);
+  const past = await histories(
+    c.env,
+    all.map((row) => row.email),
+  );
+  const now = Date.now();
+  const rows: OutreachRow[] = all.map((row) => {
+    const history = past.get(row.email) ?? {
+      sent: 0,
+      last: null,
+      optedOut: false,
+    };
+    return {
+      ...row,
+      emailsSent: history.sent,
+      lastSentAt: history.last?.toISOString() ?? null,
+      optedOut: history.optedOut,
+      blocked: blocked(row, history, outreach, now),
+    };
+  });
+  return c.json({
+    rows,
+    // What stops every send, so the page can say so before anyone tries.
+    ready: outreach.enabled && outreach.postalAddress !== "",
+    enabled: outreach.enabled,
+    hasAddress: outreach.postalAddress !== "",
+  });
+});
+
+outreachAdmin.post("/prospects", requireAdmin, async (c) => {
+  const parsed = ProspectInputSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const [made] = await getDb(c.env.DATABASE_URL)
+    .insert(prospects)
+    .values(parsed.data)
+    .onConflictDoNothing()
+    .returning({ id: prospects.id });
+  if (!made) return c.json({ error: "email_in_use" }, 409);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "prospect_added",
+    made.id,
+    parsed.data.organizationName,
+  );
+  return c.json({ id: made.id }, 201);
+});
+
+outreachAdmin.put("/prospects/:id", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const parsed = ProspectInputSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const db = getDb(c.env.DATABASE_URL);
+  const [taken] = await db
+    .select({ id: prospects.id })
+    .from(prospects)
+    .where(eq(prospects.email, parsed.data.email))
+    .limit(1);
+  if (taken && taken.id !== id) return c.json({ error: "email_in_use" }, 409);
+  const [saved] = await db
+    .update(prospects)
+    .set(parsed.data)
+    .where(eq(prospects.id, id))
+    .returning({ id: prospects.id });
+  if (!saved) return c.json({ error: "not_found" }, 404);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "prospect_changed",
+    id,
+    parsed.data.organizationName,
+  );
+  return c.json({ ok: true });
+});
+
+// Removes a prospect from the list. What was sent to its address, and any
+// request to stop, are kept.
+outreachAdmin.delete("/prospects/:id", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const [gone] = await getDb(c.env.DATABASE_URL)
+    .delete(prospects)
+    .where(eq(prospects.id, id))
+    .returning({ name: prospects.organizationName });
+  if (!gone) return c.json({ error: "not_found" }, 404);
+  await recordAudit(c, c.var.admin.email, "prospect_removed", id, gone.name);
+  return c.json({ ok: true });
+});
+
+// Reads a business's website to suggest its name and phone for the form. The
+// page is untrusted text; only public addresses are fetched.
+outreachAdmin.post("/prospects/suggest", requireAdmin, async (c) => {
+  const parsed = SignupPrefillRequestSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  if (!c.env.OPENROUTER_API_KEY) return c.json({ error: "not_set_up" }, 503);
+  const { business } = await readAppSettings(c.env.DATABASE_URL);
+  const result = await prefillFromWebsite(
+    c.env,
+    parsed.data.url,
+    business.prefillModel,
+  );
+  if (!result.ok) {
+    return c.json(
+      { error: result.reason },
+      result.reason === "failed" ? 502 : 422,
+    );
+  }
+  return c.json({
+    organizationName: result.suggestion.organizationName ?? "",
+    phone: result.suggestion.phone ?? "",
+    description: result.suggestion.description ?? "",
+  });
+});
+
+// Shows the admin the exact email one business would get. Nothing is sent.
+outreachAdmin.post("/outreach/preview", requireAdmin, async (c) => {
+  const parsed = OutreachTargetSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const target = find(await targets(c.env), parsed.data);
+  if (!target) return c.json({ error: "not_found" }, 404);
+  const email = await emailFor(
+    c.env,
+    target,
+    "https://coverdit.org/unsubscribe",
+  );
+  return c.json({ subject: email.subject, html: email.html, text: email.text });
+});
+
+// Sends the invitation to each business named, and says what became of each.
+outreachAdmin.post("/outreach/send", requireAdmin, async (c) => {
+  const parsed = OutreachSendInputSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const { outreach } = await readAppSettings(c.env.DATABASE_URL);
+  if (!outreach.enabled) return c.json({ error: "outreach_off" }, 409);
+  if (!outreach.postalAddress) return c.json({ error: "address_missing" }, 409);
+  const all = await targets(c.env);
+  const db = getDb(c.env.DATABASE_URL);
+  const results: {
+    kind: string;
+    id: string;
+    sent: boolean;
+    reason: OutreachRefusal | null;
+  }[] = [];
+  // One address is written to once however many times it was named.
+  const done = new Set<string>();
+  for (const wanted of parsed.data.targets) {
+    const target = find(all, wanted);
+    const say = (reason: OutreachRefusal | null) =>
+      results.push({ ...wanted, sent: reason === null, reason });
+    if (!target) {
+      say("not_found");
+      continue;
+    }
+    if (done.has(target.email)) continue;
+    done.add(target.email);
+    // Read again for each one, so two admins sending at once cannot double up.
+    const history = (await histories(c.env, [target.email])).get(target.email);
+    const refusal = history
+      ? blocked(target, history, outreach, Date.now())
+      : null;
+    if (refusal) {
+      say(refusal);
+      continue;
+    }
+    const token = randomToken();
+    const email = await emailFor(
+      c.env,
+      target,
+      `https://coverdit.org/unsubscribe?t=${token}`,
+    );
+    if (!(await sendEmail(c.env, email))) {
+      say("failed");
+      continue;
+    }
+    await db.insert(outreachSends).values({
+      email: target.email,
+      flavor: target.stage === "applied" ? "applied" : "not_started",
+      tokenHash: await sha256Hex(token),
+    });
+    await recordAudit(
+      c,
+      c.var.admin.email,
+      "outreach_sent",
+      target.id,
+      target.organizationName,
+    );
+    say(null);
+  }
+  return c.json({ results });
+});
+
+// Lets an admin put an address on the do-not-contact list by hand, for a
+// business that asked some other way. There is no taking one off here.
+outreachAdmin.post("/outreach/opt-out", requireAdmin, async (c) => {
+  const parsed = OutreachTargetSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const target = find(await targets(c.env), parsed.data);
+  if (!target) return c.json({ error: "not_found" }, 404);
+  await getDb(c.env.DATABASE_URL)
+    .insert(outreachOptOuts)
+    .values({ email: target.email })
+    .onConflictDoNothing();
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "outreach_opted_out",
+    target.id,
+    target.organizationName,
+  );
+  return c.json({ ok: true });
+});
+
+// The link at the foot of an invitation. Whoever holds it stops any more email
+// to the address it was sent to. The answer is the same whether or not the link
+// was real, so it says nothing about who is on the list.
+export async function unsubscribe(c: Context<{ Bindings: Env }>) {
+  const parsed = UnsubscribeInputSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const db = getDb(c.env.DATABASE_URL);
+  const [send] = await db
+    .select({ email: outreachSends.email })
+    .from(outreachSends)
+    .where(eq(outreachSends.tokenHash, await sha256Hex(parsed.data.token)))
+    .limit(1);
+  if (send) {
+    await db
+      .insert(outreachOptOuts)
+      .values({ email: send.email })
+      .onConflictDoNothing();
+  }
+  return c.json({ ok: true });
+}

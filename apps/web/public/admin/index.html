@@ -88,6 +88,7 @@
         <div class="wrap">
           <div class="tabs" role="tablist" aria-label="Admin sections">
             <button role="tab" id="tab-signups" aria-controls="view-signups" aria-selected="true">Sign-ups</button>
+            <button role="tab" id="tab-prospects" aria-controls="view-prospects" aria-selected="false">Prospects</button>
             <button role="tab" id="tab-people" aria-controls="view-people" aria-selected="false">App accounts</button>
             <button role="tab" id="tab-site" aria-controls="view-site" aria-selected="false">Website</button>
             <button role="tab" id="tab-app" aria-controls="view-app" aria-selected="false">App</button>
@@ -108,6 +109,64 @@
             </div>
             <p id="signups-count" class="note"></p>
             <ul id="signups" class="rows"></ul>
+          </div>
+
+          <div id="view-prospects" role="tabpanel" aria-labelledby="tab-prospects" hidden>
+            <p class="note">Businesses you would like on Coverdit. Add one, look at the email it would get, then send it. A business that signed up and is not approved yet is listed here too, and gets a different email about finishing its setup. Nobody is emailed after asking us to stop, and the limits on how often are under App, Inviting businesses.</p>
+            <p id="prospects-warning" class="form-error" role="alert" hidden></p>
+            <form id="prospect-form" class="prospect-form" novalidate>
+              <h2 id="prospect-form-title">Add a business</h2>
+              <div class="field">
+                <label for="prospect-website">Website <span class="hint">Optional.</span></label>
+                <div class="prospect-inline">
+                  <input id="prospect-website" type="text" inputmode="url" maxlength="200" autocomplete="off" />
+                  <button id="prospect-suggest" class="btn btn-outline" type="button">Read the website</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="prospect-name">Business name</label>
+                <input id="prospect-name" type="text" maxlength="120" autocomplete="off" required />
+              </div>
+              <div class="field">
+                <label for="prospect-email">Email</label>
+                <input id="prospect-email" type="email" maxlength="254" autocomplete="off" required />
+              </div>
+              <div class="field">
+                <label for="prospect-items">What neighbors would cover there <span class="hint">As it reads after "Neighbors want to cover", such as: coffee and breakfast sandwiches.</span></label>
+                <input id="prospect-items" type="text" maxlength="200" autocomplete="off" required />
+              </div>
+              <div class="field">
+                <label for="prospect-contact">Contact's name <span class="hint">Optional.</span></label>
+                <input id="prospect-contact" type="text" maxlength="80" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="prospect-phone">Phone <span class="hint">Optional.</span></label>
+                <input id="prospect-phone" type="tel" maxlength="32" autocomplete="off" />
+              </div>
+              <div class="form-error" id="prospect-error" role="alert" hidden></div>
+              <div class="prospect-inline">
+                <button class="btn btn-navy" type="submit" id="prospect-save">Add to the list</button>
+                <button class="btn btn-outline" type="button" id="prospect-cancel" hidden>Cancel</button>
+              </div>
+            </form>
+            <details class="prospect-paste">
+              <summary>Add several at once</summary>
+              <p class="note">One business on each line, as: name | email | website | what neighbors would cover. The website may be left empty.</p>
+              <textarea id="prospect-lines" rows="5" spellcheck="false"></textarea>
+              <button class="btn btn-outline" type="button" id="prospect-paste">Add these</button>
+              <p id="prospect-paste-result" class="note" role="status"></p>
+            </details>
+            <p id="prospects-count" class="note"></p>
+            <ul id="prospects" class="rows"></ul>
+            <dialog id="prospect-preview" class="prospect-preview" aria-labelledby="prospect-preview-title">
+              <h2 id="prospect-preview-title">The email</h2>
+              <p class="note" id="prospect-preview-to"></p>
+              <iframe id="prospect-preview-frame" title="The email as it will look" sandbox=""></iframe>
+              <div class="prospect-inline">
+                <button class="btn btn-navy" type="button" id="prospect-send">Send it</button>
+                <button class="btn btn-outline" type="button" id="prospect-close">Close</button>
+              </div>
+            </dialog>
           </div>
 
           <div id="view-people" role="tabpanel" aria-labelledby="tab-people" hidden>
@@ -337,6 +396,25 @@
               <label class="switch"><input type="checkbox" id="app-push-claim" /> Tell a business when someone claims one of its items</label>
               <label class="switch"><input type="checkbox" id="app-push-covered" /> Tell a business when a neighbor covers one of its items</label>
               <label class="switch"><input type="checkbox" id="app-push-picked" /> Tell a giver when something they covered is picked up</label>
+
+              <h2>Inviting businesses</h2>
+              <label class="switch"><input type="checkbox" id="app-outreach-on" /> Invitations can be sent from Prospects</label>
+              <div class="field">
+                <label for="app-outreach-address">Coverdit's postal address <span class="hint">Printed at the foot of every invitation. The law asks for one, so nothing is sent while this is empty.</span></label>
+                <input id="app-outreach-address" type="text" maxlength="200" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-outreach-mission">What Coverdit is for <span class="hint">A few sentences, shown in every invitation.</span></label>
+                <textarea id="app-outreach-mission" rows="4" maxlength="600"></textarea>
+              </div>
+              <div class="field">
+                <label for="app-outreach-days">Fewest days between two emails to one business</label>
+                <input id="app-outreach-days" type="text" inputmode="numeric" maxlength="3" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-outreach-max">Most emails one business is ever sent</label>
+                <input id="app-outreach-max" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
+              </div>
               <p class="note">
                 A notification never says who claimed or picked up an item.
                 Turning the first switch off also hides the choice in the app.

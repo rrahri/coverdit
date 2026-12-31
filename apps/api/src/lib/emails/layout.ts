@@ -36,6 +36,8 @@ export function layout(parts: {
   steps: string[];
   // Lines of a bill, drawn above any numbered steps: what, and how much.
   rows?: { label: string; value: string; total?: boolean }[];
+  // For an email nobody asked for: who sent it, from where, and how to stop it.
+  footer?: { address: string; unsubscribe: string };
   code?: { label: string; value: string };
   button?: { href: string; label: string };
   help: string;
@@ -91,7 +93,11 @@ ${rows}${parts.steps
 </td></tr>
 ${button}<tr><td style="padding:12px 28px 28px;font-size:14px;line-height:1.5;color:${TEXT}">
 ${parts.help ? `<p style="margin:0 0 10px">${safe(parts.help)}</p>` : ""}
-<p style="margin:0;color:#7a8396">${safe(parts.smallPrint)}</p>
+<p style="margin:0;color:#7a8396">${safe(parts.smallPrint)}</p>${
+    parts.footer
+      ? `<p style="margin:10px 0 0;color:#7a8396">${safe(parts.footer.address)}</p><p style="margin:10px 0 0;color:#7a8396"><a href="${safe(parts.footer.unsubscribe)}" style="color:#7a8396">Stop emails like this</a></p>`
+      : ""
+  }
 </td></tr>
 </table>
 </td></tr></table>

@@ -95,9 +95,10 @@ $("sign-out").addEventListener("click", async () => {
 
 // ---- Signed in
 
-const TABS = ["signups", "people", "site", "app", "activity"];
+const TABS = ["signups", "prospects", "people", "site", "app", "activity"];
 const loaders = {
   signups: loadSignups,
+  prospects: loadProspects,
   people: loadPeople,
   site: loadSite,
   app: loadApp,
@@ -1248,6 +1249,10 @@ const number = (text) => (text.trim() ? Number(text) : null);
 
 // Each field the API can object to, and what to say about it.
 const APP_FIELDS = [
+  ["outreach.minDaysBetween", "the days between invitations (1 to 365)"],
+  ["outreach.maxEmails", "the most invitations to one business (1 to 10)"],
+  ["outreach.mission", "what Coverdit is for (up to 600 characters)"],
+  ["outreach.postalAddress", "the postal address (up to 200 characters)"],
   [
     "payments.presetCents",
     "the suggested amounts (up to four, each between the smallest and largest gift)",
@@ -1305,6 +1310,12 @@ async function loadApp() {
   $("app-push-claim").checked = notifications.claimToBusiness;
   $("app-push-covered").checked = notifications.coveredToBusiness;
   $("app-push-picked").checked = notifications.pickedUpToGiver;
+  const outreach = result.data.outreach;
+  $("app-outreach-on").checked = outreach.enabled;
+  $("app-outreach-address").value = outreach.postalAddress;
+  $("app-outreach-mission").value = outreach.mission;
+  $("app-outreach-days").value = outreach.minDaysBetween;
+  $("app-outreach-max").value = outreach.maxEmails;
   $("app-checklist-on").checked = business.checklistEnabled;
   $("app-logo-on").checked = business.logoUploadEnabled;
   $("app-logo-max").value = business.maxLogoMb;
@@ -1423,6 +1434,13 @@ $("app-form").addEventListener("submit", async (event) => {
       coveredToBusiness: $("app-push-covered").checked,
       pickedUpToGiver: $("app-push-picked").checked,
     },
+    outreach: {
+      enabled: $("app-outreach-on").checked,
+      postalAddress: $("app-outreach-address").value.trim(),
+      mission: $("app-outreach-mission").value.trim(),
+      minDaysBetween: Number($("app-outreach-days").value.trim() || Number.NaN),
+      maxEmails: Number($("app-outreach-max").value.trim() || Number.NaN),
+    },
     welcome: {
       videoEnabled: $("app-video-on").checked,
       videoUrl: $("app-video-url").value.trim(),
@@ -1483,6 +1501,11 @@ const ACTIONS = {
     "remove",
   ],
   wall_manager_role_changed: ["Changed what someone is at a business:", "add"],
+  prospect_added: ["Added a prospect:", "add"],
+  prospect_changed: ["Changed a prospect:", "add"],
+  prospect_removed: ["Removed a prospect:", "remove"],
+  outreach_sent: ["Sent an invitation to", "add"],
+  outreach_opted_out: ["Put on the do-not-contact list:", "remove"],
   wall_manager_removed: ["Stopped an app account managing a wall:", "remove"],
 };
 
@@ -1555,3 +1578,294 @@ async function loadActivity() {
 api("/me")
   .then((result) => (result.ok ? showPortal(result.data.email) : showGate()))
   .catch(() => showGate());
+
+// ---- Prospects: businesses to invite ----
+
+const WHY_NOT = {
+  opted_out: "Asked us to stop",
+  too_soon: "Emailed recently",
+  limit: "Has had every email it may get",
+  approved: "Already a partner",
+  failed: "The email could not be sent",
+  not_found: "No longer on the list",
+};
+const STAGE = {
+  not_started: "Not signed up",
+  applied: "Signed up, not approved yet",
+  approved: "Approved partner",
+};
+let prospectEditing = null;
+let prospectPreviewing = null;
+let prospectsReady = false;
+
+const prospectFields = () => ({
+  organizationName: $("prospect-name").value.trim(),
+  email: $("prospect-email").value.trim(),
+  website: $("prospect-website").value.trim(),
+  items: $("prospect-items").value.trim(),
+  phone: $("prospect-phone").value.trim(),
+  contactName: $("prospect-contact").value.trim(),
+});
+
+function fillProspect(row) {
+  prospectEditing = row?.id ?? null;
+  $("prospect-name").value = row?.organizationName ?? "";
+  $("prospect-email").value = row?.email ?? "";
+  $("prospect-website").value = row?.website ?? "";
+  $("prospect-items").value = row?.items ?? "";
+  $("prospect-phone").value = row?.phone ?? "";
+  $("prospect-contact").value = row?.contactName ?? "";
+  $("prospect-form-title").textContent = row
+    ? `Change ${row.organizationName}`
+    : "Add a business";
+  $("prospect-save").textContent = row ? "Save changes" : "Add to the list";
+  $("prospect-cancel").hidden = !row;
+  $("prospect-error").hidden = true;
+}
+
+const prospectProblem = (status, data) =>
+  status === 409 && data.error === "email_in_use"
+    ? "That email is already on the list."
+    : status === 400
+      ? "Check the name, the email and what neighbors would cover. All three are needed, and the email must be a real address."
+      : "That did not save. Try again.";
+
+async function loadProspects() {
+  const result = await api("/prospects");
+  if (!result.ok) return;
+  const { rows, enabled, hasAddress } = result.data;
+  prospectsReady = result.data.ready;
+  const warning = $("prospects-warning");
+  warning.hidden = prospectsReady;
+  warning.textContent = !enabled
+    ? "Invitations are switched off under App, Inviting businesses. You can build the list, but nothing can be sent."
+    : !hasAddress
+      ? "Nothing can be sent yet: add Coverdit's postal address under App, Inviting businesses. Every invitation must carry one."
+      : "";
+  $("prospects-count").textContent =
+    rows.length === 0
+      ? "Nobody on the list yet."
+      : `${rows.length} on the list.`;
+  $("prospects").replaceChildren(...rows.map(prospectRow));
+}
+
+function prospectRow(row) {
+  const sent =
+    row.emailsSent === 0
+      ? "Not emailed yet"
+      : `Emailed ${row.emailsSent} time${row.emailsSent === 1 ? "" : "s"}, last on ${dateText(row.lastSentAt)}`;
+  const facts = [
+    row.email,
+    row.items ? `Would cover: ${row.items}` : "",
+    row.contactName,
+    row.phone,
+    row.website,
+  ].filter(Boolean);
+  const target = { kind: row.kind, id: row.id };
+  const actions = el("div", { className: "row-actions" });
+  if (row.blocked) {
+    actions.append(
+      el("span", { className: "note" }, WHY_NOT[row.blocked] ?? ""),
+    );
+  } else {
+    actions.append(
+      el(
+        "button",
+        {
+          className: "btn btn-navy",
+          type: "button",
+          onclick: () => previewProspect(row),
+        },
+        "See the email",
+      ),
+    );
+  }
+  if (row.kind === "prospect") {
+    actions.append(
+      el(
+        "button",
+        {
+          className: "btn btn-outline",
+          type: "button",
+          onclick: () => {
+            fillProspect(row);
+            $("prospect-name").focus();
+          },
+        },
+        "Change",
+      ),
+    );
+  }
+  if (!row.optedOut) {
+    actions.append(
+      el(
+        "button",
+        {
+          className: "btn btn-outline",
+          type: "button",
+          onclick: async () => {
+            if (
+              !confirm(
+                `Never email ${row.organizationName || row.email} again? This cannot be undone here.`,
+              )
+            ) {
+              return;
+            }
+            const result = await api("/outreach/opt-out", { body: target });
+            notify(
+              result.ok
+                ? "They will not be emailed again."
+                : "That did not save.",
+              !result.ok,
+            );
+            loadProspects();
+          },
+        },
+        "Do not contact",
+      ),
+    );
+  }
+  if (row.kind === "prospect") {
+    actions.append(
+      el(
+        "button",
+        {
+          className: "btn btn-outline",
+          type: "button",
+          onclick: async () => {
+            if (!confirm(`Remove ${row.organizationName} from the list?`)) {
+              return;
+            }
+            const result = await api(`/prospects/${row.id}`, {
+              method: "DELETE",
+            });
+            notify(result.ok ? "Removed." : "That did not work.", !result.ok);
+            loadProspects();
+          },
+        },
+        "Remove",
+      ),
+    );
+  }
+  return el(
+    "li",
+    { className: "row" },
+    el(
+      "div",
+      { className: "row-main" },
+      el("strong", {}, row.organizationName || row.email),
+      el("span", {}, facts.join(" · ")),
+      el("span", {}, `${STAGE[row.stage]} · ${sent}`),
+    ),
+    actions,
+  );
+}
+
+async function previewProspect(row) {
+  const result = await api("/outreach/preview", {
+    body: { kind: row.kind, id: row.id },
+  });
+  if (!result.ok) return notify("The email could not be shown.", true);
+  prospectPreviewing = row;
+  $("prospect-preview-title").textContent = result.data.subject;
+  $("prospect-preview-to").textContent =
+    `To ${row.email}. This is exactly what they will get.`;
+  $("prospect-preview-frame").srcdoc = result.data.html;
+  $("prospect-send").hidden = !prospectsReady;
+  $("prospect-preview").showModal();
+}
+
+$("prospect-close").addEventListener("click", () =>
+  $("prospect-preview").close(),
+);
+$("prospect-send").addEventListener("click", async () => {
+  const row = prospectPreviewing;
+  if (!row) return;
+  $("prospect-send").disabled = true;
+  const result = await api("/outreach/send", {
+    body: { targets: [{ kind: row.kind, id: row.id }] },
+  });
+  $("prospect-send").disabled = false;
+  $("prospect-preview").close();
+  const outcome = result.ok ? result.data.results[0] : null;
+  if (outcome?.sent) notify(`Sent to ${row.email}.`);
+  else if (result.data.error === "address_missing") {
+    notify("Add Coverdit's postal address under App first.", true);
+  } else if (result.data.error === "outreach_off") {
+    notify("Invitations are switched off under App.", true);
+  } else {
+    notify(`Not sent. ${WHY_NOT[outcome?.reason] ?? "Try again."}`, true);
+  }
+  loadProspects();
+});
+
+$("prospect-cancel").addEventListener("click", () => fillProspect(null));
+$("prospect-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const error = $("prospect-error");
+  error.hidden = true;
+  const result = prospectEditing
+    ? await api(`/prospects/${prospectEditing}`, {
+        method: "PUT",
+        body: prospectFields(),
+      })
+    : await api("/prospects", { body: prospectFields() });
+  if (!result.ok) {
+    error.textContent = prospectProblem(result.status, result.data);
+    error.hidden = false;
+    return;
+  }
+  notify(prospectEditing ? "Saved." : "Added to the list.");
+  fillProspect(null);
+  loadProspects();
+});
+
+$("prospect-suggest").addEventListener("click", async () => {
+  const url = $("prospect-website").value.trim();
+  if (url.length < 4) return notify("Type the website's address first.", true);
+  const button = $("prospect-suggest");
+  button.disabled = true;
+  button.textContent = "Reading…";
+  const result = await api("/prospects/suggest", { body: { url } });
+  button.disabled = false;
+  button.textContent = "Read the website";
+  if (!result.ok) {
+    return notify(
+      "The website could not be read. Fill the form in by hand.",
+      true,
+    );
+  }
+  if (!$("prospect-name").value) {
+    $("prospect-name").value = result.data.organizationName;
+  }
+  if (!$("prospect-phone").value) $("prospect-phone").value = result.data.phone;
+  notify(
+    result.data.description
+      ? `It says: ${result.data.description}`
+      : "Read. Check what it filled in.",
+  );
+});
+
+$("prospect-paste").addEventListener("click", async () => {
+  const lines = $("prospect-lines")
+    .value.split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const left = [];
+  let added = 0;
+  for (const line of lines) {
+    const [organizationName = "", email = "", website = "", items = ""] = line
+      .split("|")
+      .map((part) => part.trim());
+    const result = await api("/prospects", {
+      body: { organizationName, email, website, items },
+    });
+    if (result.ok) added += 1;
+    else left.push(line);
+  }
+  // What could not be added stays in the box to be put right.
+  $("prospect-lines").value = left.join("\n");
+  $("prospect-paste-result").textContent =
+    `${added} added.${left.length ? ` ${left.length} could not be added and ${left.length === 1 ? "is" : "are"} still in the box: check each has a name, a real email not already on the list, and what neighbors would cover.` : ""}`;
+  loadProspects();
+});

@@ -645,6 +645,27 @@ export const AppSettingsSchema = z.object({
       logoMs: z.number().int().min(300).max(6000).default(1600),
     })
     .default({}),
+  // Emails inviting businesses that are not on Coverdit yet, sent by an admin.
+  outreach: z
+    .object({
+      enabled: z.boolean().default(true),
+      // The fewest days between two emails to the same business.
+      minDaysBetween: z.number().int().min(1).max(365).default(14),
+      // The most emails one business is ever sent.
+      maxEmails: z.number().int().min(1).max(10).default(3),
+      // A short word on what Coverdit is for, shown in every invitation.
+      mission: z
+        .string()
+        .trim()
+        .max(600)
+        .default(
+          "Coverdit lets people cover meals, haircuts and other essentials a local business offers, for a neighbor who needs it. You are paid your normal price, and you choose what is offered and when.",
+        ),
+      // The postal address printed at the foot of each invitation. The law asks
+      // for one, so nothing is sent while this is empty.
+      postalAddress: z.string().trim().max(200).default(""),
+    })
+    .default({}),
   motion: z
     .object({
       enabled: z.boolean().default(true),
@@ -1299,3 +1320,66 @@ export const WallManagerSchema = z.object({
   emailChecked: z.boolean(),
 });
 export type WallManager = z.infer<typeof WallManagerSchema>;
+
+// ---- Reaching businesses that are not on Coverdit yet ----
+
+// A business an admin wants to invite. `items` is what neighbors would cover
+// there, in the admin's words: "coffee and breakfast sandwiches".
+export const ProspectInputSchema = z.object({
+  organizationName: z.string().trim().min(1).max(120),
+  email: newEmail,
+  website: z.string().trim().max(200).default(""),
+  items: z.string().trim().min(1).max(200),
+  phone: z.string().trim().max(32).default(""),
+  contactName: z.string().trim().max(80).default(""),
+});
+export type ProspectInput = z.infer<typeof ProspectInputSchema>;
+
+// Who an invitation goes to: a prospect an admin added, or a business that
+// signed up and is not approved yet.
+export const OutreachTargetSchema = z.object({
+  kind: z.enum(["prospect", "signup"]),
+  id: z.string().uuid(),
+});
+export type OutreachTarget = z.infer<typeof OutreachTargetSchema>;
+export const OUTREACH_SEND_MAX = 50;
+export const OutreachSendInputSchema = z.object({
+  targets: z.array(OutreachTargetSchema).min(1).max(OUTREACH_SEND_MAX),
+});
+
+// Why one could not be emailed: "opted_out" asked not to hear from us, "too_soon"
+// was emailed within the gap, "limit" has had every email it may get, "approved"
+// is already a partner, "failed" the email service refused it.
+export const OutreachRefusalSchema = z.enum([
+  "not_found",
+  "opted_out",
+  "too_soon",
+  "limit",
+  "approved",
+  "failed",
+]);
+export type OutreachRefusal = z.infer<typeof OutreachRefusalSchema>;
+
+export const OutreachRowSchema = z.object({
+  kind: z.enum(["prospect", "signup"]),
+  id: z.string().uuid(),
+  organizationName: z.string(),
+  email: z.string(),
+  website: z.string(),
+  items: z.string(),
+  phone: z.string(),
+  contactName: z.string(),
+  // Where it stands: a prospect is "not_started", or "applied" / "approved" once
+  // a business with the same address has signed up.
+  stage: z.enum(["not_started", "applied", "approved"]),
+  emailsSent: z.number().int(),
+  lastSentAt: z.string().nullable(),
+  optedOut: z.boolean(),
+  // Null when it may be emailed now.
+  blocked: OutreachRefusalSchema.nullable(),
+});
+export type OutreachRow = z.infer<typeof OutreachRowSchema>;
+
+export const UnsubscribeInputSchema = z.object({
+  token: z.string().trim().min(20).max(100),
+});

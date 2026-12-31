@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stop these emails | Coverdit</title>
+    <meta name="description" content="Stop invitation emails from Coverdit." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Coverdit" />
+    <meta property="og:title" content="It's Covered" />
+    <meta property="og:description" content="For Neighbors in Need" />
+    <meta property="og:image" content="https://coverdit.org/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A shop worker hands a meal to a customer who is showing a code on her phone." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700;800&display=swap"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+  </head>
+  <body class="page">
+    <div class="roof"></div>
+    <div class="awning" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Coverdit home">
+          <img src="/wordmark.png" alt="" width="180" height="54" />
+        </a>
+        <nav class="site-nav" aria-label="Sections">
+          <a href="/#how">How it works</a>
+          <a href="/map">Partner map</a>
+          <a href="/locations">Locations</a>
+          <a href="/about">About</a>
+          <a href="/faq">FAQ</a>
+        </nav>
+        <a class="btn btn-navy" href="/signup?for=organization">Try CoverdIt</a>
+      </div>
+    </header>
+    <main class="page-main">
+      <div class="wrap">
+        <div class="form-card invite-card">
+          <div id="unsub-ask">
+            <h1>Stop these emails</h1>
+            <p class="note">
+              Coverdit wrote to invite your business. If that is not for you, press the button and we will not write to that address again.
+            </p>
+            <p id="unsub-error" class="form-error" role="alert" hidden></p>
+            <button class="btn btn-navy btn-wide" type="button" id="unsub-go">Stop emails to my address</button>
+          </div>
+          <div id="unsub-done" class="done" hidden tabindex="-1">
+            <svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            <h2>Done</h2>
+            <p>We will not email that address about joining Coverdit again. Thank you for telling us.</p>
+          </div>
+        </div>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <span>Coverdit</span>
+        <a href="/map">Partner map</a>
+        <a data-contact href="mailto:hello@coverdit.org">hello@coverdit.org</a>
+      </div>
+    </footer>
+    <script src="/site.js" defer></script>
+    <script src="/app.js" defer></script>
+    <script src="/unsubscribe.js" defer></script>
+  </body>
+</html>
