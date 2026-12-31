@@ -511,3 +511,83 @@
   letter-spacing: 2px;
   white-space: nowrap;
 }
+
+/* Prospects */
+.prospect-form {
+  margin: 16px 0;
+  padding: 16px;
+  background: var(--white);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.prospect-form h2 {
+  margin-top: 0;
+}
+
+.prospect-form .field input,
+.prospect-paste textarea,
+#app-form .field textarea {
+  width: 100%;
+  max-width: 560px;
+}
+
+.prospect-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.prospect-inline input {
+  flex: 1 1 240px;
+}
+
+.prospect-paste {
+  margin: 16px 0;
+}
+
+.prospect-paste textarea,
+#app-form .field textarea {
+  display: block;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+}
+
+.prospect-preview {
+  width: min(640px, 94vw);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px;
+}
+
+.prospect-preview::backdrop {
+  background: rgb(20 30 60 / 0.45);
+}
+
+.prospect-preview h2 {
+  margin-top: 0;
+}
+
+.prospect-preview iframe {
+  width: 100%;
+  height: min(60vh, 560px);
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 14px;
+}
+
+.prospect-form > .prospect-inline {
+  margin-top: 16px;
+}
+
+.prospect-form .field .prospect-inline {
+  margin-top: 6px;
+}
+
+.prospect-form .field {
+  margin-bottom: 12px;
+}

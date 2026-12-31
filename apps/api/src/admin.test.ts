@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_APP_SETTINGS } from "@coverdit/shared";
 import { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -722,5 +723,223 @@ describe("pages that moved into the FAQ", () => {
     expect(questions.headers.get("location")).toBe("/faq");
     const business = await call("/for-businesses");
     expect(business.headers.get("location")).toBe("/faq#businesses");
+  });
+});
+
+describe("prospects and invitations", () => {
+  let cookie = "";
+  const mail: { to: string; subject: string; text: string; html: string }[] =
+    [];
+  const EMAIL = {
+    send: async (message: (typeof mail)[number]) => {
+      mail.push(message);
+    },
+  };
+  const post = (path: string, body: unknown, method?: string) =>
+    call(`/admin/api${path}`, { body, cookie, method }, { EMAIL });
+  type Row = {
+    kind: string;
+    id: string;
+    email: string;
+    stage: string;
+    emailsSent: number;
+    optedOut: boolean;
+    blocked: string | null;
+  };
+  const list = async () =>
+    (await (await call("/admin/api/prospects", { cookie })).json()) as {
+      rows: Row[];
+      ready: boolean;
+    };
+  const outreach = async (changes: object) => {
+    const value = {
+      ...DEFAULT_APP_SETTINGS,
+      outreach: { ...DEFAULT_APP_SETTINGS.outreach, ...changes },
+    };
+    await db
+      .insert(schema.settings)
+      .values({ key: "app", value })
+      .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+  };
+  const send = async (targets: { kind: string; id: string }[]) =>
+    (await (await post("/outreach/send", { targets })).json()) as {
+      error?: string;
+      results: { id: string; sent: boolean; reason: string | null }[];
+    };
+  const CAFE = {
+    organizationName: "Rosa's <b>Cafe</b>",
+    email: "Rosa@Cafe.example",
+    website: "https://cafe.example",
+    items: "coffee and breakfast sandwiches",
+    contactName: "Rosa",
+  };
+
+  beforeAll(async () => {
+    cookie = cookieFrom(
+      await call("/admin/api/login", {
+        body: { email: ADA, password: PASSWORD },
+      }),
+    );
+  });
+
+  it("is only for a signed-in admin", async () => {
+    expect((await call("/admin/api/prospects")).status).toBe(401);
+    expect((await call("/admin/api/prospects", { body: CAFE })).status).toBe(
+      401,
+    );
+    expect(
+      (
+        await call("/admin/api/outreach/send", {
+          body: { targets: [{ kind: "prospect", id: crypto.randomUUID() }] },
+        })
+      ).status,
+    ).toBe(401);
+  });
+
+  it("keeps a list of prospects, one for each address", async () => {
+    const made = await post("/prospects", CAFE);
+    expect(made.status).toBe(201);
+    // The same address again, however it is typed.
+    expect(
+      (await post("/prospects", { ...CAFE, email: "rosa@cafe.example" }))
+        .status,
+    ).toBe(409);
+    // A slip in the address, and nothing to cover, are refused.
+    expect(
+      (await post("/prospects", { ...CAFE, email: "x@cafe.con" })).status,
+    ).toBe(400);
+    expect((await post("/prospects", { ...CAFE, items: "" })).status).toBe(400);
+    const { rows, ready } = await list();
+    const cafe = rows.find((row) => row.email === "rosa@cafe.example");
+    expect(cafe).toMatchObject({
+      kind: "prospect",
+      stage: "not_started",
+      emailsSent: 0,
+      blocked: null,
+    });
+    // No postal address yet, so nothing may be sent.
+    expect(ready).toBe(false);
+    const changed = await post(
+      `/prospects/${cafe?.id}`,
+      { ...CAFE, items: "coffee" },
+      "PUT",
+    );
+    expect(changed.status).toBe(200);
+  });
+
+  it("sends nothing without a postal address, or while switched off", async () => {
+    const { rows } = await list();
+    const cafe = rows.find((row) => row.email === "rosa@cafe.example");
+    const target = [{ kind: "prospect", id: cafe?.id ?? "" }];
+    expect((await send(target)).error).toBe("address_missing");
+    await outreach({ postalAddress: "1 Main St, Atlanta, GA", enabled: false });
+    expect((await send(target)).error).toBe("outreach_off");
+    expect(mail).toHaveLength(0);
+  });
+
+  it("shows the email, sends it once, and honors the gap, the limit and a request to stop", async () => {
+    await outreach({
+      postalAddress: "1 Main St, Atlanta, GA",
+      minDaysBetween: 14,
+      maxEmails: 2,
+    });
+    const cafe = (await list()).rows.find(
+      (row) => row.email === "rosa@cafe.example",
+    );
+    const target = { kind: "prospect", id: cafe?.id ?? "" };
+
+    // Looking sends nothing.
+    const preview = (await (
+      await post("/outreach/preview", target)
+    ).json()) as { subject: string; html: string };
+    expect(preview.subject).toContain("Rosa's <b>Cafe</b>");
+    expect(preview.html).not.toContain("<b>Cafe</b>");
+    expect(mail).toHaveLength(0);
+
+    // Named twice, written to once.
+    const first = await send([target, target]);
+    expect(first.results).toEqual([{ ...target, sent: true, reason: null }]);
+    expect(mail).toHaveLength(1);
+    expect(mail[0]?.to).toBe("rosa@cafe.example");
+    expect(mail[0]?.text).toContain("Hello Rosa,");
+    expect(mail[0]?.text).toContain(
+      "Neighbors want to cover coffee at Rosa's <b>Cafe</b>.",
+    );
+    expect(mail[0]?.text).toContain("Coverdit, 1 Main St, Atlanta, GA");
+    expect(mail[0]?.text).toContain("https://coverdit.org/signup");
+    const token = /unsubscribe\?t=([A-Za-z0-9_-]+)/.exec(
+      mail[0]?.text ?? "",
+    )?.[1];
+    expect(token).toBeTruthy();
+    // Only a hash of the link's value is kept.
+    const [kept] = await db.select().from(schema.outreachSends);
+    expect(kept?.tokenHash).not.toBe(token);
+
+    // Too soon for another.
+    expect((await send([target])).results[0]?.reason).toBe("too_soon");
+    expect(mail).toHaveLength(1);
+
+    // After the gap, a second; then the limit is reached for good.
+    await db
+      .update(schema.outreachSends)
+      .set({ sentAt: new Date(Date.now() - 15 * 86_400_000) });
+    expect((await send([target])).results[0]?.sent).toBe(true);
+    await db
+      .update(schema.outreachSends)
+      .set({ sentAt: new Date(Date.now() - 15 * 86_400_000) });
+    expect((await send([target])).results[0]?.reason).toBe("limit");
+    expect(mail).toHaveLength(2);
+
+    // The link in the email stops any more, whatever the limit says later. A
+    // made-up link gets the same answer and changes nothing.
+    await outreach({ postalAddress: "1 Main St, Atlanta, GA", maxEmails: 10 });
+    const wrong = await call("/outreach/unsubscribe", {
+      body: { token: "x".repeat(40) },
+    });
+    expect(wrong.status).toBe(200);
+    expect(
+      (await list()).rows.find((row) => row.id === target.id)?.optedOut,
+    ).toBe(false);
+    const stop = await call("/outreach/unsubscribe", { body: { token } });
+    expect(stop.status).toBe(200);
+    expect(
+      (await list()).rows.find((row) => row.id === target.id),
+    ).toMatchObject({ optedOut: true, blocked: "opted_out", emailsSent: 2 });
+    expect((await send([target])).results[0]?.reason).toBe("opted_out");
+    expect(mail).toHaveLength(2);
+
+    // Taking the prospect off the list and adding it again does not undo that.
+    await post(`/prospects/${target.id}`, undefined, "DELETE");
+    await post("/prospects", CAFE);
+    expect(
+      (await list()).rows.find((row) => row.email === "rosa@cafe.example"),
+    ).toMatchObject({ optedOut: true, emailsSent: 2 });
+  });
+
+  it("writes differently to a business that signed up and is not approved", async () => {
+    mail.length = 0;
+    const [waiting] = await db
+      .insert(schema.signups)
+      .values({
+        kind: "organization",
+        email: "owner@bakery.example",
+        organizationName: "Sweet Bakery",
+        ...PLACE,
+      })
+      .returning({ id: schema.signups.id });
+    const row = (await list()).rows.find((r) => r.id === waiting?.id);
+    expect(row).toMatchObject({ kind: "signup", stage: "applied" });
+    const target = { kind: "signup", id: waiting?.id ?? "" };
+    expect((await send([target])).results[0]?.sent).toBe(true);
+    expect(mail[0]?.subject).toBe("Sweet Bakery: a few steps left on Coverdit");
+    expect(mail[0]?.text).toContain("https://coverdit.org/manage");
+
+    // Once approved it is a partner: off the list, and not written to.
+    await db
+      .update(schema.signups)
+      .set({ approvedAt: new Date() })
+      .where(eq(schema.signups.id, waiting?.id ?? ""));
+    expect((await list()).rows.some((r) => r.id === waiting?.id)).toBe(false);
+    expect((await send([target])).results[0]?.reason).toBe("not_found");
   });
 });

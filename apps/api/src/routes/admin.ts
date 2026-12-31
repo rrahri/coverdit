@@ -59,6 +59,7 @@ import { logoBytes, logoHeaders } from "../lib/logo";
 import { hashPassword, sameText, verifyPassword } from "../lib/passwords";
 import { roleFrom } from "../lib/persona";
 import { APP_SETTINGS_KEY, readAppSettings } from "./appConfig";
+import { outreachAdmin } from "./outreach";
 import { SITE_SETTINGS_KEY, readSiteSettings } from "./siteSettings";
 
 const MAX_FAILED_ATTEMPTS = 5;
@@ -72,6 +73,8 @@ admin.use("*", async (c, next) => {
   await next();
   c.header("Cache-Control", "no-store");
 });
+// Prospects and the invitations sent to them.
+admin.route("/", outreachAdmin);
 
 // Sets a password for an email on the ADMIN_EMAILS list. Needs the setup code, and
 // works once per email. Every refusal looks the same from outside.

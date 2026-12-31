@@ -377,3 +377,43 @@ export const wallManagers = pgTable(
   },
   (t) => [primaryKey({ columns: [t.signupId, t.userId] })],
 );
+
+// A business an admin wants to invite on to Coverdit. Not an account and not a
+// sign-up: only what the admin typed. The address is kept in lower case.
+export const prospects = pgTable("prospects", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationName: text("organization_name").notNull(),
+  email: text("email").notNull().unique(),
+  website: text("website").notNull().default(""),
+  // What neighbors would cover there, in the admin's words.
+  items: text("items").notNull(),
+  phone: text("phone").notNull().default(""),
+  contactName: text("contact_name").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+// One invitation that was sent, to a prospect or to a business that signed up
+// and is not approved yet. Kept after either is deleted, so the count of emails
+// to an address is never lost. Only a hash of the unsubscribe link's value is kept.
+export const outreachSends = pgTable(
+  "outreach_sends",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(),
+    flavor: text("flavor").notNull(), // "not_started" | "applied"
+    tokenHash: text("token_hash").notNull().unique(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("outreach_sends_email_idx").on(table.email)],
+);
+
+// Addresses that asked not to be invited again. Checked before every send, and
+// never removed by deleting a prospect.
+export const outreachOptOuts = pgTable("outreach_opt_outs", {
+  email: text("email").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
