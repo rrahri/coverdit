@@ -1126,7 +1126,12 @@ describe("how many a business will take in a day", () => {
 
 describe("the places on the Give tab", () => {
   type Places = {
-    places: { id: string; name: string; ready: boolean; logoUrl: null }[];
+    places: {
+      id: string;
+      name: string;
+      ready: boolean;
+      logoUrl: string | null;
+    }[];
   };
   const list = () => json<Places>(call("/give/places"));
 
@@ -1157,6 +1162,24 @@ describe("the places on the Give tab", () => {
     expect(first.every((p) => p.logoUrl === null)).toBe(true);
     expect(first.find((p) => p.id === waiting)).toBeTruthy();
 
+    // A place that is coming soon shows its logo, from its own address. A
+    // hidden one's logo is not served, nor one that gives for free.
+    const logo = { logoData: btoa("picture"), logoType: "image/png" };
+    await db.update(schema.signups).set(logo);
+    const address = `/give/places/${waiting}/logo`;
+    expect((await list()).places.find((p) => p.id === waiting)?.logoUrl).toBe(
+      address,
+    );
+    expect((await list()).places.find((p) => p.id === wallId)?.logoUrl).toBe(
+      `/partners/${wallId}/logo`,
+    );
+    const picture = await call(address);
+    expect(picture.status).toBe(200);
+    expect(picture.headers.get("content-type")).toBe("image/png");
+    expect(await picture.text()).toBe("picture");
+    expect((await call(`/give/places/${hidden}/logo`)).status).toBe(404);
+    expect((await call(`/give/places/${free}/logo`)).status).toBe(404);
+
     // A paused item is not something to cover.
     await call(`/business/items/${soup}`, {
       method: "PUT",
@@ -1177,6 +1200,7 @@ describe("the places on the Give tab", () => {
       .values({ key: "app", value })
       .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
     expect((await list()).places).toEqual([]);
+    expect((await call(address)).status).toBe(404);
   });
 });
 
@@ -1224,8 +1248,8 @@ describe("covering an item", () => {
       giftId: string;
       totalCents: number;
     };
-    expect(totalCents).toBe(660);
-    expect(createIntent.mock.calls[0]?.[0]).toMatchObject({ amount: 660 });
+    expect(totalCents).toBe(667);
+    expect(createIntent.mock.calls[0]?.[0]).toMatchObject({ amount: 667 });
     expect((await wallOf(wallId)).items[0]?.available).toBe(0);
 
     sent.length = 0;
@@ -1239,11 +1263,11 @@ describe("covering an item", () => {
     });
     expect(sent[0]?.text).toContain("2 × Coffee: $6.00");
     expect(sent[0]?.text).toContain("Extra to help run Coverdit: $0.60");
-    expect(sent[0]?.text).toContain("Total paid: $6.60");
+    expect(sent[0]?.text).toContain("Total paid: $6.67");
     expect(sent[0]?.text).toContain(
       `Reference ${giftId.slice(0, 8).toUpperCase()}`,
     );
-    expect(sent[0]?.html).toContain("$6.60");
+    expect(sent[0]?.html).toContain("$6.67");
     // Stripe sending the same news again adds nothing, and no second receipt.
     await paid(giftId, "evt_2");
     expect((await wallOf(wallId)).items[0]?.available).toBe(2);

@@ -291,19 +291,19 @@
                 <input id="app-max" type="text" inputmode="decimal" maxlength="8" autocomplete="off" />
               </div>
               <div class="field">
-                <label for="app-tips">Choices for “Help run Coverdit”, in percent, with commas</label>
-                <input id="app-tips" type="text" maxlength="20" autocomplete="off" />
+                <label for="app-tips">Choices for “Help run Coverdit”, in percent, with commas (up to five, such as 0, 1, 5, 10, 15). Giving this extra is always the giver’s choice</label>
+                <input id="app-tips" type="text" maxlength="24" autocomplete="off" />
               </div>
               <div class="field">
-                <label for="app-tip">Percent chosen at first</label>
+                <label for="app-tip">Percent chosen at first. It must be one of the choices</label>
                 <input id="app-tip" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
               </div>
-              <label class="switch"><input type="checkbox" id="app-fee-on" /> Add a processing fee to what a giver pays. It starts switched on for the giver</label>
+              <label class="switch"><input type="checkbox" id="app-fee-on" /> Add a processing fee to what a giver pays</label>
               <div class="field">
                 <label for="app-fee">Processing fee, in percent of the gift and anything extra (0 to 10, such as 1 or 2.9)</label>
                 <input id="app-fee" type="text" inputmode="decimal" maxlength="4" autocomplete="off" />
               </div>
-              <label class="switch"><input type="checkbox" id="app-fee-optional" /> A giver may take the processing fee off</label>
+              <label class="switch"><input type="checkbox" id="app-fee-optional" /> A giver may take the processing fee off. Leave this off and every giver pays it</label>
               <label class="switch"><input type="checkbox" id="app-receipt-email" /> Email the giver a receipt when a payment goes through</label>
               <label class="switch"><input type="checkbox" id="app-web-giving" /> Let people give on the website too, at coverdit.org/give. They make an account there, choose a place and an item, and pay by card; the same account signs in to the app. Giving must also be switched on above</label>
 
@@ -398,7 +398,7 @@
               <label class="switch"><input type="checkbox" id="app-business-money" /> Show a business's admins the money screens: what neighbors paid for, and the payout account. Payouts themselves are not switched on yet</label>
               <label class="switch"><input type="checkbox" id="app-payouts-on" /> Pay a business for what neighbors paid for, once it hands each item over. It gives its bank details to Stripe. Off, nothing is sent; what it is owed is kept and sent when this is back on</label>
               <label class="switch"><input type="checkbox" id="app-payouts-disconnect" /> Let a business's admins disconnect their payout account themselves. What they are owed for items already handed over is sent first; later hand-overs wait until they connect an account again</label>
-              <label class="switch"><input type="checkbox" id="app-coming-soon" /> Show a business on the app's Give tab as “coming soon”, greyed out, from the moment it signs up. Its name and town are then public before you have approved it; hide a sign-up to keep it off</label>
+              <label class="switch"><input type="checkbox" id="app-coming-soon" /> Show a business on the app's Give tab as “coming soon”, greyed out, from the moment it signs up. Its name, town and logo are then public before you have approved it; hide a sign-up to keep it off</label>
               <label class="switch"><input type="checkbox" id="app-prefill-on" /> Let a business fill in the sign-up form from its website</label>
               <div class="field">
                 <label for="app-prefill-limit">Most websites to read in a day (0 to 5000)</label>

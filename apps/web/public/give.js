@@ -377,7 +377,7 @@
     $("fee-text").textContent =
       `Cover the card processing fee (${payments.feePercent}%), so the whole gift goes through`;
     $("fee-fixed").textContent =
-      `A card processing fee of ${payments.feePercent}% is added.`;
+      `A card processing fee of ${payments.feePercent}% is added to every gift.`;
     const line = (label, cents, total) =>
       el(
         "tr",
