@@ -115,6 +115,12 @@ export const gifts = pgTable("gifts", {
   // in. Both null means anywhere.
   city: text("city"),
   state: text("state"),
+  // Set by an admin once a gift not tied to an item has been used to help
+  // someone: when, which admin, and a short note of what it went to. The note
+  // is for the books and never names the person helped.
+  appliedAt: timestamp("applied_at", { withTimezone: true }),
+  appliedBy: text("applied_by"),
+  appliedNote: text("applied_note"),
   status: text("status").notNull().default("pending"), // "pending" | "paid" | "refunded"
   stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
   // The charge that paid for it, which a business's payout is drawn from.

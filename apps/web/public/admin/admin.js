@@ -1014,8 +1014,10 @@ for (const button of $("people-filters").querySelectorAll("button")) {
 const giftDollars = (cents) => `$${(cents / 100).toFixed(2)}`;
 const areaName = (area) => area ?? "Anywhere";
 let giftsData = { areas: [], gifts: [] };
-// undefined shows every gift; null is "Anywhere"; otherwise a city's name.
+// undefined shows every city; null is "Anywhere"; otherwise a city's name.
 let giftsArea;
+// "open" is still to apply, "applied" is done, "all" is both.
+let giftsShow = "open";
 
 async function loadGifts() {
   const result = await api("/gifts");
@@ -1030,6 +1032,35 @@ async function loadGifts() {
   renderGifts();
 }
 
+async function applyGift(gift) {
+  const note = prompt(
+    `Mark this ${giftDollars(gift.giftCents)} gift as applied?\n\nYou can add a short note of what it went to, such as "Two meals at Corner Cafe". Do not write who received it. Leave it empty for no note.`,
+    "",
+  );
+  // Cancel leaves the gift as it is.
+  if (note === null) return;
+  const result = await api(`/gifts/${gift.id}/apply`, {
+    body: { note: note.trim().slice(0, 200) },
+  });
+  notify(
+    result.ok
+      ? "Marked as applied."
+      : "That did not save. It may already be applied, or refunded.",
+    !result.ok,
+  );
+  loadGifts();
+}
+
+async function unapplyGift(gift) {
+  if (!confirm("Take the applied mark off this gift?")) return;
+  const result = await api(`/gifts/${gift.id}/apply`, { method: "DELETE" });
+  notify(
+    result.ok ? "The mark is off." : "That did not work. Try again.",
+    !result.ok,
+  );
+  loadGifts();
+}
+
 function renderGifts() {
   const { areas, gifts } = giftsData;
   $("gifts-areas").replaceChildren(
@@ -1037,34 +1068,57 @@ function renderGifts() {
       el(
         "div",
         {},
-        el("dt", {}, areaName(one.area)),
-        el("dd", {}, giftDollars(one.giftCents)),
+        el("dt", {}, `${areaName(one.area)}, still to apply`),
+        el("dd", {}, giftDollars(one.giftCents - one.appliedCents)),
         el(
           "span",
           { className: "note" },
-          one.count === 1 ? "1 gift" : `${one.count} gifts`,
+          `${giftDollars(one.giftCents)} given in ${one.count === 1 ? "1 gift" : `${one.count} gifts`}, ${giftDollars(one.appliedCents)} applied`,
         ),
       ),
     ),
   );
-  const chip = (label, value) => {
+  const chip = (label, on, press) => {
     const button = el("button", { type: "button" }, label);
-    button.setAttribute("aria-pressed", String(giftsArea === value));
+    button.setAttribute("aria-pressed", String(on));
     button.addEventListener("click", () => {
-      giftsArea = value;
+      press();
       renderGifts();
     });
     return button;
   };
   $("gifts-filters").replaceChildren(
-    chip("All", undefined),
-    ...areas.map((one) => chip(areaName(one.area), one.area)),
+    ...[
+      ["To apply", "open"],
+      ["Applied", "applied"],
+      ["All", "all"],
+    ].map(([label, value]) =>
+      chip(label, giftsShow === value, () => {
+        giftsShow = value;
+      }),
+    ),
+    ...(areas.length > 1
+      ? [
+          el("span", { className: "note" }, "in"),
+          chip("Every city", giftsArea === undefined, () => {
+            giftsArea = undefined;
+          }),
+          ...areas.map((one) =>
+            chip(areaName(one.area), giftsArea === one.area, () => {
+              giftsArea = one.area;
+            }),
+          ),
+        ]
+      : []),
   );
-  $("gifts-filters").hidden = areas.length < 2;
-  const shown =
-    giftsArea === undefined
-      ? gifts
-      : gifts.filter((gift) => gift.area === giftsArea);
+  const shown = gifts.filter(
+    (gift) =>
+      (giftsArea === undefined || gift.area === giftsArea) &&
+      (giftsShow === "all" ||
+        (giftsShow === "applied"
+          ? gift.appliedAt !== null
+          : gift.appliedAt === null && gift.status === "paid")),
+  );
   $("gifts-count").textContent = gifts.length
     ? `${shown.length === 1 ? "1 gift" : `${shown.length} gifts`}, newest first.${gifts.length >= 500 ? " Only the latest 500 are listed; the totals above count them all." : ""}`
     : "No gifts of money yet. When someone gives an amount that is not tied to a business, it shows here.";
@@ -1077,6 +1131,27 @@ function renderGifts() {
       );
       if (gift.status === "refunded") {
         tags.append(el("span", { className: "tag is-hidden" }, "Refunded"));
+      }
+      if (gift.appliedAt) {
+        tags.append(el("span", { className: "tag is-approved" }, "Applied"));
+      }
+      const actions = el("div", { className: "row-actions" });
+      if (gift.appliedAt) {
+        const undo = el(
+          "button",
+          { type: "button", className: "btn btn-outline" },
+          "Undo",
+        );
+        undo.addEventListener("click", () => unapplyGift(gift));
+        actions.append(undo);
+      } else if (gift.status === "paid") {
+        const apply = el(
+          "button",
+          { type: "button", className: "btn btn-navy" },
+          "Mark as applied",
+        );
+        apply.addEventListener("click", () => applyGift(gift));
+        actions.append(apply);
       }
       return el(
         "li",
@@ -1092,9 +1167,17 @@ function renderGifts() {
               ? `${gift.giverName ? `${gift.giverName}, ` : ""}${gift.giverEmail}`
               : "From an account that was deleted",
           ),
-          el("span", {}, dateText(gift.paidAt)),
+          el("span", {}, `Given ${dateText(gift.paidAt)}`),
+          gift.appliedAt
+            ? el(
+                "span",
+                {},
+                `Applied ${dateText(gift.appliedAt)} by ${gift.appliedBy ?? "an admin"}${gift.appliedNote ? `: ${gift.appliedNote}` : ""}`,
+              )
+            : "",
           tags,
         ),
+        actions.childElementCount ? actions : "",
       );
     }),
   );
@@ -1635,6 +1718,8 @@ const ACTIONS = {
   prospect_added: ["Added a prospect:", "add"],
   prospect_changed: ["Changed a prospect:", "add"],
   prospect_removed: ["Removed a prospect:", "remove"],
+  gift_applied: ["Marked a gift as applied:", "add"],
+  gift_unapplied: ["Took the applied mark off a gift:", "remove"],
   brand_logo_set: ["Changed the Coverdit logo", "edit"],
   brand_logo_removed: ["Went back to the original Coverdit logo", "edit"],
   prospect_logo_set: ["Added a logo to a prospect:", "add"],
