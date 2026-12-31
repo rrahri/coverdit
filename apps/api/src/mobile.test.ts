@@ -159,6 +159,7 @@ describe("app config", () => {
       stripePublishableKey: "pk_test_x",
       googleWebClientId: null,
       googleIosClientId: null,
+      brandLogoUrl: null,
     });
     expect(DEFAULT_APP_SETTINGS.payments.enabled).toBe(false);
   });

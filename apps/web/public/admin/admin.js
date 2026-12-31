@@ -1095,6 +1095,7 @@ function setListCache(seconds) {
 }
 
 async function loadSite() {
+  loadBrandLogo();
   const result = await api("/settings");
   if (!result.ok) return;
   const { trust, contactEmail, about, team, listCacheSeconds } = result.data;
@@ -1526,6 +1527,8 @@ const ACTIONS = {
   prospect_added: ["Added a prospect:", "add"],
   prospect_changed: ["Changed a prospect:", "add"],
   prospect_removed: ["Removed a prospect:", "remove"],
+  brand_logo_set: ["Changed the Coverdit logo", "edit"],
+  brand_logo_removed: ["Went back to the original Coverdit logo", "edit"],
   prospect_logo_set: ["Added a logo to a prospect:", "add"],
   prospect_logo_removed: ["Removed a prospect's logo:", "remove"],
   outreach_sent: ["Sent an invitation to", "add"],
@@ -1974,6 +1977,58 @@ $("prospect-logo-remove").addEventListener("click", async () => {
   notify("Logo removed.");
   fillProspect(null);
   loadProspects();
+});
+
+// ---- The brand's own logo, on the Site tab
+
+async function loadBrandLogo() {
+  const result = await api("/brand-logo");
+  if (!result.ok) return;
+  $("brand-logo-state").textContent = result.data.custom
+    ? "This is a logo you uploaded."
+    : "This is the original logo.";
+  $("brand-logo-remove").hidden = !result.data.custom;
+  // A new address each time, so the picture just saved is the one shown.
+  $("brand-logo-now").src = `/wordmark.png?t=${Date.now()}`;
+  $("brand-logo").value = "";
+}
+
+$("brand-logo-save").addEventListener("click", async () => {
+  const file = $("brand-logo").files[0];
+  if (!file) return notify("Choose a picture first.", true);
+  const button = $("brand-logo-save");
+  button.disabled = true;
+  const response = await fetch("/admin/api/brand-logo", {
+    method: "PUT",
+    headers: { "content-type": file.type || "application/octet-stream" },
+    body: file,
+    credentials: "same-origin",
+  }).catch(() => null);
+  button.disabled = false;
+  if (response?.status === 401) return showGate();
+  if (!response?.ok) {
+    const data = (await response?.json().catch(() => ({}))) ?? {};
+    return notify(
+      response?.status === 413
+        ? `That picture is too big. The most is ${Math.round(data.maxBytes / 1024 / 1024)} MB.`
+        : response?.status === 415
+          ? "It must be a PNG or JPEG picture."
+          : response?.status === 503
+            ? "Pictures cannot be stored just now."
+            : "The logo was not saved. Try again.",
+      true,
+    );
+  }
+  notify("Logo saved. The website and emails follow within five minutes.");
+  loadBrandLogo();
+});
+
+$("brand-logo-remove").addEventListener("click", async () => {
+  if (!confirm("Go back to the original Coverdit logo everywhere?")) return;
+  const result = await api("/brand-logo", { method: "DELETE" });
+  if (!result.ok) return notify("That did not work. Try again.", true);
+  notify("Back to the original logo.");
+  loadBrandLogo();
 });
 
 $("prospect-suggest").addEventListener("click", async () => {

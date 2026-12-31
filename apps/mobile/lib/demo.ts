@@ -281,6 +281,7 @@ const config: AppConfig = {
   stripePublishableKey: "pk_test_demo",
   googleWebClientId: null,
   googleIosClientId: null,
+  brandLogoUrl: null,
 };
 
 const off = async (): Promise<never> => {

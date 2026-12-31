@@ -9,6 +9,7 @@ import type { Context } from "hono";
 import { getDb } from "../db/client";
 import { settings } from "../db/schema";
 import type { Env } from "../env";
+import { brandLogoUrl } from "./brand";
 
 export const APP_SETTINGS_KEY = "app";
 
@@ -34,6 +35,7 @@ export async function getAppConfig(c: Context<{ Bindings: Env }>) {
     stripePublishableKey: orNull(c.env.STRIPE_PUBLISHABLE_KEY),
     googleWebClientId: orNull(c.env.GOOGLE_WEB_CLIENT_ID),
     googleIosClientId: orNull(c.env.GOOGLE_IOS_CLIENT_ID),
+    brandLogoUrl: await brandLogoUrl(c.env.DATABASE_URL),
   };
   c.header("Cache-Control", "public, max-age=60");
   return c.json(body);

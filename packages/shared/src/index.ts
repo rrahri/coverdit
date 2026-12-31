@@ -102,6 +102,12 @@ export type OrganizationType = z.infer<typeof OrganizationTypeSchema>;
 export const LOGO_MAX_BYTES = 200_000;
 // A prospect's logo goes in an email, and some email programs cannot show WebP.
 export const EmailLogoTypeSchema = z.enum(["image/png", "image/jpeg"]);
+// Which file is the brand's own logo, when an admin has uploaded one.
+export const BrandLogoSchema = z.object({
+  logoKey: z.string().uuid(),
+  logoType: EmailLogoTypeSchema,
+});
+export type BrandLogo = z.infer<typeof BrandLogoSchema>;
 export const LogoTypeSchema = z.enum(["image/png", "image/jpeg", "image/webp"]);
 export type LogoType = z.infer<typeof LogoTypeSchema>;
 export const LogoUploadSchema = z.object({
@@ -715,6 +721,9 @@ export const AppConfigSchema = z.object({
   stripePublishableKey: z.string().nullable(),
   googleWebClientId: z.string().nullable(),
   googleIosClientId: z.string().nullable(),
+  // The brand's logo when an admin has uploaded one, as a path on the API. Null
+  // means the picture built into the app.
+  brandLogoUrl: z.string().nullable().default(null),
 });
 export type AppConfig = z.infer<typeof AppConfigSchema>;
 
