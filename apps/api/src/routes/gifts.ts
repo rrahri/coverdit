@@ -12,11 +12,12 @@ import Stripe from "stripe";
 import { getDb } from "../db/client";
 import { gifts, signups, wallItems, wallUnits } from "../db/schema";
 import type { Env } from "../env";
+import { coverLeft, coveredToday } from "../lib/coverLimit";
 import { logger } from "../lib/logger";
 import { pushToManagers } from "../lib/push";
 import { type UserEnv, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
-import { isPublicBusiness } from "./wall";
+import { isPublicBusiness, storedPickup } from "./wall";
 
 export const giftRoutes = new Hono<UserEnv>();
 
@@ -46,13 +47,23 @@ giftRoutes.post("/", requireUser, async (c) => {
   const db = getDb(c.env.DATABASE_URL);
   // A gift for items on a wall costs what the business asks, so the smallest-gift
   // limit does not apply. The largest still does.
-  let item: { id: string; name: string; priceCents: number } | undefined;
+  let item:
+    | {
+        id: string;
+        name: string;
+        priceCents: number;
+        limit: number | null;
+        pickup: unknown;
+      }
+    | undefined;
   if (itemId) {
     [item] = await db
       .select({
         id: wallItems.id,
         name: wallItems.name,
         priceCents: wallItems.priceCents,
+        limit: wallItems.coverLimitPerDay,
+        pickup: signups.pickup,
       })
       .from(wallItems)
       .innerJoin(signups, eq(signups.id, wallItems.signupId))
@@ -73,6 +84,20 @@ giftRoutes.post("/", requireUser, async (c) => {
         { error: "price_changed", priceCents: item.priceCents },
         409,
       );
+    }
+    // The business takes only so many a day. A payment that has gone through is
+    // always honoured; this is where one too many is turned away before it starts.
+    const { wall } = await readAppSettings(c.env.DATABASE_URL);
+    if (wall.coverLimitsEnabled && item.limit !== null) {
+      const covered = await coveredToday(
+        c.env.DATABASE_URL,
+        [item.id],
+        storedPickup(item.pickup)?.timeZone ?? "",
+        wall.coverHoldMinutes,
+        requestId,
+      );
+      const left = coverLeft(item.limit, covered.get(item.id) ?? 0) ?? 0;
+      if (quantity > left) return c.json({ error: "cover_limit", left }, 409);
     }
   }
   if (

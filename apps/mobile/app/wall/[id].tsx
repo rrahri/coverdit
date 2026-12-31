@@ -228,7 +228,10 @@ export default function Wall() {
                           </Txt>
                         </PressScale>
                       ) : null}
-                      {canGive && item.active && item.priceCents > 0 ? (
+                      {canGive &&
+                      item.active &&
+                      item.priceCents > 0 &&
+                      item.coverLeftToday !== 0 ? (
                         <PressScale
                           accessibilityLabel={`Cover ${item.name} for someone`}
                           onPress={() =>

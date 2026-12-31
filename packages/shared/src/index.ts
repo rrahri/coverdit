@@ -530,6 +530,12 @@ export const WallSettingsSchema = z.object({
   // nobody is handed a ticket they have no time to use. A ticket never lasts
   // past the end of pickup, whatever this is.
   lastClaimMinutes: z.number().int().min(0).max(120).default(10),
+  // Let a business say how many of an item givers may cover in a day. Off, any
+  // limit a business set is ignored.
+  coverLimitsEnabled: z.boolean().default(true),
+  // How long a place in today's limit is kept for a giver who has started paying
+  // and not finished.
+  coverHoldMinutes: z.number().int().min(1).max(120).default(15),
   // Show a QR code on a ticket, and let a business scan it with the camera. Off
   // leaves the code to be read and typed.
   scanEnabled: z.boolean().default(true),
@@ -806,6 +812,10 @@ export const WallItemSchema = z.object({
   // waiting, but givers cannot cover more.
   active: z.boolean(),
   available: z.number().int().min(0),
+  // The most of this that givers may cover in one day, on the business's clock,
+  // and how many of those are left today. Null when the business set no limit.
+  coverLimitPerDay: z.number().int().min(1).nullable().default(null),
+  coverLeftToday: z.number().int().min(0).nullable().default(null),
   // A photo or short video of the item, as a path on the API. Null when there is none.
   media: WallItemMediaSchema.nullable().default(null),
 });
@@ -933,6 +943,28 @@ export function pickupOpenAt(pickup: Pickup | null, when: Date): boolean {
     (rule.to === null || now < rule.to)
   );
 }
+// When today began on the clock of a time zone such as "America/Chicago". With no
+// zone, or one that is not known, the day is counted in UTC.
+export function dayStartIn(timeZone: string, when: Date): Date {
+  const utc = new Date(when);
+  utc.setUTCHours(0, 0, 0, 0);
+  if (!timeZone) return utc;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(when);
+    const part = (type: string) =>
+      Number(parts.find((piece) => piece.type === type)?.value ?? 0);
+    const since = part("hour") * 3600 + part("minute") * 60 + part("second");
+    return new Date(Math.floor(when.getTime() / 1000) * 1000 - since * 1000);
+  } catch {
+    return utc;
+  }
+}
 // Today's rule and the minutes since midnight, on the business's own clock. Null
 // when there are no rules or no time zone to read the clock in.
 function clockAt(
@@ -1034,11 +1066,21 @@ export type TicketsResponse = z.infer<typeof TicketsResponseSchema>;
 
 // What a business sends to add or change an item. The API also checks the price
 // against the admin's limit.
+export const COVER_LIMIT_MAX = 500;
 export const WallItemInputSchema = z.object({
   name: z.string().trim().min(1).max(60),
   description: z.string().trim().max(140).optional(),
   priceCents: cents.max(PAYMENT_CEILING_CENTS),
   active: z.boolean().default(true),
+  // The most that givers may cover in a day; null for no limit. Left out by an
+  // app or page from before limits, which then changes nothing.
+  coverLimitPerDay: z
+    .number()
+    .int()
+    .min(1)
+    .max(COVER_LIMIT_MAX)
+    .nullable()
+    .optional(),
 });
 export type WallItemInput = z.infer<typeof WallItemInputSchema>;
 // What adding an item answers with, so a photo or video can be sent for it next.

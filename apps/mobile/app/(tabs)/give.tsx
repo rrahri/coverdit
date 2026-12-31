@@ -138,6 +138,8 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
         Math.min(
           GIFT_QUANTITY_MAX,
           Math.floor(payments.maxCents / item.priceCents),
+          // What the business will still take today.
+          item.coverLeftToday ?? GIFT_QUANTITY_MAX,
         ),
       )
     : 1;
@@ -198,7 +200,9 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
       // The price or the item changed under us: show the wall as it is now.
       if (
         err instanceof ApiError &&
-        (err.code === "price_changed" || err.code === "item_not_available")
+        (err.code === "price_changed" ||
+          err.code === "item_not_available" ||
+          err.code === "cover_limit")
       ) {
         pick(null);
       }
@@ -621,15 +625,18 @@ function ItemPicker({
       ) : (
         items.map((option) => {
           const on = picked?.item.id === option.id;
+          const full = option.coverLeftToday === 0;
           return (
             <PressScale
               key={option.id}
-              accessibilityLabel={`${option.name}, ${usdShort(option.priceCents)}`}
-              accessibilityState={{ selected: on }}
+              accessibilityLabel={`${option.name}, ${usdShort(option.priceCents)}${full ? ", fully covered for today" : ""}`}
+              accessibilityState={{ selected: on, disabled: full }}
+              disabled={full}
               onPress={() => place && onPick({ place, item: option })}
               style={[
                 shared.card,
                 shared.row,
+                full && shared.off,
                 on && { borderColor: colors.navy, borderWidth: 2.5 },
               ]}
             >
@@ -641,6 +648,14 @@ function ItemPicker({
                     ? `${option.available} waiting on the wall`
                     : "None waiting on the wall"}
                 </Txt>
+                {option.coverLimitPerDay !== null &&
+                option.coverLeftToday !== null ? (
+                  <Txt kind="soft">
+                    {full
+                      ? "Fully covered for today. Come back tomorrow."
+                      : `${option.coverLeftToday} of ${option.coverLimitPerDay} left to cover today`}
+                  </Txt>
+                ) : null}
               </View>
               <Txt kind="h2">{usdShort(option.priceCents)}</Txt>
             </PressScale>
@@ -667,6 +682,8 @@ function message(err: unknown): string {
       return "Giving is switched off right now. You have not been charged.";
     case "price_changed":
       return "The price of that item just changed. Choose it again to see the new price. You have not been charged.";
+    case "cover_limit":
+      return "That place has taken as many of those as it can for today. Choose fewer, or something else. You have not been charged.";
     case "item_not_available":
       return "That item is no longer on the wall. Choose another. You have not been charged.";
     case "amount_not_allowed":

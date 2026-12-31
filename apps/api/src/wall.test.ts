@@ -997,6 +997,116 @@ describe("when a business hands items over", () => {
   });
 });
 
+describe("how many a business will take in a day", () => {
+  type Item = {
+    id: string;
+    coverLimitPerDay: number | null;
+    coverLeftToday: number | null;
+  };
+  const give = (token: string, itemId: string, quantity: number, id?: string) =>
+    call("/gifts", {
+      token,
+      body: {
+        requestId: id ?? crypto.randomUUID(),
+        giftCents: 500 * quantity,
+        tipPercent: 0,
+        itemId,
+        quantity,
+      },
+    });
+  const shown = async (wallId: string, itemId: string) =>
+    (
+      await json<{ items: Item[] }>(call(`/merchants/${wallId}/wall`))
+    ).items.find((item) => item.id === itemId);
+
+  it("stops givers at the business's number for the day, and counts a gift being paid", async () => {
+    await saveSettings();
+    // Each payment started gets its own id, as it would from Stripe.
+    let made = 0;
+    createIntent.mockImplementation(async () => {
+      made += 1;
+      return { id: `pi_day_${made}`, client_secret: `pi_day_${made}_secret` };
+    });
+    const { wallId, owner, addItem } = await managedWall();
+    const soup = await addItem({
+      name: "Soup",
+      priceCents: 500,
+      coverLimitPerDay: 3,
+    });
+    const giver = await person("giver@example.org");
+    expect(await shown(wallId, soup)).toMatchObject({
+      coverLimitPerDay: 3,
+      coverLeftToday: 3,
+    });
+
+    // Two started: their places are kept while the giver pays.
+    const attempt = crypto.randomUUID();
+    expect((await give(giver.token, soup, 2, attempt)).status).toBe(201);
+    expect((await shown(wallId, soup))?.coverLeftToday).toBe(1);
+    // Trying the same payment again is not counted against itself.
+    expect((await give(giver.token, soup, 2, attempt)).status).toBe(201);
+    // Two more is one too many; one more fits.
+    const over = await give(giver.token, soup, 2);
+    expect(over.status).toBe(409);
+    expect(await over.json()).toEqual({ error: "cover_limit", left: 1 });
+    expect((await give(giver.token, soup, 1)).status).toBe(201);
+    expect((await give(giver.token, soup, 1)).status).toBe(409);
+    expect((await shown(wallId, soup))?.coverLeftToday).toBe(0);
+
+    // A gift started long ago and never paid gives its places back.
+    await db
+      .update(schema.gifts)
+      .set({ createdAt: new Date(Date.now() - 3_600_000) })
+      .where(eq(schema.gifts.requestId, attempt));
+    expect((await shown(wallId, soup))?.coverLeftToday).toBe(2);
+    // One paid yesterday does not count today; one paid today does.
+    await db
+      .update(schema.gifts)
+      .set({ status: "paid", paidAt: new Date(Date.now() - 2 * 86_400_000) })
+      .where(eq(schema.gifts.requestId, attempt));
+    expect((await shown(wallId, soup))?.coverLeftToday).toBe(2);
+    await db
+      .update(schema.gifts)
+      .set({ paidAt: new Date() })
+      .where(eq(schema.gifts.requestId, attempt));
+    expect((await shown(wallId, soup))?.coverLeftToday).toBe(0);
+
+    // The business sees the same count, and can change or lift the limit. A
+    // page from before limits leaves it alone.
+    type Mine = { walls: { items: Item[] }[] };
+    const mine = async () =>
+      (
+        await json<Mine>(call("/business", { token: owner.token }))
+      ).walls[0]?.items.find((item) => item.id === soup);
+    expect(await mine()).toMatchObject({
+      coverLimitPerDay: 3,
+      coverLeftToday: 0,
+    });
+    const change = (body: object) =>
+      call(`/business/items/${soup}`, {
+        method: "PUT",
+        token: owner.token,
+        body: { name: "Soup", priceCents: 500, ...body },
+      });
+    expect((await change({})).status).toBe(200);
+    expect((await mine())?.coverLimitPerDay).toBe(3);
+    expect((await change({ coverLimitPerDay: 0 })).status).toBe(400);
+    expect((await change({ coverLimitPerDay: null })).status).toBe(200);
+    expect(await mine()).toMatchObject({
+      coverLimitPerDay: null,
+      coverLeftToday: null,
+    });
+    expect((await give(giver.token, soup, 2)).status).toBe(201);
+
+    // With the switch off, a limit is ignored.
+    await change({ coverLimitPerDay: 1 });
+    expect((await give(giver.token, soup, 2)).status).toBe(409);
+    await saveSettings({ coverLimitsEnabled: false });
+    expect((await give(giver.token, soup, 2)).status).toBe(201);
+    expect((await shown(wallId, soup))?.coverLimitPerDay).toBeNull();
+  });
+});
+
 describe("the places on the Give tab", () => {
   type Places = {
     places: { id: string; name: string; ready: boolean; logoUrl: null }[];

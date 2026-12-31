@@ -269,6 +269,8 @@ export const wallItems = pgTable(
     // type. Each upload gets a new key, so an address never shows a different file.
     mediaKey: text("media_key"),
     mediaType: text("media_type"),
+    // The most that givers may cover in one day; null for no limit.
+    coverLimitPerDay: integer("cover_limit_per_day"),
     // False while the business has paused it: givers cannot cover more.
     active: boolean("active").notNull().default(true),
     archivedAt: timestamp("archived_at", { withTimezone: true }),

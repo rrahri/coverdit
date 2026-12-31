@@ -132,6 +132,8 @@ const item = (
   priceCents,
   active: true,
   available,
+  coverLimitPerDay: null,
+  coverLeftToday: null,
   // Photos for the screenshots go here once there are some to use.
   media: null,
 });
