@@ -154,15 +154,27 @@ if (form) {
     fields.querySelector(".field:not([hidden]) :is(input, select)")?.focus();
   };
 
+  // What is wrong with an email address, in words, or "" when it is fine. The
+  // rule lives in site.js, which every page loads first.
+  const emailProblem = (address) =>
+    window.coverditEmailProblem?.(address) ?? "";
+
   // Marks what is wrong among these inputs and returns the first of them.
   const firstProblem = (inputs) => {
     let first = null;
     for (const input of inputs) {
       if (input.disabled || input.type === "file") continue;
       const value = input.value.trim();
+      const mistyped =
+        input.type === "email" && value ? emailProblem(value) : "";
       const bad =
-        (input.required && !value) || (value && !input.checkValidity());
-      setError(input.name, bad ? (MESSAGES[input.name] ?? "Check this.") : "");
+        (input.required && !value) ||
+        (value && !input.checkValidity()) ||
+        Boolean(mistyped);
+      setError(
+        input.name,
+        bad ? mistyped || (MESSAGES[input.name] ?? "Check this.") : "",
+      );
       if (bad && !first) first = input;
     }
     return first;
@@ -380,7 +392,9 @@ if (form) {
         const result = await response.json().catch(() => ({}));
         const names = result.fields ?? [];
         for (const name of names) {
-          setError(name, MESSAGES[name] ?? "Check this.");
+          const mistyped =
+            name === "email" ? emailProblem(form.elements.email.value) : "";
+          setError(name, mistyped || (MESSAGES[name] ?? "Check this."));
         }
         if (names.length > 0 && form.elements[names[0]]) {
           if (kind() === "organization") {

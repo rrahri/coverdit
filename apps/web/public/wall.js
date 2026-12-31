@@ -332,8 +332,13 @@
     };
     const email = $("claim-email").value.trim();
     const password = $("claim-password").value;
-    if (!$("claim-email").checkValidity() || !email) {
-      return fail("Enter an email address, like you@example.org.");
+    // A slip such as ".con" is only caught for a new account, so nobody is kept
+    // out of one that exists.
+    const emailProblem = window.coverditEmailProblem?.(email, creating) ?? "";
+    if (!email || emailProblem) {
+      return fail(
+        emailProblem || "Enter an email address, like you@example.org.",
+      );
     }
     if (password.length < 8)
       return fail("Use a password of at least 8 characters.");

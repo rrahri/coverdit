@@ -50,6 +50,7 @@ Coverdit is a mobile app (Expo / React Native) backed by an API on Cloudflare Wo
 - The user experience is configurable by an admin or superadmin without an app release. Treat the timings, thresholds and on/off choices in `docs/ux/` as defaults read from settings, never as hard-coded constants, and put new user-facing behaviour behind a setting where a reasonable admin might want to change it. The app's settings are `AppSettingsSchema` in `packages/shared`, edited in the admin portal under App; give every new field a default. A superadmin role is not built yet.
 - Before finishing a change: run `pnpm typecheck`, `pnpm lint` and `pnpm test`.
 - Never log or return a password, setup code or session cookie value. Store only hashes of them.
+- An email address typed in for the first time goes through `EMAIL_FORMAT` and `emailSuggestion` in `packages/shared`, which refuse a slip such as `.con`. The website has the same rule in `site.js` (`window.coverditEmailProblem`); keep the two lists in step. Signing in to an account that exists is only held to the format.
 
 ## Status
 Early scaffold. Vitest covers the admin portal's API (`apps/api/src/admin.test.ts`), the mobile app's (`apps/api/src/mobile.test.ts`) and walls (`apps/api/src/wall.test.ts`); add tests beside new business logic.

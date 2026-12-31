@@ -2,6 +2,75 @@
 // screens, and the pages whose words an admin writes (About, Team).
 // Wrapped in a function so its names cannot clash with the other page scripts.
 (() => {
+  // Catches a mistyped email before it is sent. The same rule and the same lists
+  // as `EMAIL_FORMAT` and `emailSuggestion` in packages/shared; keep them in step.
+  const EMAIL_FORMAT =
+    /^[a-z0-9._%+-]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}$/;
+  const ENDING_SLIPS = {
+    con: "com",
+    cmo: "com",
+    ocm: "com",
+    vom: "com",
+    xom: "com",
+    cim: "com",
+    cpm: "com",
+    comm: "com",
+    coom: "com",
+    conm: "com",
+    ney: "net",
+    nte: "net",
+    nett: "net",
+    ogr: "org",
+    orgg: "org",
+    rog: "org",
+    edi: "edu",
+  };
+  const DOMAIN_SLIPS = {
+    "gmial.com": "gmail.com",
+    "gmai.com": "gmail.com",
+    "gmal.com": "gmail.com",
+    "gamil.com": "gmail.com",
+    "gnail.com": "gmail.com",
+    "gmaill.com": "gmail.com",
+    "gmail.co": "gmail.com",
+    "gmail.cm": "gmail.com",
+    "gmail.om": "gmail.com",
+    "hotmial.com": "hotmail.com",
+    "hotmai.com": "hotmail.com",
+    "hotmal.com": "hotmail.com",
+    "hotmail.co": "hotmail.com",
+    "yaho.com": "yahoo.com",
+    "yahooo.com": "yahoo.com",
+    "yhaoo.com": "yahoo.com",
+    "yahoo.co": "yahoo.com",
+    "outlok.com": "outlook.com",
+    "outloo.com": "outlook.com",
+    "outlook.co": "outlook.com",
+    "iclod.com": "icloud.com",
+    "icloud.co": "icloud.com",
+  };
+  const emailSuggestion = (address) => {
+    const typed = address.trim().toLowerCase();
+    const at = typed.lastIndexOf("@");
+    if (at < 1) return null;
+    const domain = typed.slice(at + 1);
+    if (DOMAIN_SLIPS[domain])
+      return `${typed.slice(0, at)}@${DOMAIN_SLIPS[domain]}`;
+    const dot = domain.lastIndexOf(".");
+    const ending = ENDING_SLIPS[domain.slice(dot + 1)];
+    if (dot < 1 || !ending) return null;
+    return `${typed.slice(0, at)}@${domain.slice(0, dot)}.${ending}`;
+  };
+  // What is wrong with an email address, in words, or "" when it is fine. On
+  // `window` so each page's own script can ask.
+  window.coverditEmailProblem = (address, checkTypos = true) => {
+    if (!EMAIL_FORMAT.test(address.trim().toLowerCase())) {
+      return "Enter an email address, like you@example.org.";
+    }
+    const meant = checkTypos ? emailSuggestion(address) : null;
+    return meant ? `That email looks mistyped. Did you mean ${meant}?` : "";
+  };
+
   const LINKS = [
     { href: "/#how", text: "How it works", header: true },
     { href: "/faq#businesses", text: "For businesses" },

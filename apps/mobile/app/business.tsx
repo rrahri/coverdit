@@ -5,6 +5,7 @@ import {
   type MerchantCategory,
   type OrganizationType,
   SignupRequestSchema,
+  emailSuggestion,
 } from "@coverdit/shared";
 import { PressScale, RiseIn, StepProgress, colors, radius } from "@coverdit/ui";
 import { Image } from "expo-image";
@@ -276,6 +277,11 @@ export default function Business() {
         if (only && STEP_OF[name] !== only) continue;
         found[name] ??= MESSAGES[name] ?? "Check this.";
       }
+    }
+    // A slip such as ".con" gets the address that was probably meant.
+    const meant = emailSuggestion(email);
+    if (found.email && meant) {
+      found.email = `That email looks mistyped. Did you mean ${meant}?`;
     }
     // The form asks for this; the API leaves it optional for older app versions.
     if (

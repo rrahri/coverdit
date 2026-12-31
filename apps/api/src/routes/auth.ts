@@ -4,6 +4,7 @@ import {
   type SignInRequest,
   SignInRequestSchema,
   type SignInResponse,
+  emailSuggestion,
 } from "@coverdit/shared";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -189,6 +190,10 @@ auth.post("/sign-in", async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
 
   if (parsed.data.provider === "password") {
+    // A new account with a mistyped address could never get an email.
+    if (parsed.data.create && emailSuggestion(parsed.data.email)) {
+      return c.json({ error: "invalid_request" }, 400);
+    }
     const found = parsed.data.create
       ? await createWithPassword(c.env, parsed.data)
       : await checkPassword(c.env, parsed.data);
