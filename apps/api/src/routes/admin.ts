@@ -7,11 +7,21 @@ import {
   AppSettingsSchema,
   type AuditEntry,
   OnboardingEmailInputSchema,
+  SignupEmailInputSchema,
   SiteSettingsSchema,
   type WallManager,
   WallManagerInputSchema,
 } from "@coverdit/shared";
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb } from "../db/client";
 import {
@@ -505,6 +515,56 @@ async function managersOf(databaseUrl: string, signupId: string) {
 // sign-up. With nobody managing the wall yet, it carries a fresh one-time code,
 // and any earlier code for that address stops working. When the email cannot be
 // sent, the code is shown to the admin once to pass on.
+// Corrects the address on a sign-up, for one that was mistyped. A code waiting for
+// the old address is dropped, so nobody at the wrong address can use it. People
+// who already manage the wall are untouched: they sign in with their own account.
+admin.post("/signups/:id/email", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const parsed = SignupEmailInputSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const db = getDb(c.env.DATABASE_URL);
+  const [place] = await db
+    .select({
+      email: signups.email,
+      kind: signups.kind,
+      name: signups.organizationName,
+    })
+    .from(signups)
+    .where(eq(signups.id, id))
+    .limit(1);
+  if (!place) return c.json({ error: "not_found" }, 404);
+  const email = parsed.data.email;
+  if (email === place.email) return c.json({ email });
+  // One sign-up of each kind for an address.
+  const [taken] = await db
+    .select({ id: signups.id })
+    .from(signups)
+    .where(and(eq(signups.kind, place.kind), eq(signups.email, email)))
+    .limit(1);
+  if (taken) return c.json({ error: "email_in_use" }, 409);
+  await db.update(signups).set({ email }).where(eq(signups.id, id));
+  await db
+    .delete(wallInvites)
+    .where(
+      and(
+        eq(wallInvites.signupId, id),
+        eq(wallInvites.email, place.email),
+        isNull(wallInvites.usedAt),
+      ),
+    );
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "signup_email_changed",
+    id,
+    `${place.email} to ${email} for ${place.name ?? "a sign-up"}`,
+  );
+  return c.json({ email });
+});
+
 admin.post("/signups/:id/onboarding-email", requireAdmin, async (c) => {
   const id = c.req.param("id");
   if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);

@@ -1007,6 +1007,8 @@ export const WallManagerInputSchema = z.object({
   email: newEmail,
   showCode: z.boolean().default(false),
 });
+// What an admin sends to correct the address on a sign-up that was mistyped.
+export const SignupEmailInputSchema = z.object({ email: newEmail });
 // What an admin sends to send a business its getting-started email again. With
 // `showCode` nothing is emailed: a new code is made and shown to the admin.
 export const OnboardingEmailInputSchema = z.object({

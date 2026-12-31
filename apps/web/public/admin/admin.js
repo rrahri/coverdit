@@ -557,6 +557,75 @@ function managerControls(signup) {
     notify("The email could not be sent. Pass the code on yourself.", true);
   });
 
+  // Corrects a mistyped address on the sign-up, then sends the getting-started
+  // email to the new one.
+  const newEmail = el("input", {
+    type: "email",
+    maxLength: 254,
+    autocomplete: "off",
+    placeholder: "The correct email address",
+  });
+  newEmail.setAttribute("aria-label", "The correct email for this sign-up");
+  const sentTo = el(
+    "p",
+    { className: "note" },
+    `The getting-started email goes to ${signup.email}, the address on the sign-up. If nobody has set up a sign-in for this business yet, it carries a new one-time code and any earlier code for that address stops working.`,
+  );
+  const change = el(
+    "button",
+    { type: "button", className: "btn btn-navy" },
+    "Change the email and send again",
+  );
+  change.addEventListener("click", async () => {
+    const value = newEmail.value.trim();
+    if (!value) return newEmail.focus();
+    const mistyped = window.coverditEmailProblem?.(value) ?? "";
+    if (mistyped) return notify(mistyped, true);
+    change.disabled = true;
+    codeBox.hidden = true;
+    const saved = await api(`/signups/${signup.id}/email`, {
+      body: { email: value },
+    });
+    if (!saved.ok) {
+      change.disabled = false;
+      return notify(
+        saved.status === 409
+          ? "Another sign-up already uses that email. Remove one of them first."
+          : "That did not save. Check the email for a typing slip, such as .con for .com.",
+        true,
+      );
+    }
+    const to = saved.data.email;
+    const result = await api(`/signups/${signup.id}/onboarding-email`, {
+      body: {},
+    });
+    change.disabled = false;
+    if (result.ok && result.data.emailed) {
+      notify(`Saved. We sent ${to} the getting-started email.`);
+      // The whole list shows the old address, so draw it again.
+      return loadSignups();
+    }
+    // Stay here: there may be a code to pass on, shown only once.
+    signup.email = to;
+    newEmail.value = "";
+    sentTo.textContent = `The getting-started email goes to ${to}, the address on the sign-up.`;
+    const code = result.ok ? result.data.code : null;
+    if (result.ok) showInvites(result.data.invites);
+    codeBox.replaceChildren(
+      ...(code
+        ? [
+            `The email is now ${to}, but the email could not be sent. Give them this code: `,
+            el("strong", {}, `${code.slice(0, 4)}-${code.slice(4)}`),
+            ". They enter it at coverdit.org/invite, or in the app under “I have a sign-in code”. It is shown only this once.",
+          ]
+        : [
+            `The email is now ${to}, but the getting-started email could not be sent. Press “Send the getting-started email again” to try once more.`,
+          ]),
+    );
+    codeBox.hidden = false;
+    notify("The email was changed, but the email could not be sent.", true);
+  });
+
   // A code with no email at all, for when the address on the sign-up is wrong or
   // the email does not arrive. No typing needed.
   const showCode = el(
@@ -608,12 +677,14 @@ function managerControls(signup) {
       noEmail,
       " When I press Add, do not email. Show me a code to pass on.",
     ),
+    sentTo,
+    el("div", { className: "managers-add" }, resend, showCode),
     el(
       "p",
       { className: "note" },
-      `The getting-started email goes to ${signup.email}, the address on the sign-up. If nobody has set up a sign-in for this business yet, it carries a new one-time code and any earlier code for that address stops working.`,
+      "Wrong address on the sign-up? Type the correct one. It replaces the old one, any code sent to the old one stops working, and the getting-started email goes out again.",
     ),
-    el("div", { className: "managers-add" }, resend, showCode),
+    el("div", { className: "managers-add" }, newEmail, change),
     codeBox,
   );
   wrap.append(open, panel);
@@ -1327,6 +1398,7 @@ const ACTIONS = {
   user_shown: ["Brought back the app account of", "add"],
   wall_manager_added: ["Let an app account manage a wall:", "add"],
   wall_invite_sent: ["Invited someone to manage a wall:", "add"],
+  signup_email_changed: ["Changed the email on a sign-up from", "add"],
   onboarding_email_resent: ["Sent the getting-started email again to", "add"],
   wall_invite_cancelled: [
     "Cancelled an invitation to manage a wall:",
