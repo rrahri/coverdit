@@ -169,6 +169,13 @@
       "when": 1798743137973,
       "tag": "0023_productive_revanche",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798744601647,
+      "tag": "0024_melted_spot",
+      "breakpoints": true
     }
   ]
 }

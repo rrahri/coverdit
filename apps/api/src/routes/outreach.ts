@@ -1,5 +1,6 @@
 import {
   type AppSettings,
+  EmailLogoTypeSchema,
   type OutreachRefusal,
   type OutreachRow,
   OutreachSendInputSchema,
@@ -24,10 +25,12 @@ import type { Env } from "../env";
 import { type AdminEnv, recordAudit, requireAdmin } from "../lib/adminAuth";
 import { sendEmail } from "../lib/email";
 import { businessOutreach } from "../lib/emails/businessOutreach";
+import { logoHeaders } from "../lib/logo";
 import { randomToken, sha256Hex } from "../lib/passwords";
 import { prefillFromWebsite } from "../lib/prefill";
 import { type UserEnv, currentUser, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
+import { forgetFile, looksLike } from "./business";
 import { readSiteSettings } from "./siteSettings";
 
 // Inviting businesses on to Coverdit. An admin keeps a list of prospects and
@@ -52,6 +55,8 @@ type Target = {
   stage: OutreachRow["stage"];
   // Neighbors who asked for it in the app. Always 0 for a sign-up.
   interested: number;
+  // The file of a logo an admin uploaded. Only a prospect has one.
+  logoKey: string | null;
 };
 type History = { sent: number; last: Date | null; optedOut: boolean };
 
@@ -101,6 +106,7 @@ async function targets(env: Env): Promise<Target[]> {
         phone: row.phone,
         contactName: row.contactName,
         interested: interest.get(row.id) ?? 0,
+        logoKey: row.logoType ? row.logoKey : null,
         stage: !signedUp
           ? "not_started"
           : signedUp.approvedAt
@@ -126,6 +132,7 @@ async function targets(env: Env): Promise<Target[]> {
           phone: row.phone ?? "",
           contactName: row.contactName ?? "",
           interested: 0,
+          logoKey: null,
           stage: "applied",
         }),
       ),
@@ -213,12 +220,21 @@ async function emailFor(env: Env, target: Target, unsubscribeUrl: string) {
     contactName: target.contactName,
     items: target.items,
     givers: target.interested,
+    opening: outreach.opening,
+    // An email program fetches the picture itself, so it needs the full address.
+    logoUrl: target.logoKey
+      ? `https://coverdit.org${logoPath(target.logoKey)}`
+      : null,
     mission: outreach.mission,
     postalAddress: outreach.postalAddress,
     unsubscribeUrl,
     contactEmail: site.contactEmail,
   });
 }
+
+// Where a prospect's logo is served. The end is the file's own random name, so
+// it changes with the logo and says nothing about the prospect.
+const logoPath = (key: string) => `/outreach/logo/${key}`;
 
 const find = (all: Target[], wanted: OutreachTarget) =>
   all.find((row) => row.kind === wanted.kind && row.id === wanted.id);
@@ -241,8 +257,10 @@ outreachAdmin.get("/prospects", requireAdmin, async (c) => {
       last: null,
       optedOut: false,
     };
+    const { logoKey, ...rest } = row;
     return {
-      ...row,
+      ...rest,
+      logoUrl: logoKey ? logoPath(logoKey) : null,
       emailsSent: history.sent,
       lastSentAt: history.last?.toISOString() ?? null,
       optedOut: history.optedOut,
@@ -317,9 +335,76 @@ outreachAdmin.delete("/prospects/:id", requireAdmin, async (c) => {
   const [gone] = await getDb(c.env.DATABASE_URL)
     .delete(prospects)
     .where(eq(prospects.id, id))
-    .returning({ name: prospects.organizationName });
+    .returning({
+      name: prospects.organizationName,
+      logoKey: prospects.logoKey,
+    });
   if (!gone) return c.json({ error: "not_found" }, 404);
+  await forgetFile(c.env.MEDIA, gone.logoKey);
   await recordAudit(c, c.var.admin.email, "prospect_removed", id, gone.name);
+  return c.json({ ok: true });
+});
+
+// Adds or replaces a prospect's logo. The picture is the request body and its
+// kind is the Content-Type header; the first bytes are checked, never the claim.
+outreachAdmin.put("/prospects/:id/logo", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const bucket = c.env.MEDIA;
+  if (!bucket) return c.json({ error: "media_off" }, 503);
+  const type = EmailLogoTypeSchema.safeParse(
+    (c.req.header("content-type") ?? "").split(";")[0]?.trim().toLowerCase(),
+  ).data;
+  if (!type) return c.json({ error: "media_type_not_allowed" }, 415);
+  const { business } = await readAppSettings(c.env.DATABASE_URL);
+  const maxBytes = business.maxLogoMb * 1024 * 1024;
+  const tooBig = () => c.json({ error: "media_too_big", maxBytes }, 413);
+  if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  if (bytes.byteLength > maxBytes) return tooBig();
+  if (bytes.byteLength < 16 || !looksLike(type, bytes)) {
+    return c.json({ error: "media_type_not_allowed" }, 415);
+  }
+  const db = getDb(c.env.DATABASE_URL);
+  const [before] = await db
+    .select({ key: prospects.logoKey, name: prospects.organizationName })
+    .from(prospects)
+    .where(eq(prospects.id, id))
+    .limit(1);
+  if (!before) return c.json({ error: "not_found" }, 404);
+  const key = crypto.randomUUID();
+  await bucket.put(key, bytes, { httpMetadata: { contentType: type } });
+  await db
+    .update(prospects)
+    .set({ logoKey: key, logoType: type })
+    .where(eq(prospects.id, id));
+  await forgetFile(bucket, before.key);
+  await recordAudit(c, c.var.admin.email, "prospect_logo_set", id, before.name);
+  return c.json({ logoUrl: logoPath(key) });
+});
+
+outreachAdmin.delete("/prospects/:id/logo", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const db = getDb(c.env.DATABASE_URL);
+  const [before] = await db
+    .select({ key: prospects.logoKey, name: prospects.organizationName })
+    .from(prospects)
+    .where(eq(prospects.id, id))
+    .limit(1);
+  if (!before) return c.json({ error: "not_found" }, 404);
+  await db
+    .update(prospects)
+    .set({ logoKey: null, logoType: null })
+    .where(eq(prospects.id, id));
+  await forgetFile(c.env.MEDIA, before.key);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "prospect_logo_removed",
+    id,
+    before.name,
+  );
   return c.json({ ok: true });
 });
 
@@ -560,3 +645,24 @@ wantedRoutes.delete("/:id", requireUser, async (c) => {
     );
   return c.json({ ok: true });
 });
+
+// A prospect's logo, for the email program that shows its invitation. Anyone
+// may fetch it, as with any picture in an email, but only by the file's own
+// random name, and only a file that is some prospect's logo: the same bucket
+// holds pictures that are not public.
+export async function prospectLogo(c: Context<{ Bindings: Env }>) {
+  const key = c.req.param("key") ?? "";
+  if (!UUID.test(key)) return c.json({ error: "not_found" }, 404);
+  const [row] = await getDb(c.env.DATABASE_URL)
+    .select({ type: prospects.logoType })
+    .from(prospects)
+    .where(eq(prospects.logoKey, key))
+    .limit(1);
+  const file = row?.type ? await c.env.MEDIA?.get(key) : null;
+  if (!row?.type || !file) return c.json({ error: "not_found" }, 404);
+  return c.body(
+    await file.arrayBuffer(),
+    200,
+    logoHeaders(row.type, "public, max-age=31536000, immutable"),
+  );
+}

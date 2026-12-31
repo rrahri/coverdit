@@ -389,6 +389,10 @@ export const prospects = pgTable("prospects", {
   items: text("items").notNull(),
   phone: text("phone").notNull().default(""),
   contactName: text("contact_name").notNull().default(""),
+  // The business's logo, uploaded by an admin: a file in the MEDIA bucket. It is
+  // shown beside Coverdit's at the top of the invitation.
+  logoKey: text("logo_key"),
+  logoType: text("logo_type"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

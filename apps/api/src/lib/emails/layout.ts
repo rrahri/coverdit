@@ -14,6 +14,9 @@ const GOLD = "#d9a441";
 const TEAL = "#3d7a78";
 const MIST = "#eef2f8";
 const TEXT = "#4a556c";
+// The brand's logo, as a picture on the website. Its alt text stands in where an
+// email program does not show pictures.
+const WORDMARK = "https://coverdit.org/wordmark.png";
 const FONT =
   "'Libre Franklin', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
 
@@ -38,6 +41,8 @@ export function layout(parts: {
   rows?: { label: string; value: string; total?: boolean }[];
   // For an email nobody asked for: who sent it, from where, and how to stop it.
   footer?: { address: string; unsubscribe: string };
+  // Another business's logo, drawn before Coverdit's: "their logo x ours".
+  partner?: { logoUrl: string; name: string };
   code?: { label: string; value: string };
   button?: { href: string; label: string };
   help: string;
@@ -64,6 +69,10 @@ export function layout(parts: {
 <a href="${safe(parts.button.href)}" style="display:inline-block;background:${GOLD};color:${NAVY};font-family:${FONT};font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:10px">${safe(parts.button.label)}</a>
 </td></tr>`
     : "";
+  // The other business's logo keeps its own shape inside a 48-pixel-high space.
+  const partner = parts.partner
+    ? `<td valign="middle"><img src="${safe(parts.partner.logoUrl)}" alt="${safe(parts.partner.name)}" height="48" style="display:block;border:0;height:48px;width:auto;max-width:170px;font-family:${FONT};font-size:16px;font-weight:700;color:${NAVY}"></td><td valign="middle" style="padding:0 14px;font-family:${FONT};font-size:20px;color:#7a8396">&times;</td>`
+    : "";
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${safe(parts.heading)}</title></head>
@@ -74,7 +83,7 @@ export function layout(parts: {
 <tr><td height="10" style="background:${NAVY};font-size:0;line-height:0">&nbsp;</td></tr>
 <tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${awning}</tr></table></td></tr>
 <tr><td style="padding:28px 28px 8px">
-<div style="font-family:${FONT};font-size:24px;font-weight:800;letter-spacing:-0.5px;color:${NAVY}">CoverdIt</div>
+<table role="presentation" cellpadding="0" cellspacing="0"><tr>${partner}<td valign="middle"><img src="${WORDMARK}" alt="Coverdit" width="150" height="45" style="display:block;border:0;font-family:${FONT};font-size:24px;font-weight:800;color:${NAVY}"></td></tr></table>
 </td></tr>
 <tr><td style="padding:8px 28px 0">
 <h1 style="margin:0 0 12px;font-family:${FONT};font-size:28px;line-height:1.15;font-weight:800;letter-spacing:-0.5px;color:${NAVY}">${safe(parts.heading)}</h1>

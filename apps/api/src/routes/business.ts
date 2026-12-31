@@ -486,14 +486,17 @@ businessRoutes.delete(
 
 // Removes a file nobody points at any more. Failing leaves an orphan in the bucket,
 // which costs a little storage and shows to nobody, so it never fails the request.
-async function forgetFile(bucket: R2Bucket | undefined, key: string | null) {
+export async function forgetFile(
+  bucket: R2Bucket | undefined,
+  key: string | null,
+) {
   if (!bucket || !key) return;
   await bucket.delete(key).catch(() => logger.warn("media_delete_failed"));
 }
 
 // The first bytes of each kind of file we take. What the phone says the file is
 // counts for nothing on its own.
-function looksLike(type: WallMediaType, bytes: Uint8Array): boolean {
+export function looksLike(type: WallMediaType, bytes: Uint8Array): boolean {
   const at = (offset: number, text: string) =>
     [...text].every((ch, i) => bytes[offset + i] === ch.charCodeAt(0));
   switch (type) {

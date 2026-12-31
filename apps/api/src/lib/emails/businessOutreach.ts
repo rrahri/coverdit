@@ -1,12 +1,33 @@
 import type { Email } from "../email";
 import { layout, safe, strong } from "./layout";
 
+// Fills the admin's opening line in for one business. `wrap` lets the HTML
+// version make the two names bold; everything else is passed through `plain`.
+function fill(
+  template: string,
+  values: { items: string; business: string },
+  plain: (text: string) => string,
+  wrap: (text: string) => string,
+): string {
+  return template
+    .split(/(\{items\}|\{business\})/)
+    .map((piece) =>
+      piece === "{items}"
+        ? wrap(values.items)
+        : piece === "{business}"
+          ? wrap(values.business)
+          : plain(piece),
+    )
+    .join("");
+}
+
 // An invitation to a business that is not a partner yet. Two flavors: one that
 // has never signed up ("not_started") and one that has and is waiting ("applied").
 // Nobody asked for this email, so it always says who sent it and from where, and
 // carries a link that stops any more. `givers` is how many neighbors asked for
-// this business in the app; it is stated only when it is a real count above zero. Everything typed in is escaped by the
-// layout.
+// this business in the app; it is stated only when it is a real count above
+// zero, and otherwise the email opens with the admin's own line (`opening`).
+// Everything typed in is escaped, here or by the layout.
 export function businessOutreach(details: {
   to: string;
   flavor: "not_started" | "applied";
@@ -14,8 +35,11 @@ export function businessOutreach(details: {
   contactName: string;
   items: string;
   givers: number;
+  opening: string;
   mission: string;
   postalAddress: string;
+  // Where the business's own logo can be fetched, when an admin uploaded one.
+  logoUrl: string | null;
   unsubscribeUrl: string;
   contactEmail: string;
 }): Email {
@@ -25,14 +49,20 @@ export function businessOutreach(details: {
   const hello = details.contactName.trim()
     ? `Hello ${details.contactName.trim()},`
     : "Hello,";
-  const who =
+  const same = (text: string) => text;
+  const template =
     details.givers > 1
-      ? `${details.givers} givers want`
+      ? `${details.givers} givers want to cover {items} at {business}.`
       : details.givers === 1
-        ? "1 giver wants"
-        : "Neighbors want";
-  const what = items || "what you offer";
-  const want = `${who} to cover ${what} at ${business}.`;
+        ? "1 giver wants to cover {items} at {business}."
+        : details.opening;
+  const named = { items: items || "what you offer", business };
+  const want = fill(template, named, same, same);
+  const wantHtml = fill(template, named, safe, strong);
+  // The subject is the same line about "something", without its full stop.
+  const subject = fill(template, { items: "something", business }, same, same)
+    .trim()
+    .replace(/[.!]+$/, "");
   const opening = applied
     ? `${want} You have signed up, and a few steps are left before they can.`
     : `${want} Coverdit is how they would do it.`;
@@ -58,15 +88,16 @@ export function businessOutreach(details: {
 
   return {
     to: details.to,
-    subject: applied
-      ? `${business}: a few steps left on Coverdit`
-      : `${who} to cover something at ${business}`,
+    subject: applied ? `${business}: a few steps left on Coverdit` : subject,
     html: layout({
       preview: opening,
       heading: applied
         ? "You are nearly there."
-        : "Your neighbors want to help.",
-      intro: `${safe(hello)} ${who} to cover ${items ? strong(items) : "what you offer"} at ${strong(business)}. ${safe(details.mission)}`,
+        : "Your community wants to help.",
+      intro: `${safe(hello)} ${wantHtml} ${safe(details.mission)}`,
+      partner: details.logoUrl
+        ? { logoUrl: details.logoUrl, name: business }
+        : undefined,
       boxTitle: applied ? "What is left" : "How it works",
       steps,
       button: { href: link, label },
