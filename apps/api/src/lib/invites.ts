@@ -44,6 +44,7 @@ export async function invitesOf(
     .select({
       id: wallInvites.id,
       email: wallInvites.email,
+      role: wallInvites.role,
       expiresAt: wallInvites.expiresAt,
     })
     .from(wallInvites)
@@ -51,6 +52,7 @@ export async function invitesOf(
     .orderBy(asc(wallInvites.email));
   return rows.map((row) => ({
     ...row,
+    role: roleFrom(row.role),
     expiresAt: row.expiresAt.toISOString(),
   }));
 }

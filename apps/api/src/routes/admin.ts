@@ -11,6 +11,7 @@ import {
   SiteSettingsSchema,
   type WallManager,
   WallManagerInputSchema,
+  WallManagerRoleInputSchema,
 } from "@coverdit/shared";
 import {
   and,
@@ -56,6 +57,7 @@ import { createInvite, invitesOf } from "../lib/invites";
 import { logger } from "../lib/logger";
 import { logoBytes, logoHeaders } from "../lib/logo";
 import { hashPassword, sameText, verifyPassword } from "../lib/passwords";
+import { roleFrom } from "../lib/persona";
 import { APP_SETTINGS_KEY, readAppSettings } from "./appConfig";
 import { SITE_SETTINGS_KEY, readSiteSettings } from "./siteSettings";
 
@@ -494,7 +496,12 @@ for (const action of ["hide", "unhide"] as const) {
 async function managersOf(databaseUrl: string, signupId: string) {
   const db = getDb(databaseUrl);
   const rows = await db
-    .select({ userId: users.id, email: users.email, name: users.name })
+    .select({
+      userId: users.id,
+      email: users.email,
+      name: users.name,
+      role: wallManagers.role,
+    })
     .from(wallManagers)
     .innerJoin(users, eq(users.id, wallManagers.userId))
     .where(eq(wallManagers.signupId, signupId))
@@ -506,6 +513,7 @@ async function managersOf(databaseUrl: string, signupId: string) {
   );
   const managers: WallManager[] = rows.map((row) => ({
     ...row,
+    role: roleFrom(row.role),
     emailChecked: checked.has(row.userId),
   }));
   return managers;
@@ -700,13 +708,14 @@ admin.post("/signups/:id/managers", requireAdmin, async (c) => {
       email: parsed.data.email,
       send: !parsed.data.showCode,
       approved: false,
+      role: parsed.data.role,
     });
     await recordAudit(
       c,
       c.var.admin.email,
       "wall_invite_sent",
       id,
-      `${parsed.data.email} for ${place.name ?? "a business"}${emailed ? "" : ", not emailed"}`,
+      `${parsed.data.email} as ${parsed.data.role} for ${place.name ?? "a business"}${emailed ? "" : ", not emailed"}`,
     );
     return c.json({
       managers: await managersOf(c.env.DATABASE_URL, id),
@@ -721,14 +730,14 @@ admin.post("/signups/:id/managers", requireAdmin, async (c) => {
   }
   await db
     .insert(wallManagers)
-    .values({ signupId: id, userId: user.id })
+    .values({ signupId: id, userId: user.id, role: parsed.data.role })
     .onConflictDoNothing();
   await recordAudit(
     c,
     c.var.admin.email,
     "wall_manager_added",
     id,
-    `${user.email} for ${place.name ?? "a business"}`,
+    `${user.email} as ${parsed.data.role} for ${place.name ?? "a business"}`,
   );
   return c.json({
     managers: await managersOf(c.env.DATABASE_URL, id),
@@ -754,6 +763,49 @@ admin.delete("/signups/:id/invites/:inviteId", requireAdmin, async (c) => {
     id,
     gone.email,
   );
+  return c.json({
+    managers: await managersOf(c.env.DATABASE_URL, id),
+    invites: await invitesOf(c.env.DATABASE_URL, id),
+  });
+});
+
+// Changes what someone is at a business: an admin runs it, an employee works the
+// counter. The last admin stays one, so a business is never left with nobody to
+// run it; remove the person instead if that is what is meant.
+admin.put("/signups/:id/managers/:userId", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  const userId = c.req.param("userId");
+  if (!UUID.test(id) || !UUID.test(userId)) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const parsed = WallManagerRoleInputSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const db = getDb(c.env.DATABASE_URL);
+  const now = await managersOf(c.env.DATABASE_URL, id);
+  const person = now.find((row) => row.userId === userId);
+  if (!person) return c.json({ error: "not_found" }, 404);
+  const { role } = parsed.data;
+  if (person.role !== role) {
+    const admins = now.filter((row) => row.role === "admin");
+    if (role === "employee" && admins.length === 1) {
+      return c.json({ error: "last_admin" }, 409);
+    }
+    await db
+      .update(wallManagers)
+      .set({ role })
+      .where(
+        and(eq(wallManagers.signupId, id), eq(wallManagers.userId, userId)),
+      );
+    await recordAudit(
+      c,
+      c.var.admin.email,
+      "wall_manager_role_changed",
+      id,
+      `${person.email} to ${role}`,
+    );
+  }
   return c.json({
     managers: await managersOf(c.env.DATABASE_URL, id),
     invites: await invitesOf(c.env.DATABASE_URL, id),
