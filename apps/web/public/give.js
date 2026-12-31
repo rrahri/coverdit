@@ -599,7 +599,15 @@
           variables: { colorPrimary: "#1f3359", borderRadius: "10px" },
         },
       });
-      elements.create("payment").mount("#pay-element");
+      // Apple Pay and Google Pay show only where the phone or browser has one
+      // set up, and Apple Pay only once coverdit.org is registered with Stripe.
+      const wallet = payments.webWalletsEnabled === false ? "never" : "auto";
+      elements
+        .create("payment", {
+          wallets: { applePay: wallet, googlePay: wallet },
+          paymentMethodOrder: ["apple_pay", "google_pay", "card"],
+        })
+        .mount("#pay-element");
       started = result.data;
       renderOrder();
       $("pay-part").scrollIntoView({ block: "nearest" });

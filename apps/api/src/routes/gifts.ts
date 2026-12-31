@@ -23,6 +23,16 @@ import { readAppSettings } from "./appConfig";
 import { readSiteSettings } from "./siteSettings";
 import { isPublicBusiness, storedPickup } from "./wall";
 
+// Details for a Stripe payment: only the ones that have a value, each cut to
+// what Stripe allows.
+const stripeDetails = (values: Record<string, string | null | undefined>) =>
+  Object.fromEntries(
+    Object.entries(values).flatMap(([key, value]) => {
+      const text = value?.trim();
+      return text ? [[key, text.slice(0, 500)]] : [];
+    }),
+  );
+
 export const giftRoutes = new Hono<UserEnv>();
 
 // A test publishable key with a live secret key (or the reverse) fails on the phone
@@ -58,6 +68,10 @@ giftRoutes.post("/", requireUser, async (c) => {
         priceCents: number;
         limit: number | null;
         pickup: unknown;
+        businessId: string;
+        business: string | null;
+        city: string | null;
+        state: string | null;
       }
     | undefined;
   if (itemId) {
@@ -68,6 +82,10 @@ giftRoutes.post("/", requireUser, async (c) => {
         priceCents: wallItems.priceCents,
         limit: wallItems.coverLimitPerDay,
         pickup: signups.pickup,
+        businessId: signups.id,
+        business: signups.organizationName,
+        city: signups.city,
+        state: signups.state,
       })
       .from(wallItems)
       .innerJoin(signups, eq(signups.id, wallItems.signupId))
@@ -185,6 +203,11 @@ giftRoutes.post("/", requireUser, async (c) => {
   const stripe = new Stripe(c.env.STRIPE_SECRET_KEY, {
     httpClient: Stripe.createFetchHttpClient(),
   });
+  // Where the item's business is, as "City, ST".
+  const place =
+    item?.city && item.state
+      ? areaText({ city: item.city, state: item.state })
+      : null;
   // Apple Pay and Google Pay are both "card" to Stripe. The idempotency key makes a
   // retry return the same payment instead of starting a second one.
   const intent = await stripe.paymentIntents.create(
@@ -193,16 +216,33 @@ giftRoutes.post("/", requireUser, async (c) => {
       currency: "usd",
       payment_method_types: ["card"],
       receipt_email: c.var.user.email,
-      description: item
-        ? `Coverdit gift: ${quantity} × ${item.name}`.slice(0, 200)
+      // For the books: the description says what the money is for, and it is
+      // also what the giver's own Stripe receipt shows, so who gave stays out
+      // of it and goes in the details below instead.
+      description: (item
+        ? `Coverdit gift: ${quantity} × ${item.name} at ${item.business ?? "a business"}${place ? `, ${place}` : ""}`
         : area
-          ? `Coverdit gift: ${areaText(area)}`.slice(0, 200)
-          : "Coverdit gift",
+          ? `Coverdit gift: any amount, for ${areaText(area)}`
+          : "Coverdit gift: any amount, anywhere"
+      ).slice(0, 200),
+      // Searchable in Stripe and included in its exports. A value Stripe will
+      // not take (empty, or too long) is left out or cut.
       metadata: {
         giftId: gift.id,
         giftCents: String(totals.giftCents),
         tipCents: String(totals.tipCents),
         feeCents: String(totals.feeCents),
+        giftFor: item ? "item" : area ? "city" : "anywhere",
+        ...stripeDetails({
+          business: item?.business,
+          businessId: item?.businessId,
+          item: item?.name,
+          quantity: item ? String(quantity) : null,
+          city: item ? place : area ? areaText(area) : null,
+          giverName: c.var.user.name,
+          giverEmail: c.var.user.email,
+          giverId: c.var.user.id,
+        }),
       },
     },
     { idempotencyKey: `gift-${gift.id}` },
