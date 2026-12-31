@@ -95,11 +95,20 @@ $("sign-out").addEventListener("click", async () => {
 
 // ---- Signed in
 
-const TABS = ["signups", "prospects", "people", "site", "app", "activity"];
+const TABS = [
+  "signups",
+  "prospects",
+  "people",
+  "gifts",
+  "site",
+  "app",
+  "activity",
+];
 const loaders = {
   signups: loadSignups,
   prospects: loadProspects,
   people: loadPeople,
+  gifts: loadGifts,
   site: loadSite,
   app: loadApp,
   activity: loadActivity,
@@ -998,6 +1007,97 @@ for (const button of $("people-filters").querySelectorAll("button")) {
     }
     renderPeople();
   });
+}
+
+// ---- Gifts of money, by the city the giver chose
+
+const giftDollars = (cents) => `$${(cents / 100).toFixed(2)}`;
+const areaName = (area) => area ?? "Anywhere";
+let giftsData = { areas: [], gifts: [] };
+// undefined shows every gift; null is "Anywhere"; otherwise a city's name.
+let giftsArea;
+
+async function loadGifts() {
+  const result = await api("/gifts");
+  if (!result.ok) return;
+  giftsData = result.data;
+  if (
+    giftsArea !== undefined &&
+    !giftsData.areas.some((one) => one.area === giftsArea)
+  ) {
+    giftsArea = undefined;
+  }
+  renderGifts();
+}
+
+function renderGifts() {
+  const { areas, gifts } = giftsData;
+  $("gifts-areas").replaceChildren(
+    ...areas.map((one) =>
+      el(
+        "div",
+        {},
+        el("dt", {}, areaName(one.area)),
+        el("dd", {}, giftDollars(one.giftCents)),
+        el(
+          "span",
+          { className: "note" },
+          one.count === 1 ? "1 gift" : `${one.count} gifts`,
+        ),
+      ),
+    ),
+  );
+  const chip = (label, value) => {
+    const button = el("button", { type: "button" }, label);
+    button.setAttribute("aria-pressed", String(giftsArea === value));
+    button.addEventListener("click", () => {
+      giftsArea = value;
+      renderGifts();
+    });
+    return button;
+  };
+  $("gifts-filters").replaceChildren(
+    chip("All", undefined),
+    ...areas.map((one) => chip(areaName(one.area), one.area)),
+  );
+  $("gifts-filters").hidden = areas.length < 2;
+  const shown =
+    giftsArea === undefined
+      ? gifts
+      : gifts.filter((gift) => gift.area === giftsArea);
+  $("gifts-count").textContent = gifts.length
+    ? `${shown.length === 1 ? "1 gift" : `${shown.length} gifts`}, newest first.${gifts.length >= 500 ? " Only the latest 500 are listed; the totals above count them all." : ""}`
+    : "No gifts of money yet. When someone gives an amount that is not tied to a business, it shows here.";
+  $("gifts").replaceChildren(
+    ...shown.map((gift) => {
+      const tags = el(
+        "div",
+        { className: "tags" },
+        el("span", { className: "tag" }, areaName(gift.area)),
+      );
+      if (gift.status === "refunded") {
+        tags.append(el("span", { className: "tag is-hidden" }, "Refunded"));
+      }
+      return el(
+        "li",
+        { className: "row" },
+        el(
+          "div",
+          { className: "row-main" },
+          el("strong", {}, giftDollars(gift.giftCents)),
+          el(
+            "span",
+            {},
+            gift.giverEmail
+              ? `${gift.giverName ? `${gift.giverName}, ` : ""}${gift.giverEmail}`
+              : "From an account that was deleted",
+          ),
+          el("span", {}, dateText(gift.paidAt)),
+          tags,
+        ),
+      );
+    }),
+  );
 }
 
 async function loadPeople() {

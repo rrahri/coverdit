@@ -629,6 +629,11 @@
   color: var(--navy);
 }
 
+.funnel .note {
+  display: block;
+  margin: 2px 0 0;
+}
+
 /* The Coverdit logo in use, on the Site tab. */
 .brand-logo-now {
   display: block;

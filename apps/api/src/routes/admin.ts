@@ -1,4 +1,5 @@
 import {
+  type AdminGiftsResponse,
   AdminLoginSchema,
   AdminMapUpdateSchema,
   AdminSetupSchema,
@@ -12,6 +13,7 @@ import {
   type WallManager,
   WallManagerInputSchema,
   WallManagerRoleInputSchema,
+  areaText,
 } from "@coverdit/shared";
 import {
   and,
@@ -21,6 +23,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   sql,
 } from "drizzle-orm";
 import { Hono } from "hono";
@@ -75,6 +78,82 @@ admin.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store");
 });
 // Prospects and the invitations sent to them.
+// Gifts of money not tied to one place, by the city the giver chose. Only ones
+// Stripe has confirmed; one that was started and never paid is not a gift.
+admin.get("/gifts", requireAdmin, async (c) => {
+  const db = getDb(c.env.DATABASE_URL);
+  // A gift that covered an item keeps the item's name even after the item is
+  // deleted, so the name is what tells the two kinds apart.
+  const general = and(
+    isNull(gifts.itemId),
+    isNull(gifts.itemName),
+    ne(gifts.status, "pending"),
+  );
+  const [sums, rows] = await Promise.all([
+    db
+      .select({
+        city: gifts.city,
+        state: gifts.state,
+        count: sql<number>`count(*)::int`,
+        giftCents: sql<number>`coalesce(sum(${gifts.giftCents}), 0)::int`,
+      })
+      .from(gifts)
+      .where(and(general, eq(gifts.status, "paid")))
+      .groupBy(gifts.city, gifts.state),
+    db
+      .select({
+        id: gifts.id,
+        city: gifts.city,
+        state: gifts.state,
+        giftCents: gifts.giftCents,
+        tipCents: gifts.tipCents,
+        feeCents: gifts.feeCents,
+        status: gifts.status,
+        paidAt: gifts.paidAt,
+        createdAt: gifts.createdAt,
+        giverEmail: users.email,
+        giverName: users.name,
+      })
+      .from(gifts)
+      .leftJoin(users, eq(users.id, gifts.userId))
+      .where(general)
+      .orderBy(desc(gifts.createdAt))
+      .limit(500),
+  ]);
+  const areaOf = (row: { city: string | null; state: string | null }) =>
+    row.city && row.state
+      ? areaText({ city: row.city, state: row.state })
+      : null;
+  const body: AdminGiftsResponse = {
+    areas: sums
+      .map((row) => ({
+        area: areaOf(row),
+        count: row.count,
+        giftCents: row.giftCents,
+      }))
+      // Anywhere first, then the cities by name.
+      .sort((a, b) =>
+        a.area === null
+          ? -1
+          : b.area === null
+            ? 1
+            : a.area.localeCompare(b.area),
+      ),
+    gifts: rows.map((row) => ({
+      id: row.id,
+      area: areaOf(row),
+      giftCents: row.giftCents,
+      tipCents: row.tipCents,
+      feeCents: row.feeCents,
+      status: row.status === "refunded" ? "refunded" : "paid",
+      paidAt: (row.paidAt ?? row.createdAt).toISOString(),
+      giverEmail: row.giverEmail,
+      giverName: row.giverName,
+    })),
+  };
+  return c.json(body);
+});
+
 admin.route("/", outreachAdmin);
 admin.route("/", brandAdmin);
 

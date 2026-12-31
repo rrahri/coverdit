@@ -715,6 +715,66 @@ describe("deleting people and sign-ups", () => {
     expect((await send()).status).toBeLessThan(300);
     expect(await list()).toHaveLength(1);
   });
+  it("lists gifts of money by the city the giver chose", async () => {
+    expect((await call("/admin/api/gifts")).status).toBe(401);
+    await db.delete(schema.gifts);
+    const [giver] = await db
+      .insert(schema.users)
+      .values({ email: "giver@example.org", name: "Rosa Diaz" })
+      .returning();
+    const gift = (values: object) =>
+      db.insert(schema.gifts).values({
+        requestId: crypto.randomUUID(),
+        userId: giver?.id,
+        giftCents: 1000,
+        tipCents: 50,
+        feeCents: 62,
+        status: "paid",
+        paidAt: new Date(),
+        ...values,
+      });
+    await gift({ city: "Atlanta", state: "GA" });
+    await gift({ city: "Atlanta", state: "GA", giftCents: 2500 });
+    await gift({});
+    await gift({ city: "Macon", state: "GA", status: "refunded" });
+    // Started and never paid: not a gift.
+    await gift({ city: "Atlanta", state: "GA", status: "pending" });
+    // No account any more.
+    await gift({ userId: null, giftCents: 700 });
+    // One that covered an item is on that business's wall, not here, even
+    // after the item itself was deleted.
+    await gift({ itemName: "Coffee", itemId: null, quantity: 2 });
+
+    const body = (await (
+      await call("/admin/api/gifts", { cookie })
+    ).json()) as {
+      areas: { area: string | null; count: number; giftCents: number }[];
+      gifts: {
+        area: string | null;
+        giftCents: number;
+        status: string;
+        giverEmail: string | null;
+        giverName: string | null;
+      }[];
+    };
+    // Anywhere first, then each city. A refund is listed but not counted.
+    expect(body.areas).toEqual([
+      { area: null, count: 2, giftCents: 1700 },
+      { area: "Atlanta, GA", count: 2, giftCents: 3500 },
+    ]);
+    expect(body.gifts).toHaveLength(5);
+    expect(body.gifts.filter((one) => one.area === "Atlanta, GA")).toHaveLength(
+      2,
+    );
+    expect(body.gifts.find((one) => one.area === "Macon, GA")).toMatchObject({
+      status: "refunded",
+      giverEmail: "giver@example.org",
+      giverName: "Rosa Diaz",
+    });
+    expect(body.gifts.find((one) => one.giftCents === 700)).toMatchObject({
+      giverEmail: null,
+    });
+  });
 });
 
 describe("pages that moved into the FAQ", () => {

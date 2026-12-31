@@ -333,6 +333,36 @@ export const AdminUserSchema = z.object({
 });
 export type AdminUser = z.infer<typeof AdminUserSchema>;
 
+// Gifts of money not tied to one place, as an admin sees them: by the city the
+// giver chose, or "anywhere" when they chose none (`area` null).
+export const AdminGiftSchema = z.object({
+  id: z.string().uuid(),
+  area: z.string().nullable(),
+  giftCents: z.number().int(),
+  tipCents: z.number().int(),
+  feeCents: z.number().int(),
+  status: z.enum(["paid", "refunded"]),
+  paidAt: z.string(),
+  // Null once the giver's account has been deleted.
+  giverEmail: z.string().nullable(),
+  giverName: z.string().nullable(),
+});
+export type AdminGift = z.infer<typeof AdminGiftSchema>;
+export const AdminGiftsResponseSchema = z.object({
+  // One line for each city, and one with `area` null for anywhere. Refunded
+  // gifts are left out of the counts and sums.
+  areas: z.array(
+    z.object({
+      area: z.string().nullable(),
+      count: z.number().int(),
+      giftCents: z.number().int(),
+    }),
+  ),
+  // The latest, newest first.
+  gifts: z.array(AdminGiftSchema),
+});
+export type AdminGiftsResponse = z.infer<typeof AdminGiftsResponseSchema>;
+
 export const AuditEntrySchema = z.object({
   id: z.string().uuid(),
   adminEmail: z.string(),
