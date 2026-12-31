@@ -295,6 +295,19 @@ export const demoAccount = account;
 export const demoApi = {
   config: async () => config,
   merchants: async () => ({ merchants }),
+  wanted: async () => ({
+    places: [
+      {
+        id: id(991),
+        name: "Sunrise Bakery",
+        items: "bread and pastries",
+        interested: 4,
+        mine: false,
+      },
+    ],
+  }),
+  want: async () => undefined,
+  unwant: async () => undefined,
   givePlaces: async () => ({
     places: [
       ...merchants.map((m) => ({

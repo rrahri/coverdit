@@ -8,13 +8,15 @@ import {
   ProspectInputSchema,
   SignupPrefillRequestSchema,
   UnsubscribeInputSchema,
+  type WantedPlacesResponse,
 } from "@coverdit/shared";
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { getDb } from "../db/client";
 import {
   outreachOptOuts,
   outreachSends,
+  prospectInterest,
   prospects,
   signups,
 } from "../db/schema";
@@ -24,6 +26,7 @@ import { sendEmail } from "../lib/email";
 import { businessOutreach } from "../lib/emails/businessOutreach";
 import { randomToken, sha256Hex } from "../lib/passwords";
 import { prefillFromWebsite } from "../lib/prefill";
+import { type UserEnv, currentUser, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import { readSiteSettings } from "./siteSettings";
 
@@ -47,6 +50,8 @@ type Target = {
   phone: string;
   contactName: string;
   stage: OutreachRow["stage"];
+  // Neighbors who asked for it in the app. Always 0 for a sign-up.
+  interested: number;
 };
 type History = { sent: number; last: Date | null; optedOut: boolean };
 
@@ -54,8 +59,15 @@ type History = { sent: number; last: Date | null; optedOut: boolean };
 // waiting whose address is not already a prospect's.
 async function targets(env: Env): Promise<Target[]> {
   const db = getDb(env.DATABASE_URL);
-  const [listed, businesses] = await Promise.all([
+  const [listed, asked, businesses] = await Promise.all([
     db.select().from(prospects).orderBy(desc(prospects.createdAt)),
+    db
+      .select({
+        id: prospectInterest.prospectId,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(prospectInterest)
+      .groupBy(prospectInterest.prospectId),
     db
       .select({
         id: signups.id,
@@ -75,6 +87,7 @@ async function targets(env: Env): Promise<Target[]> {
     businesses.map((row) => [row.email.toLowerCase(), row]),
   );
   const mine = new Set(listed.map((row) => row.email));
+  const interest = new Map(asked.map((row) => [row.id, row.count]));
   return [
     ...listed.map((row): Target => {
       const signedUp = byEmail.get(row.email);
@@ -87,6 +100,7 @@ async function targets(env: Env): Promise<Target[]> {
         items: row.items,
         phone: row.phone,
         contactName: row.contactName,
+        interested: interest.get(row.id) ?? 0,
         stage: !signedUp
           ? "not_started"
           : signedUp.approvedAt
@@ -111,6 +125,7 @@ async function targets(env: Env): Promise<Target[]> {
           items: "",
           phone: row.phone ?? "",
           contactName: row.contactName ?? "",
+          interested: 0,
           stage: "applied",
         }),
       ),
@@ -172,6 +187,15 @@ function blocked(
   ) {
     return "too_soon";
   }
+  // The first invitation can be held until enough neighbors have asked.
+  if (
+    target.kind === "prospect" &&
+    target.stage === "not_started" &&
+    history.sent === 0 &&
+    target.interested < outreach.minInterested
+  ) {
+    return "waiting";
+  }
   return null;
 }
 
@@ -188,6 +212,7 @@ async function emailFor(env: Env, target: Target, unsubscribeUrl: string) {
     organizationName: target.organizationName,
     contactName: target.contactName,
     items: target.items,
+    givers: target.interested,
     mission: outreach.mission,
     postalAddress: outreach.postalAddress,
     unsubscribeUrl,
@@ -451,3 +476,87 @@ export async function unsubscribe(c: Context<{ Bindings: Env }>) {
   }
   return c.json({ ok: true });
 }
+
+// What the app shows of the prospects: businesses not on Coverdit yet, where a
+// neighbor can say they would cover something. Only the name and what might be
+// covered leave the server, never the address or anything else an admin typed.
+// One that has signed up, or asked us to stop, is not shown.
+export const wantedRoutes = new Hono<UserEnv>();
+
+wantedRoutes.get("/", async (c) => {
+  const { outreach } = await readAppSettings(c.env.DATABASE_URL);
+  const empty: WantedPlacesResponse = { places: [] };
+  if (!outreach.enabled || !outreach.askNeighbors) return c.json(empty);
+  const all = (await targets(c.env)).filter(
+    (row) => row.kind === "prospect" && row.stage === "not_started",
+  );
+  if (all.length === 0) return c.json(empty);
+  const db = getDb(c.env.DATABASE_URL);
+  const user = await currentUser(c);
+  const [stopped, asked] = await Promise.all([
+    db
+      .select({ email: outreachOptOuts.email })
+      .from(outreachOptOuts)
+      .where(
+        inArray(
+          outreachOptOuts.email,
+          all.map((row) => row.email),
+        ),
+      ),
+    user
+      ? db
+          .select({ id: prospectInterest.prospectId })
+          .from(prospectInterest)
+          .where(eq(prospectInterest.userId, user.id))
+      : [],
+  ]);
+  const out = new Set(stopped.map((row) => row.email));
+  const mine = new Set(asked.map((row) => row.id));
+  const body: WantedPlacesResponse = {
+    places: all
+      .filter((row) => !out.has(row.email))
+      .map((row) => ({
+        id: row.id,
+        name: row.organizationName,
+        items: row.items,
+        interested: row.interested,
+        mine: mine.has(row.id),
+      })),
+  };
+  return c.json(body);
+});
+
+// Says "I would cover something here", once for each person, or takes it back.
+wantedRoutes.post("/:id", requireUser, async (c) => {
+  const id = c.req.param("id");
+  const { outreach } = await readAppSettings(c.env.DATABASE_URL);
+  if (!UUID.test(id) || !outreach.enabled || !outreach.askNeighbors) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const db = getDb(c.env.DATABASE_URL);
+  const [prospect] = await db
+    .select({ id: prospects.id })
+    .from(prospects)
+    .where(eq(prospects.id, id))
+    .limit(1);
+  if (!prospect) return c.json({ error: "not_found" }, 404);
+  await db
+    .insert(prospectInterest)
+    .values({ prospectId: id, userId: c.var.user.id })
+    .onConflictDoNothing();
+  return c.json({ ok: true });
+});
+
+wantedRoutes.delete("/:id", requireUser, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  await getDb(c.env.DATABASE_URL)
+    .delete(prospectInterest)
+    .where(
+      and(
+        eq(prospectInterest.prospectId, id),
+        eq(prospectInterest.userId, c.var.user.id),
+      ),
+    );
+  return c.json({ ok: true });
+});
