@@ -634,6 +634,29 @@
   margin: 2px 0 0;
 }
 
+/* Each amount of a gift that has been applied, on the Gifts tab. */
+.gift-uses {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.gift-uses li {
+  padding: 4px 0;
+}
+
+.gift-uses .link-button {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--navy);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* The Coverdit logo in use, on the Site tab. */
 .brand-logo-now {
   display: block;

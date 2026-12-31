@@ -1033,29 +1033,48 @@ async function loadGifts() {
 }
 
 async function applyGift(gift) {
-  const note = prompt(
-    `Mark this ${giftDollars(gift.giftCents)} gift as applied?\n\nYou can add a short note of what it went to, such as "Two meals at Corner Cafe". Do not write who received it. Leave it empty for no note.`,
-    "",
+  const left = gift.giftCents - gift.appliedCents;
+  const typed = prompt(
+    `How much of this gift was used? ${giftDollars(left)} of it is still to apply. Enter all of it, or a smaller amount to split the gift.`,
+    (left / 100).toFixed(2),
   );
   // Cancel leaves the gift as it is.
+  if (typed === null) return;
+  const cents = Math.round(Number(typed.replace(/[$,\s]/g, "")) * 100);
+  if (!Number.isFinite(cents) || cents <= 0) {
+    notify("Enter an amount in dollars, such as 12.50.", true);
+    return;
+  }
+  if (cents > left) {
+    notify(`Only ${giftDollars(left)} of this gift is still to apply.`, true);
+    return;
+  }
+  const note = prompt(
+    `What did the ${giftDollars(cents)} go to? For example "Two meals at Corner Cafe". Do not write who received it. Leave it empty for no note.`,
+    "",
+  );
   if (note === null) return;
   const result = await api(`/gifts/${gift.id}/apply`, {
-    body: { note: note.trim().slice(0, 200) },
+    body: { cents, note: note.trim().slice(0, 200) },
   });
   notify(
     result.ok
-      ? "Marked as applied."
-      : "That did not save. It may already be applied, or refunded.",
+      ? `${giftDollars(cents)} marked as applied.`
+      : "That did not save. The gift may already be applied, or refunded.",
     !result.ok,
   );
   loadGifts();
 }
 
-async function unapplyGift(gift) {
-  if (!confirm("Take the applied mark off this gift?")) return;
-  const result = await api(`/gifts/${gift.id}/apply`, { method: "DELETE" });
+async function unapplyGift(gift, use) {
+  if (!confirm(`Take back the ${giftDollars(use.cents)} marked as applied?`)) {
+    return;
+  }
+  const result = await api(`/gifts/${gift.id}/apply/${use.id}`, {
+    method: "DELETE",
+  });
   notify(
-    result.ok ? "The mark is off." : "That did not work. Try again.",
+    result.ok ? "Taken back." : "That did not work. Try again.",
     !result.ok,
   );
   loadGifts();
@@ -1111,19 +1130,21 @@ function renderGifts() {
         ]
       : []),
   );
+  // A gift that is partly applied is in both "To apply" and "Applied".
   const shown = gifts.filter(
     (gift) =>
       (giftsArea === undefined || gift.area === giftsArea) &&
       (giftsShow === "all" ||
         (giftsShow === "applied"
-          ? gift.appliedAt !== null
-          : gift.appliedAt === null && gift.status === "paid")),
+          ? gift.appliedCents > 0
+          : gift.appliedCents < gift.giftCents && gift.status === "paid")),
   );
   $("gifts-count").textContent = gifts.length
     ? `${shown.length === 1 ? "1 gift" : `${shown.length} gifts`}, newest first.${gifts.length >= 500 ? " Only the latest 500 are listed; the totals above count them all." : ""}`
     : "No gifts of money yet. When someone gives an amount that is not tied to a business, it shows here.";
   $("gifts").replaceChildren(
     ...shown.map((gift) => {
+      const left = gift.giftCents - gift.appliedCents;
       const tags = el(
         "div",
         { className: "tags" },
@@ -1132,23 +1153,38 @@ function renderGifts() {
       if (gift.status === "refunded") {
         tags.append(el("span", { className: "tag is-hidden" }, "Refunded"));
       }
-      if (gift.appliedAt) {
-        tags.append(el("span", { className: "tag is-approved" }, "Applied"));
+      if (gift.appliedCents > 0) {
+        tags.append(
+          el(
+            "span",
+            { className: "tag is-approved" },
+            left > 0 ? "Partly applied" : "Applied",
+          ),
+        );
       }
-      const actions = el("div", { className: "row-actions" });
-      if (gift.appliedAt) {
+      const uses = el("ul", { className: "gift-uses" });
+      for (const use of gift.applications) {
         const undo = el(
           "button",
-          { type: "button", className: "btn btn-outline" },
+          { type: "button", className: "link-button" },
           "Undo",
         );
-        undo.addEventListener("click", () => unapplyGift(gift));
-        actions.append(undo);
-      } else if (gift.status === "paid") {
+        undo.addEventListener("click", () => unapplyGift(gift, use));
+        uses.append(
+          el(
+            "li",
+            {},
+            `${giftDollars(use.cents)} applied ${dateText(use.appliedAt)} by ${use.appliedBy}${use.note ? `: ${use.note}` : ""} `,
+            undo,
+          ),
+        );
+      }
+      const actions = el("div", { className: "row-actions" });
+      if (gift.status === "paid" && left > 0) {
         const apply = el(
           "button",
           { type: "button", className: "btn btn-navy" },
-          "Mark as applied",
+          gift.appliedCents > 0 ? "Apply more" : "Apply",
         );
         apply.addEventListener("click", () => applyGift(gift));
         actions.append(apply);
@@ -1160,6 +1196,13 @@ function renderGifts() {
           "div",
           { className: "row-main" },
           el("strong", {}, giftDollars(gift.giftCents)),
+          gift.appliedCents > 0 && left > 0
+            ? el(
+                "span",
+                {},
+                `${giftDollars(gift.appliedCents)} applied, ${giftDollars(left)} still to apply`,
+              )
+            : "",
           el(
             "span",
             {},
@@ -1168,13 +1211,7 @@ function renderGifts() {
               : "From an account that was deleted",
           ),
           el("span", {}, `Given ${dateText(gift.paidAt)}`),
-          gift.appliedAt
-            ? el(
-                "span",
-                {},
-                `Applied ${dateText(gift.appliedAt)} by ${gift.appliedBy ?? "an admin"}${gift.appliedNote ? `: ${gift.appliedNote}` : ""}`,
-              )
-            : "",
+          gift.applications.length ? uses : "",
           tags,
         ),
         actions.childElementCount ? actions : "",
@@ -1718,8 +1755,8 @@ const ACTIONS = {
   prospect_added: ["Added a prospect:", "add"],
   prospect_changed: ["Changed a prospect:", "add"],
   prospect_removed: ["Removed a prospect:", "remove"],
-  gift_applied: ["Marked a gift as applied:", "add"],
-  gift_unapplied: ["Took the applied mark off a gift:", "remove"],
+  gift_applied: ["Applied a gift:", "add"],
+  gift_unapplied: ["Took back an amount applied from a gift:", "remove"],
   brand_logo_set: ["Changed the Coverdit logo", "edit"],
   brand_logo_removed: ["Went back to the original Coverdit logo", "edit"],
   prospect_logo_set: ["Added a logo to a prospect:", "add"],

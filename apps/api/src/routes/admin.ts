@@ -32,6 +32,7 @@ import { getDb } from "../db/client";
 import {
   admins,
   auditLog,
+  giftApplications,
   gifts,
   settings,
   signups,
@@ -81,24 +82,21 @@ admin.use("*", async (c, next) => {
 // Prospects and the invitations sent to them.
 // Gifts of money not tied to one place, by the city the giver chose. Only ones
 // Stripe has confirmed; one that was started and never paid is not a gift.
+// A gift that covered an item keeps the item's name even after the item is
+// deleted, so the name is what tells the two kinds apart.
+const generalGift = and(isNull(gifts.itemId), isNull(gifts.itemName));
+const moneyText = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
 admin.get("/gifts", requireAdmin, async (c) => {
   const db = getDb(c.env.DATABASE_URL);
-  // A gift that covered an item keeps the item's name even after the item is
-  // deleted, so the name is what tells the two kinds apart.
-  const general = and(
-    isNull(gifts.itemId),
-    isNull(gifts.itemName),
-    ne(gifts.status, "pending"),
-  );
-  const [sums, rows] = await Promise.all([
+  const general = and(generalGift, ne(gifts.status, "pending"));
+  const [sums, rows, uses] = await Promise.all([
     db
       .select({
         city: gifts.city,
         state: gifts.state,
         count: sql<number>`count(*)::int`,
         giftCents: sql<number>`coalesce(sum(${gifts.giftCents}), 0)::int`,
-        appliedCount: sql<number>`count(${gifts.appliedAt})::int`,
-        appliedCents: sql<number>`coalesce(sum(${gifts.giftCents}) filter (where ${gifts.appliedAt} is not null), 0)::int`,
       })
       .from(gifts)
       .where(and(general, eq(gifts.status, "paid")))
@@ -116,28 +114,61 @@ admin.get("/gifts", requireAdmin, async (c) => {
         createdAt: gifts.createdAt,
         giverEmail: users.email,
         giverName: users.name,
-        appliedAt: gifts.appliedAt,
-        appliedBy: gifts.appliedBy,
-        appliedNote: gifts.appliedNote,
       })
       .from(gifts)
       .leftJoin(users, eq(users.id, gifts.userId))
       .where(general)
       .orderBy(desc(gifts.createdAt))
       .limit(500),
+    db
+      .select({
+        id: giftApplications.id,
+        giftId: giftApplications.giftId,
+        cents: giftApplications.cents,
+        note: giftApplications.note,
+        appliedBy: giftApplications.appliedBy,
+        createdAt: giftApplications.createdAt,
+        city: gifts.city,
+        state: gifts.state,
+        status: gifts.status,
+      })
+      .from(giftApplications)
+      .innerJoin(gifts, eq(gifts.id, giftApplications.giftId))
+      .orderBy(asc(giftApplications.createdAt)),
   ]);
   const areaOf = (row: { city: string | null; state: string | null }) =>
     row.city && row.state
       ? areaText({ city: row.city, state: row.state })
       : null;
+  // What has been applied in each city, leaving out refunded gifts as the
+  // sums of what was given do.
+  const appliedIn = new Map<string | null, number>();
+  const usesOf = new Map<
+    string,
+    AdminGiftsResponse["gifts"][number]["applications"]
+  >();
+  for (const use of uses) {
+    if (use.status === "paid") {
+      const area = areaOf(use);
+      appliedIn.set(area, (appliedIn.get(area) ?? 0) + use.cents);
+    }
+    const list = usesOf.get(use.giftId) ?? [];
+    list.push({
+      id: use.id,
+      cents: use.cents,
+      note: use.note,
+      appliedBy: use.appliedBy,
+      appliedAt: use.createdAt.toISOString(),
+    });
+    usesOf.set(use.giftId, list);
+  }
   const body: AdminGiftsResponse = {
     areas: sums
       .map((row) => ({
         area: areaOf(row),
         count: row.count,
         giftCents: row.giftCents,
-        appliedCount: row.appliedCount,
-        appliedCents: row.appliedCents,
+        appliedCents: appliedIn.get(areaOf(row)) ?? 0,
       }))
       // Anywhere first, then the cities by name.
       .sort((a, b) =>
@@ -147,37 +178,32 @@ admin.get("/gifts", requireAdmin, async (c) => {
             ? 1
             : a.area.localeCompare(b.area),
       ),
-    gifts: rows.map((row) => ({
-      id: row.id,
-      area: areaOf(row),
-      giftCents: row.giftCents,
-      tipCents: row.tipCents,
-      feeCents: row.feeCents,
-      status: row.status === "refunded" ? "refunded" : "paid",
-      paidAt: (row.paidAt ?? row.createdAt).toISOString(),
-      giverEmail: row.giverEmail,
-      giverName: row.giverName,
-      appliedAt: row.appliedAt?.toISOString() ?? null,
-      appliedBy: row.appliedBy,
-      appliedNote: row.appliedNote,
-    })),
+    gifts: rows.map((row) => {
+      const applications = usesOf.get(row.id) ?? [];
+      return {
+        id: row.id,
+        area: areaOf(row),
+        giftCents: row.giftCents,
+        tipCents: row.tipCents,
+        feeCents: row.feeCents,
+        status: row.status === "refunded" ? "refunded" : "paid",
+        paidAt: (row.paidAt ?? row.createdAt).toISOString(),
+        giverEmail: row.giverEmail,
+        giverName: row.giverName,
+        appliedCents: applications.reduce((sum, one) => sum + one.cents, 0),
+        applications,
+      };
+    }),
   };
   return c.json(body);
 });
 
 const GIFT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// A gift an admin may mark: paid, and not one that covered an item.
-const appliable = (id: string) =>
-  and(
-    eq(gifts.id, id),
-    isNull(gifts.itemId),
-    isNull(gifts.itemName),
-    eq(gifts.status, "paid"),
-  );
 
-// Marks a gift as used to help someone. Only a gift that is paid and not yet
-// applied, so two admins pressing at once record it once.
+// Uses some or all of a gift to help someone. A gift can be split: each call
+// applies part of it, and together they never come to more than the gift.
+// Only a gift of money that is paid.
 admin.post("/gifts/:id/apply", requireAdmin, async (c) => {
   const id = c.req.param("id");
   if (!GIFT_ID.test(id)) return c.json({ error: "not_found" }, 404);
@@ -186,42 +212,80 @@ admin.post("/gifts/:id/apply", requireAdmin, async (c) => {
   );
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
   const note = parsed.data.note || null;
-  const [done] = await getDb(c.env.DATABASE_URL)
-    .update(gifts)
-    .set({
-      appliedAt: new Date(),
-      appliedBy: c.var.admin.email,
-      appliedNote: note,
-    })
-    .where(and(appliable(id), isNull(gifts.appliedAt)))
-    .returning({ giftCents: gifts.giftCents });
-  if (!done) return c.json({ error: "not_found" }, 404);
+  const db = getDb(c.env.DATABASE_URL);
+  const [gift] = await db
+    .select({ giftCents: gifts.giftCents })
+    .from(gifts)
+    .where(and(eq(gifts.id, id), generalGift, eq(gifts.status, "paid")));
+  if (!gift) return c.json({ error: "not_found" }, 404);
+  const applied = async () => {
+    const [row] = await db
+      .select({
+        cents: sql<number>`coalesce(sum(${giftApplications.cents}), 0)::int`,
+      })
+      .from(giftApplications)
+      .where(eq(giftApplications.giftId, id));
+    return row?.cents ?? 0;
+  };
+  const remainingCents = gift.giftCents - (await applied());
+  const cents = parsed.data.cents ?? remainingCents;
+  if (remainingCents <= 0 || cents > remainingCents) {
+    return c.json(
+      { error: "too_much", remainingCents: Math.max(0, remainingCents) },
+      409,
+    );
+  }
+  const [made] = await db
+    .insert(giftApplications)
+    .values({ giftId: id, cents, note, appliedBy: c.var.admin.email })
+    .returning({ id: giftApplications.id });
+  if (!made) return c.json({ error: "not_found" }, 404);
+  // Two admins pressing at the same moment could each have seen the same
+  // amount left. Whoever finds the gift over-applied takes their own back.
+  const total = await applied();
+  if (total > gift.giftCents) {
+    await db.delete(giftApplications).where(eq(giftApplications.id, made.id));
+    return c.json(
+      {
+        error: "too_much",
+        remainingCents: Math.max(0, gift.giftCents - (total - cents)),
+      },
+      409,
+    );
+  }
   await recordAudit(
     c,
     c.var.admin.email,
     "gift_applied",
     id,
-    `$${(done.giftCents / 100).toFixed(2)}${note ? `: ${note}` : ""}`,
+    `${moneyText(cents)} of ${moneyText(gift.giftCents)}${note ? `: ${note}` : ""}`,
   );
   return c.json({ ok: true });
 });
 
-// Takes the mark off again, for one made by mistake.
-admin.delete("/gifts/:id/apply", requireAdmin, async (c) => {
+// Takes one use of a gift back, for one recorded by mistake.
+admin.delete("/gifts/:id/apply/:applicationId", requireAdmin, async (c) => {
   const id = c.req.param("id");
-  if (!GIFT_ID.test(id)) return c.json({ error: "not_found" }, 404);
+  const applicationId = c.req.param("applicationId");
+  if (!GIFT_ID.test(id) || !GIFT_ID.test(applicationId)) {
+    return c.json({ error: "not_found" }, 404);
+  }
   const [done] = await getDb(c.env.DATABASE_URL)
-    .update(gifts)
-    .set({ appliedAt: null, appliedBy: null, appliedNote: null })
-    .where(and(eq(gifts.id, id), isNotNull(gifts.appliedAt)))
-    .returning({ giftCents: gifts.giftCents });
+    .delete(giftApplications)
+    .where(
+      and(
+        eq(giftApplications.id, applicationId),
+        eq(giftApplications.giftId, id),
+      ),
+    )
+    .returning({ cents: giftApplications.cents });
   if (!done) return c.json({ error: "not_found" }, 404);
   await recordAudit(
     c,
     c.var.admin.email,
     "gift_unapplied",
     id,
-    `$${(done.giftCents / 100).toFixed(2)}`,
+    moneyText(done.cents),
   );
   return c.json({ ok: true });
 });

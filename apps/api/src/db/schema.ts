@@ -115,12 +115,6 @@ export const gifts = pgTable("gifts", {
   // in. Both null means anywhere.
   city: text("city"),
   state: text("state"),
-  // Set by an admin once a gift not tied to an item has been used to help
-  // someone: when, which admin, and a short note of what it went to. The note
-  // is for the books and never names the person helped.
-  appliedAt: timestamp("applied_at", { withTimezone: true }),
-  appliedBy: text("applied_by"),
-  appliedNote: text("applied_note"),
   status: text("status").notNull().default("pending"), // "pending" | "paid" | "refunded"
   stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
   // The charge that paid for it, which a business's payout is drawn from.
@@ -130,6 +124,26 @@ export const gifts = pgTable("gifts", {
     .notNull()
     .defaultNow(),
 });
+
+// Each time an admin uses some or all of a gift of money to help someone. A
+// gift can be split across several of these; together they never come to more
+// than the gift. The note says what it went to and never names who received it.
+export const giftApplications = pgTable(
+  "gift_applications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    giftId: uuid("gift_id")
+      .notNull()
+      .references(() => gifts.id, { onDelete: "cascade" }),
+    cents: integer("cents").notNull(),
+    note: text("note"),
+    appliedBy: text("applied_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("gift_applications_gift_idx").on(table.giftId)],
+);
 
 // One row per Stripe event already handled, so webhook retries are ignored.
 export const stripeEvents = pgTable("stripe_events", {

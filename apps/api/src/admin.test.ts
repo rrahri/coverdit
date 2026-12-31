@@ -748,12 +748,11 @@ describe("deleting people and sign-ups", () => {
     const body = (await (
       await call("/admin/api/gifts", { cookie })
     ).json()) as {
-      areas: object[];
+      areas: { area: string | null; appliedCents: number }[];
       gifts: {
         id: string;
-        appliedAt: string | null;
-        appliedBy: string | null;
-        appliedNote: string | null;
+        appliedCents: number;
+        applications: { id: string; cents: number; note: string | null }[];
         area: string | null;
         giftCents: number;
         status: string;
@@ -767,14 +766,12 @@ describe("deleting people and sign-ups", () => {
         area: null,
         count: 2,
         giftCents: 1700,
-        appliedCount: 0,
         appliedCents: 0,
       },
       {
         area: "Atlanta, GA",
         count: 2,
         giftCents: 3500,
-        appliedCount: 0,
         appliedCents: 0,
       },
     ]);
@@ -791,30 +788,60 @@ describe("deleting people and sign-ups", () => {
       giverEmail: null,
     });
 
-    // Marking a gift as applied: an admin only, once, with a note of what it
-    // went to. It comes off the city's "still to apply".
+    // Applying a gift: an admin only, all of it or part of it, with a note of
+    // what it went to. It comes off the city's "still to apply".
     const big = body.gifts.find((one) => one.giftCents === 2500);
     const refunded = body.gifts.find((one) => one.status === "refunded");
-    const apply = (id: string | undefined, who = cookie, note = "Two meals") =>
-      call(`/admin/api/gifts/${id}/apply`, { body: { note }, cookie: who });
-    expect((await apply(big?.id, "")).status).toBe(401);
-    expect((await apply(big?.id, cookie, "x".repeat(201))).status).toBe(400);
+    const apply = (
+      id: string | undefined,
+      send: { cents?: number; note?: string } = {},
+      who = cookie,
+    ) => call(`/admin/api/gifts/${id}/apply`, { body: send, cookie: who });
+    const list = async () =>
+      (await (
+        await call("/admin/api/gifts", { cookie })
+      ).json()) as typeof body;
+    expect((await apply(big?.id, {}, "")).status).toBe(401);
+    expect((await apply(big?.id, { note: "x".repeat(201) })).status).toBe(400);
+    expect((await apply(big?.id, { cents: 0 })).status).toBe(400);
     expect((await apply(refunded?.id)).status).toBe(404);
     expect((await apply(crypto.randomUUID())).status).toBe(404);
-    expect((await apply(big?.id)).status).toBe(200);
-    expect((await apply(big?.id)).status).toBe(404);
-    const after = (await (
-      await call("/admin/api/gifts", { cookie })
-    ).json()) as typeof body;
-    expect(after.areas[1]).toMatchObject({
-      area: "Atlanta, GA",
-      giftCents: 3500,
-      appliedCount: 1,
-      appliedCents: 2500,
+    // More than the gift is refused, and says what is left.
+    const over = await apply(big?.id, { cents: 2501 });
+    expect(over.status).toBe(409);
+    expect(await over.json()).toEqual({
+      error: "too_much",
+      remainingCents: 2500,
     });
-    expect(after.gifts.find((one) => one.id === big?.id)).toMatchObject({
-      appliedBy: ADA,
-      appliedNote: "Two meals",
+
+    // Split: $10 to one person, then $5, then whatever is left.
+    expect(
+      (await apply(big?.id, { cents: 1000, note: "Two meals" })).status,
+    ).toBe(200);
+    expect((await apply(big?.id, { cents: 500 })).status).toBe(200);
+    expect((await apply(big?.id, { cents: 1001 })).status).toBe(409);
+    let now = await list();
+    expect(now.areas[1]).toEqual({
+      area: "Atlanta, GA",
+      count: 2,
+      giftCents: 3500,
+      appliedCents: 1500,
+    });
+    expect(now.gifts.find((one) => one.id === big?.id)).toMatchObject({
+      appliedCents: 1500,
+      applications: [
+        { cents: 1000, note: "Two meals", appliedBy: ADA },
+        { cents: 500, note: null, appliedBy: ADA },
+      ],
+    });
+    expect((await apply(big?.id, { note: "A haircut" })).status).toBe(200);
+    expect((await apply(big?.id)).status).toBe(409);
+    now = await list();
+    const applied = now.gifts.find((one) => one.id === big?.id);
+    expect(applied?.appliedCents).toBe(2500);
+    expect(applied?.applications[2]).toMatchObject({
+      cents: 1000,
+      note: "A haircut",
     });
     const log = async () =>
       (
@@ -823,24 +850,27 @@ describe("deleting people and sign-ups", () => {
         }
       ).entries;
     expect(
-      (await log()).find((one) => one.action === "gift_applied"),
-    ).toMatchObject({ target: big?.id, detail: "$25.00: Two meals" });
+      (await log())
+        .filter((one) => one.action === "gift_applied")
+        .map((one) => one.detail),
+    ).toContain("$10.00 of $25.00: Two meals");
 
-    // And taking the mark off again, for one made by mistake.
-    const undo = (who: string) =>
-      call(`/admin/api/gifts/${big?.id}/apply`, {
+    // Taking one amount back, for one recorded by mistake.
+    const undo = (useId: string | undefined, who = cookie) =>
+      call(`/admin/api/gifts/${big?.id}/apply/${useId}`, {
         method: "DELETE",
         cookie: who,
       });
-    expect((await undo("")).status).toBe(401);
-    expect((await undo(cookie)).status).toBe(200);
-    expect((await undo(cookie)).status).toBe(404);
-    const undone = (await (
-      await call("/admin/api/gifts", { cookie })
-    ).json()) as typeof body;
-    expect(
-      undone.gifts.find((one) => one.id === big?.id)?.appliedAt,
-    ).toBeNull();
+    const first = applied?.applications[0]?.id;
+    expect((await undo(first, "")).status).toBe(401);
+    expect((await undo(crypto.randomUUID())).status).toBe(404);
+    expect((await undo(first)).status).toBe(200);
+    expect((await undo(first)).status).toBe(404);
+    now = await list();
+    expect(now.gifts.find((one) => one.id === big?.id)?.appliedCents).toBe(
+      1500,
+    );
+    expect(now.areas[1]?.appliedCents).toBe(1500);
     expect((await log()).some((one) => one.action === "gift_unapplied")).toBe(
       true,
     );
