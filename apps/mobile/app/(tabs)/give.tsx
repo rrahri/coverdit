@@ -107,7 +107,18 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
   const [error, setError] = useState<string | null>(null);
   const [thanks, setThanks] = useState<string | null>(null);
   // An item on a place's wall, or money not tied to any wall.
-  const [mode, setMode] = useState<"item" | "amount">("item");
+  // Until the giver chooses, the screen opens on an item when some place has
+  // one to cover, and on any amount when none does, so paying is never greyed
+  // out with nothing to pick.
+  const [chosenMode, setMode] = useState<"item" | "amount" | null>(null);
+  const [noneReady, setNoneReady] = useState(false);
+  useEffect(() => {
+    api
+      .givePlaces()
+      .then((body) => setNoneReady(!body.places.some((place) => place.ready)))
+      .catch(() => {});
+  }, []);
+  const mode = chosenMode ?? (noneReady ? "amount" : "item");
   // Money not tied to a wall may be given to a city, or left for anywhere.
   const { account } = useSession();
   const [cities, setCities] = useState<GiftArea[]>([]);
@@ -404,6 +415,12 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
         </RiseIn>
       ) : null}
 
+      {mode === "item" && !item ? (
+        <Txt kind="soft">
+          Choose something to cover first, or switch to Any amount above to give
+          without choosing a place.
+        </Txt>
+      ) : null}
       {wallet ? (
         <PlatformPayButton
           // Apple allows its "Donate" wording only for nonprofits it has approved, so
