@@ -7,6 +7,7 @@ import {
   CreateGiftResponseSchema,
   GUEST_HEADER,
   GiftsResponseSchema,
+  GivePlacesResponseSchema,
   ManagedWallsResponseSchema,
   MerchantsResponseSchema,
   PayoutLinkResponseSchema,
@@ -152,6 +153,7 @@ async function request<T>(
 const live = {
   config: () => request(AppConfigSchema, "/app-config"),
   merchants: () => request(MerchantsResponseSchema, "/merchants"),
+  givePlaces: () => request(GivePlacesResponseSchema, "/give/places"),
   suggestAddress: (query: string) =>
     request(
       AddressSuggestResponseSchema,
