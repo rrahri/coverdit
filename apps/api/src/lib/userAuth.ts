@@ -1,14 +1,14 @@
-import type { Account } from "@coverdit/shared";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import type { Context, MiddlewareHandler } from "hono";
 import { getDb } from "../db/client";
 import { userSessions, users } from "../db/schema";
 import type { Env } from "../env";
 import { randomToken, sha256Hex } from "./passwords";
+import type { SessionUser } from "./persona";
 
 export type UserEnv = {
   Bindings: Env;
-  Variables: { user: Account };
+  Variables: { user: SessionUser };
 };
 
 const SESSION_DAYS = 90;
@@ -36,7 +36,7 @@ export async function startUserSession(env: Env, userId: string) {
 // out but do a little more for someone signed in.
 export async function currentUser<E extends { Bindings: Env }>(
   c: Context<E>,
-): Promise<Account | null> {
+): Promise<SessionUser | null> {
   const token = bearerToken(c);
   if (!token) return null;
   const [row] = await getDb(c.env.DATABASE_URL)

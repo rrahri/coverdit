@@ -2,12 +2,14 @@ import {
   AccountSchema,
   AddressSuggestResponseSchema,
   AppConfigSchema,
+  type BusinessRole,
   type CreateGiftRequest,
   CreateGiftResponseSchema,
   GUEST_HEADER,
   GiftsResponseSchema,
   ManagedWallsResponseSchema,
   MerchantsResponseSchema,
+  PayoutLinkResponseSchema,
   type Pickup,
   type PushTokenInput,
   type RedeemInviteRequest,
@@ -18,10 +20,14 @@ import {
   SignupPrefillStatusSchema,
   type SignupRequest,
   SignupResponseSchema,
+  type StaffAddInput,
+  StaffAddResponseSchema,
+  StaffResponseSchema,
   TicketSchema,
   TicketsResponseSchema,
   WallItemCreatedSchema,
   type WallItemInput,
+  WallPaymentsResponseSchema,
   WallResponseSchema,
 } from "@coverdit/shared";
 import { DEMO, demoApi } from "./demo";
@@ -211,6 +217,35 @@ const live = {
     request<void>(null, `/business/walls/${wallId}/pickup`, {
       method: "DELETE",
     }),
+  // The team, for a business's admins.
+  team: (wallId: string) =>
+    request(StaffResponseSchema, `/business/walls/${wallId}/team`),
+  addToTeam: (wallId: string, body: StaffAddInput) =>
+    request(StaffAddResponseSchema, `/business/walls/${wallId}/team`, { body }),
+  setTeamRole: (wallId: string, userId: string, role: BusinessRole) =>
+    request(StaffResponseSchema, `/business/walls/${wallId}/team/${userId}`, {
+      method: "PUT",
+      body: { role },
+    }),
+  removeFromTeam: (wallId: string, userId: string) =>
+    request(StaffResponseSchema, `/business/walls/${wallId}/team/${userId}`, {
+      method: "DELETE",
+    }),
+  cancelTeamInvite: (wallId: string, inviteId: string) =>
+    request(
+      StaffResponseSchema,
+      `/business/walls/${wallId}/invites/${inviteId}`,
+      { method: "DELETE" },
+    ),
+  // The money side, for a business's admins.
+  payments: (wallId: string) =>
+    request(WallPaymentsResponseSchema, `/business/walls/${wallId}/payments`),
+  payoutLink: (wallId: string) =>
+    request(
+      PayoutLinkResponseSchema,
+      `/business/walls/${wallId}/payout-account`,
+      { body: {} },
+    ),
   handOver: (wallId: string, code: string) =>
     request(RedeemTicketResponseSchema, `/business/walls/${wallId}/redeem`, {
       body: { code },

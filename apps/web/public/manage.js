@@ -40,7 +40,22 @@
     code_not_found: "That code is not for this place, or it was already used.",
     code_expired: "That code ran out of time. The item is back on the wall.",
     invalid_request: "Check what you entered and try again.",
+    not_allowed: "Only an admin of the business can do that.",
+    last_admin:
+      "A business needs at least one admin. Make someone else an admin first.",
+    payouts_not_available:
+      "Payouts are not switched on yet. Coverdit will let you know when they open.",
   };
+  // What someone may do when the API did not say: everything, as before roles.
+  const ALL = {
+    items: true,
+    stock: true,
+    pickup: true,
+    logo: true,
+    team: true,
+    payments: true,
+  };
+  const can = (wall) => wall.can ?? ALL;
 
   // One call to the API as the signed-in person. A session that has ended sends
   // the page back to signing in.
@@ -415,6 +430,17 @@
         }),
       );
     });
+    if (!can(wall).pickup) {
+      card.append(
+        summary,
+        el(
+          "p",
+          { className: "note" },
+          "An admin of the business sets these times.",
+        ),
+      );
+      return card;
+    }
     card.append(el("div", { className: "manage-row" }, summary, change), form);
     return card;
   }
@@ -731,52 +757,56 @@
               { className: "note" },
               "Paused: neighbors cannot cover more.",
             ),
-        el(
-          "div",
-          { className: "manage-stock" },
-          el("span", {}, "Put up by you, free to the person:"),
-          less,
-          el("strong", {}, String(item.ownStock)),
-          more,
-        ),
-        el(
-          "div",
-          { className: "manage-actions" },
-          button("Change", () => {
-            edit.hidden = !edit.hidden;
-          }),
-          item.media
-            ? button(`Remove the ${item.media.kind}`, () =>
+        can(wall).stock
+          ? el(
+              "div",
+              { className: "manage-stock" },
+              el("span", {}, "Put up by you, free to the person:"),
+              less,
+              el("strong", {}, String(item.ownStock)),
+              more,
+            )
+          : null,
+        !can(wall).items
+          ? null
+          : el(
+              "div",
+              { className: "manage-actions" },
+              button("Change", () => {
+                edit.hidden = !edit.hidden;
+              }),
+              item.media
+                ? button(`Remove the ${item.media.kind}`, () =>
+                    run(() =>
+                      call(`/business/items/${item.id}/media`, {
+                        method: "DELETE",
+                      }),
+                    ),
+                  )
+                : null,
+              button(item.active ? "Pause" : "Unpause", () =>
                 run(() =>
-                  call(`/business/items/${item.id}/media`, {
-                    method: "DELETE",
+                  call(`/business/items/${item.id}`, {
+                    method: "PUT",
+                    body: {
+                      name: item.name,
+                      description: item.description || undefined,
+                      priceCents: item.priceCents,
+                      active: !item.active,
+                    },
                   }),
                 ),
-              )
-            : null,
-          button(item.active ? "Pause" : "Unpause", () =>
-            run(() =>
-              call(`/business/items/${item.id}`, {
-                method: "PUT",
-                body: {
-                  name: item.name,
-                  description: item.description || undefined,
-                  priceCents: item.priceCents,
-                  active: !item.active,
-                },
+              ),
+              button("Remove", () => {
+                if (confirm(`Remove ${item.name} from the wall?`)) {
+                  run(() =>
+                    call(`/business/items/${item.id}`, { method: "DELETE" }),
+                  );
+                }
               }),
             ),
-          ),
-          button("Remove", () => {
-            if (confirm(`Remove ${item.name} from the wall?`)) {
-              run(() =>
-                call(`/business/items/${item.id}`, { method: "DELETE" }),
-              );
-            }
-          }),
-        ),
-        chooser.node,
-        edit,
+        can(wall).items ? chooser.node : null,
+        can(wall).items ? edit : null,
       ),
     );
   }
@@ -828,12 +858,296 @@
     );
   }
 
+  // ---- Money, for the business's admins ----
+  const PAYOUT = {
+    not_available: [
+      "Payouts are not switched on yet",
+      "Coverdit is still setting up payouts to businesses. Nothing is needed from you now. When they open, you will add your bank details here and what neighbors paid for is sent to you.",
+      null,
+    ],
+    not_set_up: [
+      "Add your payout account",
+      "Tell us where to send what neighbors pay for. Your bank details go to Stripe, our payments partner, never to Coverdit.",
+      "Set up payouts",
+    ],
+    pending: [
+      "Your payout account is being checked",
+      "Stripe is checking the details you gave. This usually takes a day or two.",
+      "Finish or change the details",
+    ],
+    ready: [
+      "Your payout account is ready",
+      "What neighbors pay for is sent to the bank account you gave.",
+      "Change the payout account",
+    ],
+  };
+  const PAID = {
+    waiting: "Waiting on the wall",
+    held: "Being held for someone",
+    handed_over: "Handed over",
+  };
+  function moneyCard(wall) {
+    const card = el(
+      "section",
+      { className: "manage-card" },
+      el("h3", {}, "Money"),
+    );
+    const body = el("div", {}, el("p", { className: "note" }, "Loading…"));
+    card.append(body);
+    call(`/business/walls/${wall.id}/payments`)
+      .then((data) => {
+        const [title, words, action] =
+          PAYOUT[data.account.status] ?? PAYOUT.not_available;
+        const problem = el("p", { className: "form-error", hidden: true });
+        const open = action
+          ? el("button", { type: "button", className: "btn btn-navy" }, action)
+          : null;
+        open?.addEventListener("click", async () => {
+          problem.hidden = true;
+          open.disabled = true;
+          try {
+            const { url } = await call(
+              `/business/walls/${wall.id}/payout-account`,
+              { body: {} },
+            );
+            location.assign(url);
+          } catch (err) {
+            if (err.message === "signed_out") return;
+            problem.textContent =
+              PROBLEMS[err.message] ?? "That did not open. Please try again.";
+            problem.hidden = false;
+            open.disabled = false;
+          }
+        });
+        // Money, so nothing reads "Free" as a price does.
+        const money = (cents) => `$${(cents / 100).toFixed(2)}`;
+        const line = (label, cents) =>
+          el(
+            "div",
+            { className: "manage-row" },
+            el("span", {}, label),
+            el("strong", {}, money(cents)),
+          );
+        body.replaceChildren(
+          el("h4", {}, title),
+          el("p", { className: "note" }, words),
+          ...(open ? [open] : []),
+          problem,
+          el("h4", {}, "Paid for by neighbors"),
+          line("Handed over", data.handedOverCents),
+          line("Still waiting on your wall", data.waitingCents),
+          line("Sent to your bank", data.paidOutCents),
+          el(
+            "p",
+            { className: "note" },
+            "At each item's menu price. Items you put up yourself are free to the person and are not counted.",
+          ),
+          el("h4", {}, "Latest"),
+          data.recent.length
+            ? el(
+                "ul",
+                { className: "manage-list" },
+                data.recent.map((row) =>
+                  el(
+                    "li",
+                    { className: "manage-row" },
+                    el(
+                      "span",
+                      {},
+                      el("strong", {}, row.itemName),
+                      ` · ${PAID[row.status] ?? ""}, ${new Date(row.at).toLocaleDateString()}`,
+                    ),
+                    el("strong", {}, money(row.amountCents)),
+                  ),
+                ),
+              )
+            : el(
+                "p",
+                { className: "note" },
+                "Nothing yet. When a neighbor pays for something on your wall, it shows up here.",
+              ),
+        );
+      })
+      .catch((err) => {
+        if (err.message === "signed_out") return;
+        body.replaceChildren(
+          el(
+            "p",
+            { className: "note" },
+            "We could not load your payments. Reload the page to try again.",
+          ),
+        );
+      });
+    return card;
+  }
+
+  // ---- The team, for the business's admins ----
+  const ROLE = { admin: "Admin", employee: "Employee" };
+  function teamCard(wall) {
+    const list = el("ul", { className: "manage-list" });
+    const status = el("p", { role: "status" });
+    const say = (text, bad = false) => {
+      status.textContent = text;
+      status.className = bad ? "form-error" : "note";
+    };
+    const button = (label, action) => {
+      const node = el(
+        "button",
+        { type: "button", className: "btn-link" },
+        label,
+      );
+      node.addEventListener("click", action);
+      return node;
+    };
+    const change = async (path, options, done) => {
+      say("");
+      try {
+        const data = await call(path, options);
+        show(data);
+        if (done) say(done(data));
+        return true;
+      } catch (err) {
+        if (err.message !== "signed_out") {
+          say(PROBLEMS[err.message] ?? "That did not save. Try again.", true);
+        }
+        return false;
+      }
+    };
+    const base = `/business/walls/${wall.id}`;
+    function show(data) {
+      list.replaceChildren(
+        ...data.members.map((member) =>
+          el(
+            "li",
+            { className: "manage-row" },
+            el(
+              "span",
+              {},
+              el("strong", {}, member.name ?? member.email),
+              member.you ? " (you)" : "",
+              ` · ${ROLE[member.role]}${member.name ? `, ${member.email}` : ""}`,
+            ),
+            member.you
+              ? null
+              : el(
+                  "span",
+                  { className: "manage-actions" },
+                  button(
+                    member.role === "admin" ? "Make employee" : "Make admin",
+                    () =>
+                      change(`${base}/team/${member.userId}`, {
+                        method: "PUT",
+                        body: {
+                          role: member.role === "admin" ? "employee" : "admin",
+                        },
+                      }),
+                  ),
+                  button("Remove", () => {
+                    if (confirm(`Take ${member.email} off the team?`)) {
+                      change(`${base}/team/${member.userId}`, {
+                        method: "DELETE",
+                      });
+                    }
+                  }),
+                ),
+          ),
+        ),
+        ...data.invites.map((invite) =>
+          el(
+            "li",
+            { className: "manage-row" },
+            el(
+              "span",
+              {},
+              el("strong", {}, invite.email),
+              ` · invited as ${ROLE[invite.role].toLowerCase()}, code good until ${new Date(invite.expiresAt).toLocaleDateString()}`,
+            ),
+            button("Cancel", () =>
+              change(`${base}/invites/${invite.id}`, { method: "DELETE" }),
+            ),
+          ),
+        ),
+      );
+    }
+    const email = el("input", {
+      type: "email",
+      maxLength: 254,
+      autocomplete: "off",
+      placeholder: "Their email address",
+      ariaLabel: "Email of the person to add",
+    });
+    const role = el(
+      "select",
+      { ariaLabel: "What they will be" },
+      el("option", { value: "employee" }, "Employee"),
+      el("option", { value: "admin" }, "Admin"),
+    );
+    const form = el(
+      "form",
+      { className: "manage-row", noValidate: true },
+      email,
+      role,
+      el("button", { type: "submit", className: "btn btn-navy" }, "Add"),
+    );
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const value = email.value.trim();
+      if (!value) return email.focus();
+      const mistyped = window.coverditEmailProblem?.(value) ?? "";
+      if (mistyped) return say(mistyped, true);
+      const added = await change(
+        `${base}/team`,
+        { body: { email: value, role: role.value } },
+        (data) =>
+          data.outcome === "added"
+            ? `${value} can sign in and work here now.`
+            : data.outcome === "invited"
+              ? `We emailed ${value} a code to set up their sign-in.`
+              : `${value} is invited, but the email could not be sent. Ask Coverdit for a code to pass on.`,
+      );
+      if (added) email.value = "";
+    });
+    call(`${base}/team`)
+      .then(show)
+      .catch((err) => {
+        if (err.message !== "signed_out") {
+          say("We could not load your team. Reload the page.", true);
+        }
+      });
+    return el(
+      "section",
+      { className: "manage-card" },
+      el("h3", {}, "Your team"),
+      el(
+        "p",
+        { className: "note" },
+        "An employee hands over tickets and sees the pickup times. An admin can also change the menu, the times, the team and the payout account.",
+      ),
+      list,
+      el("h4", {}, "Add someone"),
+      form,
+      el(
+        "p",
+        { className: "note" },
+        "Add only someone you know works here. A person with no Coverdit account yet is emailed a one-time code to set up their sign-in.",
+      ),
+      status,
+    );
+  }
+
   function wallSection(wall) {
     const adding = itemForm(wall, null);
     return el(
       "article",
       { className: "manage-wall" },
       el("h2", {}, wall.name),
+      el(
+        "p",
+        { className: "note" },
+        wall.role === "employee"
+          ? "You are an employee here: you hand over tickets and see the pickup times."
+          : "You are an admin here: you run this business on Coverdit.",
+      ),
       wall.live
         ? el(
             "p",
@@ -844,8 +1158,12 @@
         : el(
             "p",
             { className: "manage-waiting" },
-            "Your wall is not public yet. Get it ready now: add what you offer and when people can pick up. People will see it once Coverdit has approved your business, and we will email you when that happens.",
+            can(wall).items
+              ? "Your wall is not public yet. Get it ready now: add what you offer and when people can pick up. People will see it once Coverdit has approved your business, and we will email you when that happens."
+              : "This wall is not public yet. People will see it once Coverdit has approved the business.",
           ),
+      // The counter comes first for the person who works it.
+      wall.live && !can(wall).items ? handOverCard(wall) : null,
       el(
         "section",
         { className: "manage-card" },
@@ -859,13 +1177,17 @@
           : el(
               "p",
               { className: "note" },
-              "Nothing yet. Add your first item below: something a neighbor can pay ahead for, like a meal, a haircut or a bag of groceries.",
+              can(wall).items
+                ? "Nothing yet. Add your first item below: something a neighbor can pay ahead for, like a meal, a haircut or a bag of groceries."
+                : "Nothing on the menu yet. An admin of the business adds items.",
             ),
-        el("h4", {}, "Add an item"),
-        adding,
+        can(wall).items ? el("h4", {}, "Add an item") : null,
+        can(wall).items ? adding : null,
       ),
       pickupCard(wall),
-      wall.live ? handOverCard(wall) : null,
+      wall.live && can(wall).items ? handOverCard(wall) : null,
+      can(wall).payments ? moneyCard(wall) : null,
+      can(wall).team ? teamCard(wall) : null,
     );
   }
 
@@ -915,9 +1237,10 @@
             : "That email and password do not match.",
         );
       }
-      const { token } = await response.json();
+      const { token, account } = await response.json();
       store.set(TOKEN, token);
       store.set(EMAIL, email);
+      store.set("coverdit.persona", account?.persona ?? null);
       await load();
     } catch {
       fail("We could not reach Coverdit. Check your connection.");
@@ -928,6 +1251,7 @@
   $("manage-signout").addEventListener("click", () => {
     const token = store.get(TOKEN);
     store.set(TOKEN, null);
+    store.set("coverdit.persona", null);
     if (token) {
       fetch("/auth/sign-out", {
         method: "POST",

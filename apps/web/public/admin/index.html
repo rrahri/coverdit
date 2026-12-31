@@ -282,6 +282,16 @@
                 <label for="app-invite-days">Days a sign-in code lasts (1 to 30)</label>
                 <input id="app-invite-days" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
               </div>
+              <p class="note">
+                Who sees what once signed in. A business's admin runs it: the
+                menu, pickup times, the team and the money. An employee works
+                the counter: tickets, and seeing the times.
+              </p>
+              <label class="switch"><input type="checkbox" id="app-persona-lock" /> Someone who works at a business sees only the business side of the app once signed in. Off lets them also give and claim as a neighbor</label>
+              <label class="switch"><input type="checkbox" id="app-team-on" /> Let a business's admins add employees and other admins themselves</label>
+              <label class="switch"><input type="checkbox" id="app-employee-stock" /> Let employees put the business's own items on the wall and take them down</label>
+              <label class="switch"><input type="checkbox" id="app-employee-pickup" /> Let employees change the pickup times</label>
+              <label class="switch"><input type="checkbox" id="app-business-money" /> Show a business's admins the money screens: what neighbors paid for, and the payout account. Payouts themselves are not switched on yet</label>
               <label class="switch"><input type="checkbox" id="app-prefill-on" /> Let a business fill in the sign-up form from its website</label>
               <div class="field">
                 <label for="app-prefill-limit">Most websites to read in a day (0 to 5000)</label>

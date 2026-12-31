@@ -25,23 +25,15 @@ export default function AccountScreen() {
   const [gifts, setGifts] = useState<Gift[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // Whether an admin has let this account manage a business's wall.
-  const [manages, setManages] = useState(false);
+  // Someone who works at a business, here only because Coverdit lets them use
+  // both sides of the app.
+  const manages = account?.persona === "business";
 
   // Each visit, so a gift just made shows up once Stripe confirms it.
   useFocusEffect(
     useCallback(() => {
-      if (!account) {
-        setManages(false);
-        return setGifts(null);
-      }
+      if (!account) return setGifts(null);
       let current = true;
-      api
-        .myWalls()
-        .then((body) => {
-          if (current) setManages(body.walls.length + body.pending.length > 0);
-        })
-        .catch(() => {});
       api
         .gifts()
         .then((body) => {

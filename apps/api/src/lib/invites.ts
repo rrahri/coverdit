@@ -1,4 +1,5 @@
 import {
+  type BusinessRole,
   INVITE_CODE_LENGTH,
   type RedeemInviteRequest,
   type WallInvite,
@@ -21,6 +22,7 @@ import { emailProvider, sendEmail } from "./email";
 import { businessInvite } from "./emails/businessInvite";
 import { logger } from "./logger";
 import { hashPassword, sha256Hex } from "./passwords";
+import { roleFrom } from "./persona";
 
 const MAX_WRONG_CODES = 5;
 // Letters and digits that are hard to mix up when read out over the phone.
@@ -58,7 +60,14 @@ export async function invitesOf(
 // it is not emailed; it is never stored or logged.
 export async function createInvite(
   env: Env,
-  invite: { signupId: string; email: string; send: boolean; approved: boolean },
+  invite: {
+    signupId: string;
+    email: string;
+    send: boolean;
+    approved: boolean;
+    // What the person will be at the business. An admin unless said otherwise.
+    role?: BusinessRole;
+  },
 ): Promise<{ code: string; emailed: boolean; days: number }> {
   const db = getDb(env.DATABASE_URL);
   const [{ business }, site] = await Promise.all([
@@ -70,6 +79,7 @@ export async function createInvite(
     (byte) => ALPHABET[byte % ALPHABET.length],
   ).join("");
   const fresh = {
+    role: invite.role ?? "admin",
     codeHash: await inviteHash(invite.email, code),
     failedAttempts: 0,
     expiresAt: new Date(Date.now() + business.inviteDays * 86_400_000),
@@ -197,7 +207,11 @@ export async function redeemInvite(
   }
   await db
     .insert(wallManagers)
-    .values({ signupId: invite.signupId, userId: account.id })
+    .values({
+      signupId: invite.signupId,
+      userId: account.id,
+      role: roleFrom(invite.role),
+    })
     .onConflictDoNothing();
   await db
     .update(wallInvites)

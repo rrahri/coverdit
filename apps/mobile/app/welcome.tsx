@@ -139,6 +139,16 @@ export default function Welcome() {
                 Own a business? Sign it up
               </Txt>
             </PressScale>
+            <PressScale
+              disabled={busy}
+              onPress={() => router.push("/manage")}
+              accessibilityRole="link"
+              style={styles.business}
+            >
+              <Txt kind="strong" style={styles.businessText}>
+                Work at a business? Sign in
+              </Txt>
+            </PressScale>
           </RiseIn>
         </ScrollView>
       </WelcomeVideo>

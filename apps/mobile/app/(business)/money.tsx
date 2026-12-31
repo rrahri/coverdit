@@ -1,0 +1,185 @@
+import type { WallPayment, WallPaymentsResponse } from "@coverdit/shared";
+import { PressScale, SkeletonHandoff } from "@coverdit/ui";
+import { useFocusEffect } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
+import { useCallback, useState } from "react";
+import { View } from "react-native";
+import { BusinessScreen } from "../../components/BusinessScreen";
+import { Txt } from "../../components/Txt";
+import { ApiError, api } from "../../lib/api";
+import { usd } from "../../lib/format";
+import { shared } from "../../lib/styles";
+
+const STATUS: Record<WallPayment["status"], string> = {
+  waiting: "Waiting on the wall",
+  held: "Being held for someone",
+  handed_over: "Handed over",
+};
+
+// What each state of the payout account means, and what the button says.
+const ACCOUNT: Record<
+  WallPaymentsResponse["account"]["status"],
+  { title: string; words: string; button: string | null }
+> = {
+  not_available: {
+    title: "Payouts are not switched on yet",
+    words:
+      "Coverdit is still setting up payouts to businesses. Nothing is needed from you now. When they open, you will add your bank details here and what neighbors paid for is sent to you.",
+    button: null,
+  },
+  not_set_up: {
+    title: "Add your payout account",
+    words:
+      "Tell us where to send what neighbors pay for. Your bank details go to Stripe, our payments partner, never to Coverdit.",
+    button: "Set up payouts",
+  },
+  pending: {
+    title: "Your payout account is being checked",
+    words:
+      "Stripe is checking the details you gave. This usually takes a day or two.",
+    button: "Finish or change the details",
+  },
+  ready: {
+    title: "Your payout account is ready",
+    words: "What neighbors pay for is sent to the bank account you gave.",
+    button: "Change the payout account",
+  },
+};
+
+function Payments({ wallId }: { wallId: string }) {
+  const [data, setData] = useState<WallPaymentsResponse | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(
+    () =>
+      api
+        .payments(wallId)
+        .then((body) => {
+          setData(body);
+          setFailed(false);
+        })
+        .catch(() => setFailed(true)),
+    [wallId],
+  );
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  // Stripe's own pages collect the bank details, in the phone's browser.
+  const openAccount = async () => {
+    setNote(null);
+    setBusy(true);
+    try {
+      const { url } = await api.payoutLink(wallId);
+      await WebBrowser.openBrowserAsync(url);
+      await load();
+    } catch (err) {
+      setNote(
+        err instanceof ApiError && err.code === "payouts_not_available"
+          ? "Payouts are not switched on yet. Coverdit will let you know when they open."
+          : "That did not open. Check your connection and try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (failed && !data) {
+    return <Txt>We couldn't load your payments. Check your connection.</Txt>;
+  }
+  const account = data ? ACCOUNT[data.account.status] : null;
+  return (
+    <SkeletonHandoff loading={data === null} rows={3} rowHeight={80}>
+      {data && account ? (
+        <View style={{ gap: 14 }}>
+          <View style={shared.card} accessibilityLabel="Payout account">
+            <Txt kind="strong">{account.title}</Txt>
+            <Txt kind="soft">{account.words}</Txt>
+            {account.button ? (
+              <PressScale
+                disabled={busy}
+                onPress={() => void openAccount()}
+                accessibilityRole="button"
+                style={[shared.solid, busy && shared.off]}
+              >
+                <Txt kind="strong" style={shared.white}>
+                  {account.button}
+                </Txt>
+              </PressScale>
+            ) : null}
+            {note ? (
+              <Txt style={shared.error} accessibilityLiveRegion="assertive">
+                {note}
+              </Txt>
+            ) : null}
+          </View>
+
+          <View style={shared.card} accessibilityLabel="Totals">
+            <Txt kind="strong">Paid for by neighbors</Txt>
+            <View style={shared.row}>
+              <Txt style={shared.grow}>Handed over</Txt>
+              <Txt kind="h2">{usd(data.handedOverCents)}</Txt>
+            </View>
+            <View style={shared.row}>
+              <Txt style={shared.grow}>Still waiting on your wall</Txt>
+              <Txt kind="h2">{usd(data.waitingCents)}</Txt>
+            </View>
+            <View style={shared.row}>
+              <Txt style={shared.grow}>Sent to your bank</Txt>
+              <Txt kind="h2">{usd(data.paidOutCents)}</Txt>
+            </View>
+            <Txt kind="soft">
+              At each item's menu price. Items you put up yourself are free to
+              the person and are not counted.
+            </Txt>
+          </View>
+
+          <Txt kind="strong">Latest</Txt>
+          {data.recent.length ? (
+            data.recent.map((row) => (
+              <View
+                key={row.id}
+                accessible
+                style={[shared.row, { minHeight: 56 }]}
+              >
+                <View style={shared.grow}>
+                  <Txt kind="strong">{row.itemName}</Txt>
+                  <Txt kind="soft">
+                    {STATUS[row.status]},{" "}
+                    {new Date(row.at).toLocaleDateString()}
+                  </Txt>
+                </View>
+                <Txt kind="strong">{usd(row.amountCents)}</Txt>
+              </View>
+            ))
+          ) : (
+            <Txt kind="soft">
+              Nothing yet. When a neighbor pays for something on your wall, it
+              shows up here.
+            </Txt>
+          )}
+        </View>
+      ) : null}
+    </SkeletonHandoff>
+  );
+}
+
+// The money side, for a business's admins: the account that is paid out to, and
+// what neighbors have paid for.
+export default function Money() {
+  return (
+    <BusinessScreen title="Money">
+      {(wall) =>
+        wall.can.payments ? (
+          <Payments key={wall.id} wallId={wall.id} />
+        ) : (
+          <Txt kind="soft">An admin of the business looks after payments.</Txt>
+        )
+      }
+    </BusinessScreen>
+  );
+}

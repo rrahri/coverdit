@@ -161,7 +161,32 @@ const menus: Record<string, WallItem[]> = {
   [id(6)]: [item(601, "Bowl of soup", "With a roll.", 600, 0)],
 };
 
-const account: Account = { id: id(900), email: "ava@example.org", name: "Ava" };
+const account: Account = {
+  id: id(900),
+  email: "ava@example.org",
+  name: "Ava",
+  persona: "neighbor",
+  businessRole: null,
+};
+const staff = {
+  members: [
+    {
+      userId: id(900),
+      email: "ava@example.org",
+      name: "Ava",
+      role: "admin" as const,
+      you: true,
+    },
+    {
+      userId: id(901),
+      email: "sam@example.org",
+      name: "Sam",
+      role: "employee" as const,
+      you: false,
+    },
+  ],
+  invites: [],
+};
 
 let tickets: Ticket[] = [];
 const ticketFor = (itemId: string): Ticket => {
@@ -211,6 +236,15 @@ const managed = (): ManagedWall[] => {
       id: cafe.id,
       name: cafe.name,
       kind: "one_location",
+      role: "admin",
+      can: {
+        items: true,
+        stock: true,
+        pickup: true,
+        logo: true,
+        team: true,
+        payments: true,
+      },
       pickup: null,
       logoUrl: null,
       checklist: [
@@ -300,5 +334,40 @@ export const demoApi = {
   setStock: nothing,
   savePickup: nothing,
   clearPickup: nothing,
+  team: async () => staff,
+  addToTeam: off,
+  setTeamRole: async () => staff,
+  removeFromTeam: async () => staff,
+  cancelTeamInvite: async () => staff,
+  payments: async () => ({
+    account: { status: "not_available" as const },
+    handedOverCents: 11900,
+    waitingCents: 2550,
+    paidOutCents: 0,
+    recent: [
+      {
+        id: id(860),
+        itemName: "Breakfast plate",
+        amountCents: 850,
+        status: "handed_over" as const,
+        at: soon(-90),
+      },
+      {
+        id: id(861),
+        itemName: "Breakfast plate",
+        amountCents: 850,
+        status: "held" as const,
+        at: soon(-200),
+      },
+      {
+        id: id(862),
+        itemName: "Coffee",
+        amountCents: 300,
+        status: "waiting" as const,
+        at: soon(-60 * 20),
+      },
+    ],
+  }),
+  payoutLink: off,
   handOver: async () => ({ itemName: "Breakfast plate" }),
 };

@@ -1935,6 +1935,24 @@ section {
   padding: 0;
   list-style: none;
 }
+/* The team and the latest payments: one row each, with what to do at the end. */
+.manage-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.manage-list li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.manage-card select {
+  min-height: 48px;
+  border: 1.5px solid var(--field);
+  border-radius: 10px;
+  padding: 0 12px;
+  font: inherit;
+  background: #fff;
+}
 .manage-item {
   display: flex;
   gap: 14px;
@@ -1974,6 +1992,7 @@ section {
 }
 .manage input[type="text"],
 .manage input[type="time"],
+.manage-card input[type="email"],
 .manage select {
   min-height: 44px;
   padding: 8px 12px;
@@ -2033,4 +2052,13 @@ section {
 }
 .media-preview[hidden] {
   display: none;
+}
+/* On a narrow screen a row of fields, or a name beside its buttons, wraps. */
+.manage-card form.manage-row,
+.manage-list .manage-row {
+  flex-wrap: wrap;
+}
+.manage-card form.manage-row input {
+  flex: 1 1 200px;
+  min-width: 0;
 }

@@ -1,5 +1,4 @@
 import {
-  type Account,
   RedeemInviteRequestSchema,
   type SignInRequest,
   SignInRequestSchema,
@@ -24,6 +23,7 @@ import {
 import { redeemInvite } from "../lib/invites";
 import { logger } from "../lib/logger";
 import { hashPassword, sha256Hex, verifyPassword } from "../lib/passwords";
+import { type SessionUser, withPersona } from "../lib/persona";
 import {
   type UserEnv,
   bearerToken,
@@ -65,7 +65,7 @@ async function findByIdentity(env: Env, identity: VerifiedIdentity) {
 async function findOrCreate(
   env: Env,
   identity: VerifiedIdentity,
-): Promise<Account | "email_missing" | "email_in_use"> {
+): Promise<SessionUser | "email_missing" | "email_in_use"> {
   const known = await findByIdentity(env, identity);
   if (known) return known;
   if (!identity.email) return "email_missing";
@@ -119,7 +119,7 @@ type PasswordSignIn = Extract<SignInRequest, { provider: "password" }>;
 async function createWithPassword(
   env: Env,
   request: PasswordSignIn,
-): Promise<Account | "email_in_use"> {
+): Promise<SessionUser | "email_in_use"> {
   const db = getDb(env.DATABASE_URL);
   const { hash, salt } = await hashPassword(request.password);
   const [user] = await db
@@ -139,7 +139,7 @@ async function createWithPassword(
 async function checkPassword(
   env: Env,
   request: PasswordSignIn,
-): Promise<Account | null> {
+): Promise<SessionUser | null> {
   const db = getDb(env.DATABASE_URL);
   const [row] = await db
     .select({
@@ -205,7 +205,7 @@ auth.post("/sign-in", async (c) => {
     }
     const body: SignInResponse = {
       token: await startUserSession(c.env, found.id),
-      account: found,
+      account: await withPersona(c.env.DATABASE_URL, found),
     };
     return c.json(body);
   }
@@ -231,7 +231,7 @@ auth.post("/sign-in", async (c) => {
   }
   const body: SignInResponse = {
     token: await startUserSession(c.env, user.id),
-    account: user,
+    account: await withPersona(c.env.DATABASE_URL, user),
   };
   return c.json(body);
 });
@@ -255,12 +255,14 @@ auth.post("/invite", async (c) => {
   }
   const body: SignInResponse = {
     token: await startUserSession(c.env, result.account.id),
-    account: result.account,
+    account: await withPersona(c.env.DATABASE_URL, result.account),
   };
   return c.json(body);
 });
 
-auth.get("/me", requireUser, (c) => c.json(c.var.user));
+auth.get("/me", requireUser, async (c) =>
+  c.json(await withPersona(c.env.DATABASE_URL, c.var.user)),
+);
 
 auth.post("/sign-out", async (c) => {
   const token = bearerToken(c);

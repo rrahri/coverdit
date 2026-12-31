@@ -326,6 +326,8 @@ export const wallInvites = pgTable(
       .references(() => signups.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
     codeHash: text("code_hash").notNull(),
+    // What the person will be at the business once they use the code.
+    role: text("role").notNull().default("admin"), // "admin" | "employee"
     failedAttempts: integer("failed_attempts").notNull().default(0),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
@@ -349,6 +351,9 @@ export const wallManagers = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    // An admin runs the business; an employee works the counter. Everyone who
+    // managed a wall before roles existed is an admin.
+    role: text("role").notNull().default("admin"), // "admin" | "employee"
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

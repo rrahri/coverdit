@@ -11,6 +11,12 @@ const PICTURES: Record<string, ArtName> = {
   map: "map",
   give: "gives",
   account: "person",
+  // The business side.
+  today: "shop",
+  menu: "plate",
+  schedule: "calendar",
+  money: "card",
+  profile: "person",
 };
 
 // The bottom tabs. One sand-coloured pill glides to whichever is open.
@@ -19,12 +25,18 @@ export function TabBar({
   descriptors,
   emitter,
   navigateToTab,
-}: BottomTabBarProps) {
+  hidden = [],
+}: BottomTabBarProps & {
+  // Tabs left out for this person, by route name.
+  hidden?: string[];
+}) {
   const insets = useSafeAreaInsets();
-  const options = state.routes.map((route) => ({
-    value: route.name,
-    label: descriptors[route.key]?.options.title ?? route.name,
-  }));
+  const options = state.routes
+    .filter((route) => !hidden.includes(route.name))
+    .map((route) => ({
+      value: route.name,
+      label: descriptors[route.key]?.options.title ?? route.name,
+    }));
   return (
     <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
       <TapPillGlide

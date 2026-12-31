@@ -13,6 +13,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { ApiError, api, setGuestToken, setSessionToken } from "./api";
@@ -37,6 +38,9 @@ interface Session {
   signIn: (request: SignInInput) => Promise<void>;
   // Sets up a sign-in from the one-time code a business was sent, and signs in.
   acceptInvite: (request: RedeemInviteRequest) => Promise<void>;
+  // Asks the API again who this person is, after something that can change it,
+  // such as signing a business up.
+  refresh: () => Promise<void>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<void>;
 }
@@ -111,6 +115,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [finishWelcome],
   );
 
+  // Stays the same function from one render to the next, and leaves the account
+  // alone when nothing changed, so a screen may call it each time it is shown.
+  const signedIn = useRef(false);
+  signedIn.current = account !== null;
+  const refresh = useCallback(async () => {
+    if (!signedIn.current) return;
+    const next = await api.me().catch(() => null);
+    if (!next || !signedIn.current) return;
+    const text = JSON.stringify(next);
+    setAccount((now) => (now && JSON.stringify(now) === text ? now : next));
+    await SecureStore.setItemAsync(ACCOUNT, text).catch(() => {});
+  }, []);
+
   const value = useMemo<Session>(
     () => ({
       ready,
@@ -127,6 +144,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
       signIn: async (request) => begin(await api.signIn(request)),
       acceptInvite: async (request) => begin(await api.redeemInvite(request)),
+      refresh,
       signOut: async () => {
         // Best effort: the phone forgets the session even with no connection.
         await forgetPush();
@@ -138,7 +156,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         await forget();
       },
     }),
-    [ready, account, welcomed, guest, begin, finishWelcome, forget],
+    [ready, account, welcomed, guest, begin, finishWelcome, forget, refresh],
   );
   return (
     <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
