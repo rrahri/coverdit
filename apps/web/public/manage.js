@@ -44,7 +44,7 @@
     last_admin:
       "A business needs at least one admin. Make someone else an admin first.",
     payouts_not_available:
-      "Payouts are not switched on yet. Coverdit will let you know when they open.",
+      "Payouts could not be opened just now. Please try again later, or ask Coverdit.",
   };
   // What someone may do when the API did not say: everything, as before roles.
   const ALL = {
@@ -913,7 +913,7 @@
     ],
     ready: [
       "Your payout account is ready",
-      "What neighbors pay for is sent to the bank account you gave.",
+      "You are paid for each covered item when you hand it over. Stripe then sends it on to the bank account you gave.",
       "Change the payout account",
     ],
   };
@@ -921,6 +921,7 @@
     waiting: "Waiting on the wall",
     held: "Being held for someone",
     handed_over: "Handed over",
+    paid_out: "Paid to you",
   };
   function moneyCard(wall) {
     const card = el(
@@ -972,7 +973,7 @@
           el("h4", {}, "Paid for by neighbors"),
           line("Handed over", data.handedOverCents),
           line("Still waiting on your wall", data.waitingCents),
-          line("Sent to your bank", data.paidOutCents),
+          line("Paid to you so far", data.paidOutCents),
           el(
             "p",
             { className: "note" },

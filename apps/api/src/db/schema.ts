@@ -113,6 +113,8 @@ export const gifts = pgTable("gifts", {
   quantity: integer("quantity").notNull().default(1),
   status: text("status").notNull().default("pending"), // "pending" | "paid" | "refunded"
   stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
+  // The charge that paid for it, which a business's payout is drawn from.
+  stripeChargeId: text("stripe_charge_id"),
   paidAt: timestamp("paid_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
@@ -172,6 +174,12 @@ export const signups = pgTable(
     // Set by an admin to put the sign-up away without deleting it. A hidden
     // organization is off the home page and the map whatever else is set.
     hiddenAt: timestamp("hidden_at", { withTimezone: true }),
+    // The business's own Stripe account, where it is paid, and whether Stripe has
+    // finished checking it and will send money to its bank.
+    stripeAccountId: text("stripe_account_id"),
+    stripePayoutsReady: boolean("stripe_payouts_ready")
+      .notNull()
+      .default(false),
     // The app account that was signed in when a business sent this sign-up. Set
     // only when the row is first made, never by signing up again, so nobody can
     // attach themselves to someone else's sign-up. Approving it makes this account
@@ -308,6 +316,11 @@ export const wallUnits = pgTable(
     code: text("code"),
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     redeemedAt: timestamp("redeemed_at", { withTimezone: true }),
+    // Set once the business has been paid for handing this one over: Stripe's
+    // name for the transfer, and how much it was.
+    transferId: text("transfer_id"),
+    transferCents: integer("transfer_cents"),
+    transferredAt: timestamp("transferred_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

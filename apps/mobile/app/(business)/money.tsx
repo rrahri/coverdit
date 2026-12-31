@@ -14,6 +14,7 @@ const STATUS: Record<WallPayment["status"], string> = {
   waiting: "Waiting on the wall",
   held: "Being held for someone",
   handed_over: "Handed over",
+  paid_out: "Paid to you",
 };
 
 // What each state of the payout account means, and what the button says.
@@ -41,7 +42,8 @@ const ACCOUNT: Record<
   },
   ready: {
     title: "Your payout account is ready",
-    words: "What neighbors pay for is sent to the bank account you gave.",
+    words:
+      "You are paid for each covered item when you hand it over. Stripe then sends it on to the bank account you gave.",
     button: "Change the payout account",
   },
 };
@@ -80,7 +82,7 @@ function Payments({ wallId }: { wallId: string }) {
     } catch (err) {
       setNote(
         err instanceof ApiError && err.code === "payouts_not_available"
-          ? "Payouts are not switched on yet. Coverdit will let you know when they open."
+          ? "Payouts could not be opened just now. Please try again later, or ask Coverdit."
           : "That did not open. Check your connection and try again.",
       );
     } finally {
@@ -129,7 +131,7 @@ function Payments({ wallId }: { wallId: string }) {
               <Txt kind="h2">{usd(data.waitingCents)}</Txt>
             </View>
             <View style={shared.row}>
-              <Txt style={shared.grow}>Sent to your bank</Txt>
+              <Txt style={shared.grow}>Paid to you so far</Txt>
               <Txt kind="h2">{usd(data.paidOutCents)}</Txt>
             </View>
             <Txt kind="soft">

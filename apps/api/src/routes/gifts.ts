@@ -220,7 +220,8 @@ export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
   const result = await getDb(env.DATABASE_URL).execute(sql`
     with paid as (
       update gifts
-      set status = 'paid', paid_at = now(), stripe_payment_intent_id = ${intent.id}
+      set status = 'paid', paid_at = now(), stripe_payment_intent_id = ${intent.id},
+          stripe_charge_id = ${typeof intent.latest_charge === "string" ? intent.latest_charge : (intent.latest_charge?.id ?? null)}
       where id = ${giftId} and status = 'pending'
       returning id, item_id, quantity
     ), covered as (
