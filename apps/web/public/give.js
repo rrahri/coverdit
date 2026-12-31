@@ -219,6 +219,13 @@
           ? "No place you can give at matches that."
           : "No place is ready to give at yet. You can still give any amount.";
     show("places-none", ready.length === 0);
+    // With nowhere to choose, giving any amount is the main thing on the page,
+    // so it is a full button and not a small link under an empty list.
+    const none = places.every((option) => !option.ready);
+    $("amount-start").className = none ? "btn btn-navy" : "btn-link";
+    $("amount-start").textContent = none
+      ? "Give any amount to Coverdit"
+      : "Or give any amount, not tied to one place";
     show("places-soon-part", soon.length > 0);
     $("places-soon").replaceChildren(
       ...soon.map((option) =>
