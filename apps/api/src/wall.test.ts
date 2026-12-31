@@ -1297,6 +1297,57 @@ describe("a business getting started", () => {
     expect(body.code).toMatch(/^[A-Z2-9]{8}$/);
   });
 
+  it("lets an admin correct a mistyped email, so the email can go out again", async () => {
+    const cookie = await adminCookie();
+    await signUp();
+    const [row] = await db.select().from(schema.signups);
+    const id = row?.id ?? "";
+    // As if it had been typed wrong before such slips were refused.
+    await db.update(schema.signups).set({ email: "shop@example.con" });
+    await db.update(schema.wallInvites).set({ email: "shop@example.con" });
+    const change = (email: string, withCookie = cookie, to = id) =>
+      call(`/admin/api/signups/${to}/email`, {
+        cookie: withCookie,
+        body: { email },
+      });
+
+    expect((await change("shop@example.com", "")).status).toBe(401);
+    expect((await change("shop@example.cmo")).status).toBe(400);
+    expect(
+      (await change("shop@example.com", cookie, crypto.randomUUID())).status,
+    ).toBe(404);
+    expect((await change("Shop@Example.com")).status).toBe(200);
+    const [after] = await db.select().from(schema.signups);
+    expect(after?.email).toBe("shop@example.com");
+    // The code waiting for the wrong address is gone.
+    expect(await db.select().from(schema.wallInvites)).toHaveLength(0);
+
+    sent.length = 0;
+    const again = await json<{ emailed: boolean; email: string }>(
+      call(`/admin/api/signups/${id}/onboarding-email`, { cookie, body: {} }),
+    );
+    expect(again).toMatchObject({ emailed: true, email: "shop@example.com" });
+    expect(sent[0]?.to).toBe("shop@example.com");
+    const [invite] = await db.select().from(schema.wallInvites);
+    expect(invite?.email).toBe("shop@example.com");
+  });
+
+  it("will not give a sign-up an email another sign-up of its kind uses", async () => {
+    const cookie = await adminCookie();
+    await signUp();
+    await db.update(schema.signups).set({ email: "first@example.org" });
+    await signUp();
+    const [first] = await db
+      .select()
+      .from(schema.signups)
+      .where(eq(schema.signups.email, "first@example.org"));
+    const response = await call(`/admin/api/signups/${first?.id}/email`, {
+      cookie,
+      body: { email: "shop@example.org" },
+    });
+    expect(response.status).toBe(409);
+  });
+
   it("shows an admin a new code without emailing, unless someone already signs in", async () => {
     const cookie = await adminCookie();
     const show = (id: string) =>
