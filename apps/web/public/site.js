@@ -73,6 +73,7 @@
 
   const LINKS = [
     { href: "/#how", text: "How it works", header: true },
+    { href: "/give", text: "Give", header: true },
     { href: "/faq#businesses", text: "For businesses" },
     { href: "/map", text: "Partner map", header: true },
     { href: "/locations", text: "Locations", header: true },
@@ -174,7 +175,7 @@
           { className: "btn btn-gold", href: "/signup?for=organization" },
           "Sign up my business",
         ),
-        make("a", { href: "/signup?for=donor" }, "Sign up to give"),
+        make("a", { href: "/give" }, "Give now"),
         make(
           "a",
           { href: "/signup?for=user" },
