@@ -34,7 +34,11 @@ import { createSignup } from "./routes/signups";
 import { getSiteSettings } from "./routes/siteSettings";
 import { stripeWebhook } from "./routes/stripe";
 import { getWall, getWallMedia, ticketRoutes, wallRoutes } from "./routes/wall";
-import { appleAppSiteAssociation, assetLinks } from "./routes/wellKnown";
+import {
+  appleAppSiteAssociation,
+  applePayDomainAssociation,
+  assetLinks,
+} from "./routes/wellKnown";
 
 export const app = new Hono<{ Bindings: Env }>();
 
@@ -98,6 +102,10 @@ app.route("/admin/api", admin);
 app.post("/webhooks/stripe", stripeWebhook);
 app.get("/.well-known/apple-app-site-association", appleAppSiteAssociation);
 app.get("/.well-known/assetlinks.json", assetLinks);
+app.get(
+  "/.well-known/apple-developer-merchantid-domain-association.txt",
+  applePayDomainAssociation,
+);
 
 // Anything without a route above is a website file, or a 404 from the file store.
 // Pages that moved into the FAQ. Kept so links already shared still work.
