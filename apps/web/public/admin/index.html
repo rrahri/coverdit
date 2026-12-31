@@ -232,6 +232,10 @@
               </div>
               <label class="switch"><input type="checkbox" id="app-scan-on" /> Show a QR code on tickets, and let a business scan it with the camera</label>
               <label class="switch"><input type="checkbox" id="app-pickup-on" /> Refuse a claim made outside the pickup days and times a business has set</label>
+              <div class="field">
+                <label for="app-last-claim">Stop taking claims this many minutes before a business's pickup ends for the day (0 to 120). A ticket never lasts past the end of pickup</label>
+                <input id="app-last-claim" type="text" inputmode="numeric" maxlength="3" autocomplete="off" />
+              </div>
               <label class="switch"><input type="checkbox" id="app-guest-on" /> People can claim without an account</label>
               <div class="field">
                 <label for="app-guest-hold">Minutes an item is held for someone without an account</label>

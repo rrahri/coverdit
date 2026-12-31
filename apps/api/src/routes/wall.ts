@@ -9,6 +9,7 @@ import {
   type WallItemMedia,
   type WallMediaType,
   type WallResponse,
+  pickupClosesAt,
   pickupLines,
   pickupOpenAt,
 } from "@coverdit/shared";
@@ -77,6 +78,9 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
     .limit(1);
   if (!place) return c.json({ error: "not_found" }, 404);
   const pickup = storedPickup(place.pickup);
+  const now = new Date();
+  const { wall: rules } = await readAppSettings(c.env.DATABASE_URL);
+  const closes = rules.pickupTimesEnforced ? pickupClosesAt(pickup, now) : null;
 
   const rows = await db
     .select({
@@ -124,7 +128,12 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
     pickup: {
       lines: pickupLines(pickup),
       note: pickup?.note ?? "",
-      openNow: pickupOpenAt(pickup, new Date()),
+      openNow: pickupOpenAt(pickup, now),
+      closesAt: closes?.at.toISOString() ?? null,
+      closesClock: closes?.clock ?? null,
+      claimableNow:
+        !closes ||
+        closes.at.getTime() - now.getTime() >= rules.lastClaimMinutes * 60_000,
     },
   };
   c.header("Cache-Control", await listCacheControl(c.env.DATABASE_URL));
@@ -327,8 +336,18 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
   if (!item) return c.json({ error: "not_found" }, 404);
   // Holding an item when nobody can hand it over only keeps it from someone else.
   const pickup = storedPickup(item.pickup);
-  if (wall.pickupTimesEnforced && !pickupOpenAt(pickup, new Date())) {
+  const now = new Date();
+  if (wall.pickupTimesEnforced && !pickupOpenAt(pickup, now)) {
     return c.json({ error: "pickup_closed", lines: pickupLines(pickup) }, 409);
+  }
+  // The same for someone signed in and for a guest: a ticket is never good after
+  // pickup ends for the day, and none is given with too little time left to use.
+  const closes = wall.pickupTimesEnforced ? pickupClosesAt(pickup, now) : null;
+  if (
+    closes &&
+    closes.at.getTime() - now.getTime() < wall.lastClaimMinutes * 60_000
+  ) {
+    return c.json({ error: "pickup_closing", lines: pickupLines(pickup) }, 409);
   }
 
   const lastDay = gt(wallUnits.claimedAt, new Date(Date.now() - 86_400_000));
@@ -361,6 +380,12 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
     }
   }
 
+  const heldUntil = new Date(
+    Math.min(
+      Date.now() + limits.holdMinutes * 60_000,
+      closes?.at.getTime() ?? Number.POSITIVE_INFINITY,
+    ),
+  );
   // One statement, so two people tapping at once can never get the same unit.
   const [held] = await db
     .update(wallUnits)
@@ -369,7 +394,7 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
       heldBy: guest ? null : (claimer as { userId: string }).userId,
       heldByGuest: guest?.guest ?? null,
       heldByNet: guest?.net ?? null,
-      heldUntil: new Date(Date.now() + limits.holdMinutes * 60_000),
+      heldUntil,
       code: ticketCode(),
       claimedAt: new Date(),
     })
@@ -392,7 +417,7 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
     c,
     pushToManagers(c.env, "claimToBusiness", item.signupId, {
       title: "Someone claimed an item",
-      body: `${item.name}. They have ${limits.holdMinutes} minutes to pick it up.`,
+      body: `${item.name}. They have ${Math.max(1, Math.round((heldUntil.getTime() - Date.now()) / 60_000))} minutes to pick it up.`,
       url: "/manage",
     }),
   );

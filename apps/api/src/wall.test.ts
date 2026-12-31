@@ -833,6 +833,9 @@ describe("when a business hands items over", () => {
       lines: ["Any time we are open"],
       note: "",
       openNow: true,
+      closesAt: null,
+      closesClock: null,
+      claimableNow: true,
     });
 
     const days = {
@@ -926,6 +929,71 @@ describe("when a business hands items over", () => {
       },
     });
     expect((await claim()).status).toBe(201);
+  });
+
+  it("never gives a ticket that outlasts pickup, signed in or as a guest", async () => {
+    const { wallId, owner, addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 500 });
+    await stock(soup, 3);
+    const neighbor = await person("neighbor@example.org");
+    const guest = { "x-coverdit-guest": "g".repeat(40) };
+    const asNeighbor = () =>
+      call(`/wall/items/${soup}/claim`, {
+        method: "POST",
+        token: neighbor.token,
+      });
+    const asGuest = () =>
+      call(`/wall/items/${soup}/claim`, { method: "POST", headers: guest });
+    const rules = (lastClaimMinutes: number) =>
+      db
+        .insert(schema.settings)
+        .values({
+          key: "app",
+          value: {
+            ...DEFAULT_APP_SETTINGS,
+            wall: { ...DEFAULT_APP_SETTINGS.wall, lastClaimMinutes },
+          },
+        })
+        .onConflictDoUpdate({
+          target: schema.settings.key,
+          set: {
+            value: {
+              ...DEFAULT_APP_SETTINGS,
+              wall: { ...DEFAULT_APP_SETTINGS.wall, lastClaimMinutes },
+            },
+          },
+        });
+    // Pickup ends five minutes from now. Too close to midnight to say so: skip.
+    const clock = new Date();
+    const minute = clock.getUTCHours() * 60 + clock.getUTCMinutes();
+    if (minute + 6 >= 1440) return;
+    const ends = minute + 5;
+    await save(wallId, owner.token, {
+      days: week({ open: true, from: null, to: ends }),
+      timeZone: "UTC",
+    });
+    type Open = {
+      pickup: { openNow: boolean; closesAt: string; claimableNow: boolean };
+    };
+    const seen = await json<Open>(call(`/merchants/${wallId}/wall`));
+    expect(seen.pickup).toMatchObject({ openNow: true, claimableNow: false });
+    const closes = new Date(seen.pickup.closesAt).getTime();
+    expect(closes - Date.now()).toBeLessThanOrEqual(5 * 60_000);
+
+    // With ten minutes asked for and five left, nobody gets a ticket.
+    for (const claim of [asNeighbor, asGuest]) {
+      const refused = await claim();
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ error: "pickup_closing" });
+    }
+    // Allowed right up to the end, a ticket still stops when pickup does.
+    await rules(0);
+    for (const claim of [asNeighbor, asGuest]) {
+      const made = await claim();
+      expect(made.status).toBe(201);
+      const ticket = (await made.json()) as { expiresAt: string };
+      expect(new Date(ticket.expiresAt).getTime()).toBeLessThanOrEqual(closes);
+    }
   });
 });
 

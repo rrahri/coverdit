@@ -505,6 +505,10 @@ export const WallSettingsSchema = z.object({
   // Refuse a claim made outside the days and times a business set for pickup.
   // Off still shows the times.
   pickupTimesEnforced: z.boolean().default(true),
+  // Stop taking claims this many minutes before pickup ends for the day, so
+  // nobody is handed a ticket they have no time to use. A ticket never lasts
+  // past the end of pickup, whatever this is.
+  lastClaimMinutes: z.number().int().min(0).max(120).default(10),
   // Show a QR code on a ticket, and let a business scan it with the camera. Off
   // leaves the code to be read and typed.
   scanEnabled: z.boolean().default(true),
@@ -872,7 +876,22 @@ export function pickupLines(pickup: Pickup | null): string[] {
 // Whether the rules allow a pickup at this moment. With no rules, or no time zone
 // to read the clock in, the answer is yes.
 export function pickupOpenAt(pickup: Pickup | null, when: Date): boolean {
-  if (!pickup?.timeZone) return true;
+  const here = clockAt(pickup, when);
+  if (!here) return true;
+  const { rule, now } = here;
+  if (!rule.open) return false;
+  return (
+    (rule.from === null || now >= rule.from) &&
+    (rule.to === null || now < rule.to)
+  );
+}
+// Today's rule and the minutes since midnight, on the business's own clock. Null
+// when there are no rules or no time zone to read the clock in.
+function clockAt(
+  pickup: Pickup | null,
+  when: Date,
+): { rule: PickupDayRule; now: number; seconds: number } | null {
+  if (!pickup?.timeZone) return null;
   let parts: Intl.DateTimeFormatPart[];
   try {
     parts = new Intl.DateTimeFormat("en-US", {
@@ -880,28 +899,51 @@ export function pickupOpenAt(pickup: Pickup | null, when: Date): boolean {
       weekday: "short",
       hour: "2-digit",
       minute: "2-digit",
+      second: "2-digit",
       hourCycle: "h23",
     }).formatToParts(when);
   } catch {
-    return true;
+    return null;
   }
   const part = (type: string) =>
     parts.find((piece) => piece.type === type)?.value ?? "";
   const day = part("weekday").toLowerCase().slice(0, 3) as PickupDay;
   const rule = pickup.days[day];
-  if (!rule) return true;
-  if (!rule.open) return false;
-  const now = Number(part("hour")) * 60 + Number(part("minute"));
-  return (
-    (rule.from === null || now >= rule.from) &&
-    (rule.to === null || now < rule.to)
-  );
+  if (!rule) return null;
+  return {
+    rule,
+    now: Number(part("hour")) * 60 + Number(part("minute")),
+    seconds: Number(part("second")),
+  };
+}
+// When today's pickup ends, for a moment that is inside the rules: the instant,
+// and the time on the business's own clock, such as "5:00 PM". Null when pickup
+// is closed, or when the business gave no end time for today, so that nothing is
+// known about when it shuts.
+export function pickupClosesAt(
+  pickup: Pickup | null,
+  when: Date,
+): { at: Date; clock: string } | null {
+  const here = clockAt(pickup, when);
+  if (!here?.rule.open || here.rule.to === null) return null;
+  if (!pickupOpenAt(pickup, when)) return null;
+  const left = (here.rule.to - here.now) * 60 - here.seconds;
+  return {
+    at: new Date(Math.floor(when.getTime() / 1000) * 1000 + left * 1000),
+    clock: pickupClock(here.rule.to),
+  };
 }
 // What a wall tells the public about pickup.
 export const WallPickupSchema = z.object({
   lines: z.array(z.string()),
   note: z.string().default(""),
   openNow: z.boolean().default(true),
+  // When today's pickup ends, if the business gave an end time and pickup is open
+  // now: the instant, and the time on the business's clock ("5:00 PM").
+  closesAt: z.string().nullable().default(null),
+  closesClock: z.string().nullable().default(null),
+  // False when it is too close to closing to claim anything more today.
+  claimableNow: z.boolean().default(true),
 });
 
 export const WallResponseSchema = z.object({

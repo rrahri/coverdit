@@ -1266,6 +1266,10 @@ const APP_FIELDS = [
     "the percent chosen at first (it must be one of the choices)",
   ],
   ["wall.holdMinutes", "how long a claim is held (5 to 1440 minutes)"],
+  [
+    "wall.lastClaimMinutes",
+    "how long before pickup ends claims stop (0 to 120 minutes)",
+  ],
   ["wall.maxActiveTickets", "how many a person may hold at once (1 to 5)"],
   ["wall.maxClaimsPerDay", "the claims a person may make in a day (1 to 20)"],
   [
@@ -1323,6 +1327,7 @@ async function loadApp() {
   $("app-scan-on").checked = wall.scanEnabled;
   $("app-guest-on").checked = wall.guestClaimsEnabled;
   $("app-pickup-on").checked = wall.pickupTimesEnforced;
+  $("app-last-claim").value = wall.lastClaimMinutes;
   $("app-guest-hold").value = wall.guestHoldMinutes;
   $("app-guest-per-day").value = wall.guestMaxClaimsPerDay;
   $("app-guest-per-net").value = wall.guestMaxClaimsPerNetworkPerDay;
@@ -1369,6 +1374,7 @@ $("app-form").addEventListener("submit", async (event) => {
       scanEnabled: $("app-scan-on").checked,
       guestClaimsEnabled: $("app-guest-on").checked,
       pickupTimesEnforced: $("app-pickup-on").checked,
+      lastClaimMinutes: number($("app-last-claim").value),
       guestHoldMinutes: number($("app-guest-hold").value),
       guestMaxClaimsPerDay: number($("app-guest-per-day").value),
       guestMaxClaimsPerNetworkPerDay: number($("app-guest-per-net").value),

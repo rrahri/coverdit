@@ -28,6 +28,8 @@ function claimProblem(err: unknown): string {
       return "You have reached today's limit. Try again tomorrow.";
     case "account_needed":
       return "Claiming needs an account right now. Sign in to claim this.";
+    case "pickup_closing":
+      return "Pickup is about to end for today, so there is no time left to collect this. Come back at one of its pickup times.";
     case "pickup_closed":
       return "This place is not handing items over right now. Come back at one of its pickup times.";
     case "claims_off":
@@ -120,7 +122,13 @@ export default function Wall() {
         <View style={shared.notice}>
           <View style={shared.grow}>
             <Txt kind="strong">
-              {wall.pickup.openNow ? "Pickup" : "Pickup is closed right now"}
+              {!wall.pickup.openNow
+                ? "Pickup is closed right now"
+                : !wall.pickup.claimableNow
+                  ? `Pickup ends at ${wall.pickup.closesClock} today, too soon to claim now`
+                  : wall.pickup.closesClock
+                    ? `Pickup: today until ${wall.pickup.closesClock}`
+                    : "Pickup"}
             </Txt>
             {wall.pickup.lines.map((line) => (
               <Txt key={line}>{line}</Txt>
