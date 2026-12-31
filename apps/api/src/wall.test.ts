@@ -1297,6 +1297,41 @@ describe("a business getting started", () => {
     expect(body.code).toMatch(/^[A-Z2-9]{8}$/);
   });
 
+  it("shows an admin a new code without emailing, unless someone already signs in", async () => {
+    const cookie = await adminCookie();
+    const show = (id: string) =>
+      json<{ emailed: boolean; code: string | null; hasManager: boolean }>(
+        call(`/admin/api/signups/${id}/onboarding-email`, {
+          cookie,
+          body: { showCode: true },
+        }),
+      );
+    await signUp();
+    const [row] = await db.select().from(schema.signups);
+    const id = row?.id ?? "";
+    sent.length = 0;
+
+    const shown = await show(id);
+    expect(shown).toMatchObject({ emailed: false, hasManager: false });
+    expect(shown.code).toMatch(/^[A-Z2-9]{8}$/);
+    expect(sent).toHaveLength(0);
+    // Never in the audit log.
+    const log = await db.select().from(schema.auditLog);
+    expect(JSON.stringify(log)).not.toContain(shown.code ?? "x");
+
+    // The code sets up the sign-in; after that there is none to show.
+    const redeemed = await call("/auth/invite", {
+      body: {
+        email: "shop@example.org",
+        code: shown.code,
+        password: "correct horse",
+      },
+    });
+    expect(redeemed.status).toBe(200);
+    expect(await show(id)).toMatchObject({ code: null, hasManager: true });
+    expect(sent).toHaveLength(0);
+  });
+
   it("links a sign-up to the account that sent it, and approval makes it the manager", async () => {
     const cookie = await adminCookie();
     const owner = await person("owner@example.org");

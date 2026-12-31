@@ -6,6 +6,7 @@ import {
   type AdminUser,
   AppSettingsSchema,
   type AuditEntry,
+  OnboardingEmailInputSchema,
   SiteSettingsSchema,
   type WallManager,
   WallManagerInputSchema,
@@ -518,6 +519,10 @@ admin.post("/signups/:id/onboarding-email", requireAdmin, async (c) => {
     .where(and(eq(signups.id, id), eq(signups.kind, "organization")))
     .limit(1);
   if (!place) return c.json({ error: "not_found" }, 404);
+  const asked = OnboardingEmailInputSchema.safeParse(
+    await c.req.json().catch(() => ({})),
+  );
+  const showCode = asked.success && asked.data.showCode;
   const [managers, site] = await Promise.all([
     managersOf(c.env.DATABASE_URL, id),
     readSiteSettings(c.env.DATABASE_URL),
@@ -527,9 +532,21 @@ admin.post("/signups/:id/onboarding-email", requireAdmin, async (c) => {
     organizationName: place.name ?? "",
     contactEmail: site.contactEmail,
   };
-  let emailed: boolean;
+  let emailed = false;
   let code: string | null = null;
-  if (managers.length > 0) {
+  if (showCode) {
+    // Nothing is emailed. A code only makes sense while nobody signs in for the
+    // business; otherwise the page is told there is none to show.
+    if (managers.length === 0) {
+      const invite = await createInvite(c.env, {
+        signupId: id,
+        email: place.email,
+        send: false,
+        approved: Boolean(place.approvedAt),
+      });
+      code = invite.code;
+    }
+  } else if (managers.length > 0) {
     // Someone already signs in for this business, so no code is needed.
     emailed = await sendEmail(
       c.env,
@@ -572,11 +589,13 @@ admin.post("/signups/:id/onboarding-email", requireAdmin, async (c) => {
     c.var.admin.email,
     "onboarding_email_resent",
     id,
-    `${place.email} for ${place.name ?? "a business"}${code ? ", with a new code" : ""}${emailed ? "" : ", not emailed"}`,
+    `${place.email} for ${place.name ?? "a business"}${code ? ", with a new code" : ""}${showCode ? ", code shown to the admin" : emailed ? "" : ", not emailed"}`,
   );
   return c.json({
     email: place.email,
     emailed,
+    // True when someone already signs in for the business, so no code exists.
+    hasManager: managers.length > 0,
     // Shown once, only when a code was made and could not be emailed.
     code: emailed ? null : code,
     invites: await invitesOf(c.env.DATABASE_URL, id),
