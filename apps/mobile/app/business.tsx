@@ -1,9 +1,14 @@
 import {
+  LOGO_MAX_BYTES,
+  LogoTypeSchema,
+  type LogoUpload,
   type MerchantCategory,
   type OrganizationType,
   SignupRequestSchema,
 } from "@coverdit/shared";
 import { PressScale, RiseIn, StepProgress, colors, radius } from "@coverdit/ui";
+import { Image } from "expo-image";
+import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, TextInput, View } from "react-native";
@@ -11,6 +16,7 @@ import { AddressField } from "../components/AddressField";
 import { Screen } from "../components/Screen";
 import { Txt } from "../components/Txt";
 import { ApiError, api } from "../lib/api";
+import { useConfig } from "../lib/config";
 import { useSession } from "../lib/session";
 import { shared } from "../lib/styles";
 
@@ -208,6 +214,36 @@ export default function Business() {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  // The logo goes with the form, as it does on the website.
+  const logoAllowed = useConfig().config.settings.business.logoUploadEnabled;
+  const [logo, setLogo] = useState<(LogoUpload & { uri: string }) | null>(null);
+  const [logoProblem, setLogoProblem] = useState<string | null>(null);
+  const chooseLogo = async () => {
+    setLogoProblem(null);
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      // A square crop and a small file: a logo is shown small.
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.3,
+      base64: true,
+    }).catch(() => null);
+    const file = result?.assets?.[0];
+    if (!file) return;
+    const type = LogoTypeSchema.safeParse(file.mimeType ?? "image/jpeg");
+    if (!file.base64 || !type.success) {
+      return setLogoProblem(
+        "We could not use that picture. Choose a PNG or JPG.",
+      );
+    }
+    // Three bytes travel as four characters.
+    if (file.base64.length > Math.ceil(LOGO_MAX_BYTES / 3) * 4) {
+      return setLogoProblem(
+        'That picture is too large to send with the form. Crop it closer or choose a smaller one. You can also add it after you send this, under "Your business".',
+      );
+    }
+    setLogo({ type: type.data, data: file.base64, uri: file.uri });
+  };
 
   const optional = (text: string) => text.trim() || undefined;
   const check = () =>
@@ -227,6 +263,7 @@ export default function Business() {
       websiteUrl: optional(websiteUrl),
       description: optional(description),
       hours: optional(hours),
+      logo: logo ? { type: logo.type, data: logo.data } : undefined,
       source: "app",
     });
   // What is wrong with the answers, by field. `only` keeps it to one step.
@@ -552,10 +589,56 @@ export default function Business() {
               setDescription,
               { maxLength: 140 },
             )}
-            <Txt kind="soft">
-              Shown on the map. You can add your logo after you send this, under
-              "Your business".
-            </Txt>
+            <Txt kind="soft">Shown on the map.</Txt>
+            {logoAllowed ? (
+              <View style={{ gap: 8 }}>
+                <Txt kind="strong">Your logo (optional)</Txt>
+                {logo ? (
+                  <Image
+                    source={{ uri: logo.uri }}
+                    style={{ width: 96, height: 96, borderRadius: radius }}
+                    contentFit="cover"
+                    accessibilityLabel="The logo you chose"
+                  />
+                ) : null}
+                <View style={shared.row}>
+                  <PressScale
+                    disabled={busy}
+                    onPress={() => void chooseLogo()}
+                    style={shared.outline}
+                  >
+                    <Txt kind="strong">
+                      {logo ? "Choose a different one" : "Add your logo"}
+                    </Txt>
+                  </PressScale>
+                  {logo ? (
+                    <PressScale
+                      disabled={busy}
+                      accessibilityLabel="Remove logo"
+                      onPress={() => setLogo(null)}
+                      style={shared.outline}
+                    >
+                      <Txt kind="soft">Remove</Txt>
+                    </PressScale>
+                  ) : null}
+                </View>
+                {logoProblem ? (
+                  <Txt style={shared.error} accessibilityLiveRegion="assertive">
+                    {logoProblem}
+                  </Txt>
+                ) : (
+                  <Txt kind="soft">
+                    A square picture works best. You can change it later under
+                    "Your business".
+                  </Txt>
+                )}
+              </View>
+            ) : (
+              <Txt kind="soft">
+                You can add your logo after you send this, under "Your
+                business".
+              </Txt>
+            )}
           </>
         ) : null}
       </RiseIn>
