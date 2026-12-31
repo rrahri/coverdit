@@ -364,6 +364,7 @@ function mapControls(signup) {
 
 // Who may manage this business's wall from the app. Opens on demand, so the list of
 // sign-ups does not ask the server about every business.
+const ROLE_WORDS = { admin: "an admin", employee: "an employee" };
 function managerControls(signup) {
   const wrap = el("div", { className: "managers" });
   const open = el(
@@ -380,6 +381,13 @@ function managerControls(signup) {
     placeholder: "Their email address",
   });
   email.setAttribute("aria-label", "Email of the person to add");
+  const role = el(
+    "select",
+    {},
+    el("option", { value: "admin" }, "Admin"),
+    el("option", { value: "employee" }, "Employee"),
+  );
+  role.setAttribute("aria-label", "What they will be at the business");
   const noEmail = el("input", { type: "checkbox" });
   const codeBox = el("p", { className: "invite-code", hidden: true });
   const waiting = el("ul", { className: "managers-list" });
@@ -418,7 +426,7 @@ function managerControls(signup) {
           el(
             "span",
             {},
-            `${invite.email} (invited; code good until ${new Date(invite.expiresAt).toLocaleDateString()})`,
+            `${invite.email} (invited as ${ROLE_WORDS[invite.role] ?? "an admin"}; code good until ${new Date(invite.expiresAt).toLocaleDateString()})`,
           ),
           cancel,
         );
@@ -449,17 +457,49 @@ function managerControls(signup) {
                 notify("That did not save. Try again.", true);
               }
             });
+            const other = person.role === "employee" ? "admin" : "employee";
+            const swap = el(
+              "button",
+              { type: "button", className: "btn btn-outline" },
+              other === "admin" ? "Make admin" : "Make employee",
+            );
+            swap.addEventListener("click", async () => {
+              swap.disabled = true;
+              const result = await api(
+                `/signups/${signup.id}/managers/${person.userId}`,
+                { method: "PUT", body: { role: other } },
+              );
+              if (result.ok) {
+                show(result.data.managers, result.data.invites);
+                return notify(
+                  `${person.email} is now ${ROLE_WORDS[other]} here.`,
+                );
+              }
+              swap.disabled = false;
+              notify(
+                result.status === 409
+                  ? "A business needs at least one admin. Make someone else an admin first, or remove this person."
+                  : "That did not save. Try again.",
+                true,
+              );
+            });
             return el(
               "li",
               {},
               el(
                 "span",
                 {},
-                person.email,
+                el(
+                  "strong",
+                  {},
+                  person.role === "employee" ? "Employee" : "Admin",
+                ),
+                ` · ${person.email}`,
                 person.emailChecked
                   ? ""
                   : " (signs in with a password; nobody has checked this email)",
               ),
+              swap,
               remove,
             );
           })
@@ -482,7 +522,7 @@ function managerControls(signup) {
     if (!value) return email.focus();
     add.disabled = true;
     const result = await api(`/signups/${signup.id}/managers`, {
-      body: { email: value, showCode: noEmail.checked },
+      body: { email: value, showCode: noEmail.checked, role: role.value },
     });
     add.disabled = false;
     codeBox.hidden = true;
@@ -496,7 +536,9 @@ function managerControls(signup) {
     show(result.data.managers, result.data.invites);
     const invited = result.data.invited;
     if (!invited) {
-      return notify(`${value} can now manage this wall in the app, under You.`);
+      return notify(
+        `${value} is now ${ROLE_WORDS[role.value]} here, and sees the business side of the app once signed in.`,
+      );
     }
     if (invited.emailed) {
       return notify(
@@ -666,11 +708,11 @@ function managerControls(signup) {
     el(
       "p",
       { className: "note" },
-      "These people can add items and prices, put up their own, and hand over what people claim. Add only someone you know belongs to the business. If they have no app account yet, they are sent a one-time code to set up their sign-in.",
+      "An admin runs the business on Coverdit: the menu, pickup times, the team and the money. An employee works the counter: hands over what people claim and sees the pickup times. Add only someone you know belongs to the business. If they have no app account yet, they are sent a one-time code to set up their sign-in.",
     ),
     list,
     waiting,
-    el("div", { className: "managers-add" }, email, add),
+    el("div", { className: "managers-add" }, email, role, add),
     el(
       "label",
       { className: "switch" },
@@ -1414,6 +1456,7 @@ const ACTIONS = {
     "Cancelled an invitation to manage a wall:",
     "remove",
   ],
+  wall_manager_role_changed: ["Changed what someone is at a business:", "add"],
   wall_manager_removed: ["Stopped an app account managing a wall:", "remove"],
 };
 

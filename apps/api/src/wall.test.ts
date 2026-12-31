@@ -1110,6 +1110,7 @@ describe("an admin naming who manages a wall", () => {
         userId: owner.id,
         email: "owner@example.org",
         name: null,
+        role: "admin",
         emailChecked: false,
       },
     ]);
@@ -2347,6 +2348,76 @@ describe("who someone is at a business", () => {
       }),
     );
     expect(left.invites).toHaveLength(0);
+  });
+
+  it("lets an admin of Coverdit see and change what someone is at a business", async () => {
+    const setup = await call("/admin/api/setup", {
+      body: {
+        email: ADMIN,
+        password: "a long enough password",
+        setupCode: env.ADMIN_SETUP_CODE,
+      },
+    });
+    const entry = setup.ok
+      ? setup
+      : await call("/admin/api/login", {
+          body: { email: ADMIN, password: "a long enough password" },
+        });
+    const cookie = (entry.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const { wallId, owner } = await managedWall();
+    const sam = await person("sam@example.org");
+    type People = {
+      managers: { userId: string; email: string; role: string }[];
+      invites: { email: string; role: string }[];
+    };
+    const path = `/admin/api/signups/${wallId}/managers`;
+    const role = (userId: string, to: string, withCookie = cookie) =>
+      call(`${path}/${userId}`, {
+        method: "PUT",
+        cookie: withCookie,
+        body: { role: to },
+      });
+
+    // Added as an employee; an invitation carries its role too.
+    const added = await json<People>(
+      call(path, {
+        cookie,
+        body: { email: "sam@example.org", role: "employee" },
+      }),
+    );
+    expect(added.managers.find((m) => m.userId === sam.id)?.role).toBe(
+      "employee",
+    );
+    expect(added.managers.find((m) => m.userId === owner.id)?.role).toBe(
+      "admin",
+    );
+    const invited = await json<People>(
+      call(path, {
+        cookie,
+        body: { email: "new@example.org", role: "employee", showCode: true },
+      }),
+    );
+    expect(invited.invites).toMatchObject([
+      { email: "new@example.org", role: "employee" },
+    ]);
+
+    expect((await role(sam.id, "admin", "")).status).toBe(401);
+    expect((await role(sam.id, "boss")).status).toBe(400);
+    expect((await role(crypto.randomUUID(), "admin")).status).toBe(404);
+    // The only admin stays one.
+    expect((await role(owner.id, "employee")).status).toBe(409);
+    const promoted = await json<People>(role(sam.id, "admin"));
+    expect(promoted.managers.every((m) => m.role === "admin")).toBe(true);
+    expect((await role(owner.id, "employee")).status).toBe(200);
+    // The business's own screens follow at once.
+    expect(
+      (await call(`/business/walls/${wallId}/team`, { token: owner.token }))
+        .status,
+    ).toBe(403);
+    const log = await db.select().from(schema.auditLog);
+    expect(
+      log.filter((row) => row.action === "wall_manager_role_changed"),
+    ).toHaveLength(2);
   });
 
   it("shows an admin what neighbors paid for, and says payouts are not on yet", async () => {

@@ -1119,6 +1119,12 @@ export const PayoutLinkResponseSchema = z.object({ url: z.string().url() });
 export const WallManagerInputSchema = z.object({
   email: newEmail,
   showCode: z.boolean().default(false),
+  // What the person will be at the business.
+  role: BusinessRoleSchema.default("admin"),
+});
+// An admin of Coverdit changing what someone is at a business.
+export const WallManagerRoleInputSchema = z.object({
+  role: BusinessRoleSchema,
 });
 // What an admin sends to correct the address on a sign-up that was mistyped.
 export const SignupEmailInputSchema = z.object({ email: newEmail });
@@ -1132,6 +1138,7 @@ export const INVITE_CODE_LENGTH = 8;
 export const WallInviteSchema = z.object({
   id: z.string().uuid(),
   email: z.string(),
+  role: BusinessRoleSchema.default("admin"),
   expiresAt: z.string(),
 });
 export type WallInvite = z.infer<typeof WallInviteSchema>;
@@ -1146,6 +1153,7 @@ export const WallManagerSchema = z.object({
   userId: z.string().uuid(),
   email: z.string(),
   name: z.string().nullable(),
+  role: BusinessRoleSchema.default("admin"),
   // True when Apple or Google vouches for the email. An account made with only a
   // password could have been made by anyone who typed that address.
   emailChecked: z.boolean(),
