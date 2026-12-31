@@ -333,6 +333,13 @@ export const AdminUserSchema = z.object({
 });
 export type AdminUser = z.infer<typeof AdminUserSchema>;
 
+// What an amount of a gift went to: helping a person, or kept to help run
+// Coverdit. Either way the money is already in Coverdit's Stripe balance; this
+// is the record of what it was for. A gift given for a city is only ever for
+// a person there.
+export const GiftPurposeSchema = z.enum(["person", "coverdit"]);
+export type GiftPurpose = z.infer<typeof GiftPurposeSchema>;
+
 // Gifts of money not tied to one place, as an admin sees them: by the city the
 // giver chose, or "anywhere" when they chose none (`area` null).
 export const AdminGiftSchema = z.object({
@@ -353,6 +360,7 @@ export const AdminGiftSchema = z.object({
     z.object({
       id: z.string().uuid(),
       cents: z.number().int(),
+      purpose: GiftPurposeSchema,
       note: z.string().nullable(),
       appliedBy: z.string(),
       appliedAt: z.string(),
@@ -365,6 +373,7 @@ export type AdminGift = z.infer<typeof AdminGiftSchema>;
 // and never who received it.
 export const ApplyGiftRequestSchema = z.object({
   cents: z.number().int().positive().optional(),
+  purpose: GiftPurposeSchema.default("person"),
   note: z.string().trim().max(200).optional(),
 });
 // What an admin sends to apply an amount from a whole city's gifts, or from
@@ -373,6 +382,7 @@ export const ApplyGiftRequestSchema = z.object({
 export const ApplyAreaRequestSchema = z.object({
   area: z.string().trim().min(1).max(120).nullable(),
   cents: z.number().int().positive(),
+  purpose: GiftPurposeSchema.default("person"),
   note: z.string().trim().max(200).optional(),
 });
 export const AdminGiftsResponseSchema = z.object({
@@ -383,12 +393,18 @@ export const AdminGiftsResponseSchema = z.object({
       area: z.string().nullable(),
       count: z.number().int(),
       giftCents: z.number().int(),
-      // How much of that an admin has applied.
+      // How much of that an admin has applied, and how much of what was
+      // applied was kept to help run Coverdit.
       appliedCents: z.number().int(),
+      coverditCents: z.number().int(),
     }),
   ),
   // The latest, newest first.
   gifts: z.array(AdminGiftSchema),
+  // What givers added on top to help run Coverdit, over every paid gift of
+  // any kind. It is Coverdit's already and needs no applying.
+  extraCents: z.number().int(),
+  extraCount: z.number().int(),
 });
 export type AdminGiftsResponse = z.infer<typeof AdminGiftsResponseSchema>;
 

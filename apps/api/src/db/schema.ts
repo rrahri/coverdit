@@ -136,6 +136,9 @@ export const giftApplications = pgTable(
       .notNull()
       .references(() => gifts.id, { onDelete: "cascade" }),
     cents: integer("cents").notNull(),
+    // "person": it helped someone. "coverdit": kept to help run Coverdit,
+    // which only a gift with no city may be.
+    purpose: text("purpose").notNull().default("person"),
     note: text("note"),
     appliedBy: text("applied_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
