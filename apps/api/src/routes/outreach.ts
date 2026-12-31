@@ -1,12 +1,14 @@
 import {
   type AppSettings,
   EmailLogoTypeSchema,
+  type OutreachFunnel,
   type OutreachRefusal,
   type OutreachRow,
   OutreachSendInputSchema,
   type OutreachTarget,
   OutreachTargetSchema,
   ProspectInputSchema,
+  ProspectLogoLinkSchema,
   SignupPrefillRequestSchema,
   UnsubscribeInputSchema,
   type WantedPlacesResponse,
@@ -15,6 +17,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { getDb } from "../db/client";
 import {
+  auditLog,
   outreachOptOuts,
   outreachSends,
   prospectInterest,
@@ -25,9 +28,10 @@ import type { Env } from "../env";
 import { type AdminEnv, recordAudit, requireAdmin } from "../lib/adminAuth";
 import { sendEmail } from "../lib/email";
 import { businessOutreach } from "../lib/emails/businessOutreach";
+import { logger } from "../lib/logger";
 import { logoHeaders } from "../lib/logo";
 import { randomToken, sha256Hex } from "../lib/passwords";
-import { prefillFromWebsite } from "../lib/prefill";
+import { fetchPublic, prefillFromWebsite, safeUrl } from "../lib/prefill";
 import { type UserEnv, currentUser, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import { forgetFile, looksLike } from "./business";
@@ -208,11 +212,13 @@ function blocked(
 
 // The email for one business. The unsubscribe link here is a stand-in when the
 // admin is only looking; a real one is made at the moment of sending.
-async function emailFor(env: Env, target: Target, unsubscribeUrl: string) {
-  const [{ outreach }, site] = await Promise.all([
-    readAppSettings(env.DATABASE_URL),
-    readSiteSettings(env.DATABASE_URL),
-  ]);
+// `sentBefore` is how many this address has already had.
+function emailFor(
+  { outreach, site }: Mailing,
+  target: Target,
+  sentBefore: number,
+  unsubscribeUrl: string,
+) {
   return businessOutreach({
     to: target.email,
     flavor: target.stage === "applied" ? "applied" : "not_started",
@@ -220,6 +226,8 @@ async function emailFor(env: Env, target: Target, unsubscribeUrl: string) {
     contactName: target.contactName,
     items: target.items,
     givers: target.interested,
+    sentBefore,
+    maxEmails: outreach.maxEmails,
     opening: outreach.opening,
     // An email program fetches the picture itself, so it needs the full address.
     logoUrl: target.logoKey
@@ -230,6 +238,105 @@ async function emailFor(env: Env, target: Target, unsubscribeUrl: string) {
     unsubscribeUrl,
     contactEmail: site.contactEmail,
   });
+}
+
+// The settings every invitation in one batch is written from.
+type Mailing = {
+  outreach: AppSettings["outreach"];
+  site: Awaited<ReturnType<typeof readSiteSettings>>;
+};
+async function mailing(env: Env): Promise<Mailing> {
+  const [{ outreach }, site] = await Promise.all([
+    readAppSettings(env.DATABASE_URL),
+    readSiteSettings(env.DATABASE_URL),
+  ]);
+  return { outreach, site };
+}
+
+// Sends one invitation, if the rules allow it at this moment, and records it.
+// The history is read again here, so two sends at once cannot double up.
+// `by` is the admin who asked, or "automatic" for a follow-up sent on its own.
+async function sendOne(
+  env: Env,
+  settings: Mailing,
+  target: Target,
+  by: string,
+): Promise<OutreachRefusal | null> {
+  const history = (await histories(env, [target.email])).get(target.email);
+  const refusal = history
+    ? blocked(target, history, settings.outreach, Date.now())
+    : null;
+  if (refusal) return refusal;
+  const token = randomToken();
+  const email = emailFor(
+    settings,
+    target,
+    history?.sent ?? 0,
+    `https://coverdit.org/unsubscribe?t=${token}`,
+  );
+  if (!(await sendEmail(env, email))) return "failed";
+  const db = getDb(env.DATABASE_URL);
+  await db.insert(outreachSends).values({
+    email: target.email,
+    flavor: target.stage === "applied" ? "applied" : "not_started",
+    tokenHash: await sha256Hex(token),
+  });
+  await db.insert(auditLog).values({
+    adminEmail: by,
+    action: by === AUTOMATIC ? "outreach_followup_sent" : "outreach_sent",
+    target: target.id,
+    detail: target.organizationName,
+  });
+  return null;
+}
+
+// Who the activity log names for an email nobody pressed a button for.
+const AUTOMATIC = "automatic";
+
+// The daily follow-ups: writes again to businesses an admin has already
+// invited, where the gap has passed and the limit is not reached. It never
+// writes a first email, never throws, and stops at the day's limit.
+export async function runFollowUps(env: Env): Promise<number> {
+  try {
+    const settings = await mailing(env);
+    const { outreach } = settings;
+    if (!outreach.enabled || !outreach.followUps || !outreach.postalAddress) {
+      return 0;
+    }
+    const all = await targets(env);
+    const past = await histories(
+      env,
+      all.map((row) => row.email),
+    );
+    const now = Date.now();
+    const due = all
+      .filter((row) => {
+        const history = past.get(row.email);
+        return (
+          history &&
+          history.sent > 0 &&
+          blocked(row, history, outreach, now) === null
+        );
+      })
+      // Whoever has waited longest goes first.
+      .sort(
+        (a, b) =>
+          (past.get(a.email)?.last?.getTime() ?? 0) -
+          (past.get(b.email)?.last?.getTime() ?? 0),
+      )
+      .slice(0, outreach.followUpsPerDay);
+    let sent = 0;
+    for (const target of due) {
+      if ((await sendOne(env, settings, target, AUTOMATIC)) === null) sent++;
+    }
+    logger.info("outreach_followups", { due: due.length, sent });
+    return sent;
+  } catch (error) {
+    logger.error("outreach_followups_failed", {
+      message: error instanceof Error ? error.message : "unknown",
+    });
+    return 0;
+  }
 }
 
 // Where a prospect's logo is served. The end is the file's own random name, so
@@ -267,8 +374,23 @@ outreachAdmin.get("/prospects", requireAdmin, async (c) => {
       blocked: blocked(row, history, outreach, now),
     };
   });
+  const count = (test: (row: OutreachRow) => boolean) =>
+    rows.filter(test).length;
+  const signedUp = (row: OutreachRow) => row.stage !== "not_started";
+  const funnel: OutreachFunnel = {
+    listed: rows.length,
+    emailed: count((row) => row.emailsSent > 0),
+    applied: count((row) => row.stage === "applied"),
+    approved: count((row) => row.stage === "approved"),
+    converted: count((row) => row.emailsSent > 0 && signedUp(row)),
+    optedOut: count((row) => row.optedOut),
+    interested: rows.reduce((sum, row) => sum + row.interested, 0),
+    followUpDue: count((row) => row.emailsSent > 0 && row.blocked === null),
+  };
   return c.json({
     rows,
+    funnel,
+    followUps: outreach.followUps,
     // What stops every send, so the page can say so before anyone tries.
     ready: outreach.enabled && outreach.postalAddress !== "",
     enabled: outreach.enabled,
@@ -345,24 +467,20 @@ outreachAdmin.delete("/prospects/:id", requireAdmin, async (c) => {
   return c.json({ ok: true });
 });
 
-// Adds or replaces a prospect's logo. The picture is the request body and its
-// kind is the Content-Type header; the first bytes are checked, never the claim.
-outreachAdmin.put("/prospects/:id/logo", requireAdmin, async (c) => {
-  const id = c.req.param("id");
-  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+// Keeps a picture as a prospect's logo, in place of any it had. The first bytes
+// decide what it is, never what the sender or another website said.
+async function keepLogo(
+  c: Context<AdminEnv>,
+  id: string,
+  bytes: Uint8Array,
+  claimed: string | null,
+) {
   const bucket = c.env.MEDIA;
   if (!bucket) return c.json({ error: "media_off" }, 503);
-  const type = EmailLogoTypeSchema.safeParse(
-    (c.req.header("content-type") ?? "").split(";")[0]?.trim().toLowerCase(),
-  ).data;
-  if (!type) return c.json({ error: "media_type_not_allowed" }, 415);
-  const { business } = await readAppSettings(c.env.DATABASE_URL);
-  const maxBytes = business.maxLogoMb * 1024 * 1024;
-  const tooBig = () => c.json({ error: "media_too_big", maxBytes }, 413);
-  if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
-  const bytes = new Uint8Array(await c.req.arrayBuffer());
-  if (bytes.byteLength > maxBytes) return tooBig();
-  if (bytes.byteLength < 16 || !looksLike(type, bytes)) {
+  const type = EmailLogoTypeSchema.options.find(
+    (kind) => bytes.byteLength >= 16 && looksLike(kind, bytes),
+  );
+  if (!type || (claimed !== null && claimed !== type)) {
     return c.json({ error: "media_type_not_allowed" }, 415);
   }
   const db = getDb(c.env.DATABASE_URL);
@@ -381,6 +499,50 @@ outreachAdmin.put("/prospects/:id/logo", requireAdmin, async (c) => {
   await forgetFile(bucket, before.key);
   await recordAudit(c, c.var.admin.email, "prospect_logo_set", id, before.name);
   return c.json({ logoUrl: logoPath(key) });
+}
+
+const maxLogoBytes = async (env: Env) =>
+  (await readAppSettings(env.DATABASE_URL)).business.maxLogoMb * 1024 * 1024;
+
+// Adds or replaces a prospect's logo. The picture is the request body and its
+// kind is the Content-Type header.
+outreachAdmin.put("/prospects/:id/logo", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const claimed = (c.req.header("content-type") ?? "")
+    .split(";")[0]
+    ?.trim()
+    .toLowerCase();
+  if (!EmailLogoTypeSchema.safeParse(claimed).success) {
+    return c.json({ error: "media_type_not_allowed" }, 415);
+  }
+  const maxBytes = await maxLogoBytes(c.env);
+  const tooBig = () => c.json({ error: "media_too_big", maxBytes }, 413);
+  if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  if (bytes.byteLength > maxBytes) return tooBig();
+  return keepLogo(c, id, bytes, claimed ?? null);
+});
+
+// The same, from a link: the server fetches the picture once and keeps its own
+// copy, so the email does not depend on another website. Only a public address
+// is fetched, and what comes back is a stranger's file until its bytes say PNG
+// or JPEG.
+outreachAdmin.post("/prospects/:id/logo-link", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const parsed = ProspectLogoLinkSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  const url = parsed.success ? safeUrl(parsed.data.url) : null;
+  if (!url) return c.json({ error: "link_not_allowed" }, 400);
+  const maxBytes = await maxLogoBytes(c.env);
+  const file = await fetchPublic(url, "image/png, image/jpeg", maxBytes).catch(
+    () => null,
+  );
+  if (!file) return c.json({ error: "link_not_read" }, 422);
+  if (!file.whole) return c.json({ error: "media_too_big", maxBytes }, 413);
+  return keepLogo(c, id, file.bytes, null);
 });
 
 outreachAdmin.delete("/prospects/:id/logo", requireAdmin, async (c) => {
@@ -443,9 +605,12 @@ outreachAdmin.post("/outreach/preview", requireAdmin, async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
   const target = find(await targets(c.env), parsed.data);
   if (!target) return c.json({ error: "not_found" }, 404);
-  const email = await emailFor(
-    c.env,
+  // What it would get next: a reminder, if it has been written to before.
+  const history = (await histories(c.env, [target.email])).get(target.email);
+  const email = emailFor(
+    await mailing(c.env),
     target,
+    history?.sent ?? 0,
     "https://coverdit.org/unsubscribe",
   );
   return c.json({ subject: email.subject, html: email.html, text: email.text });
@@ -461,7 +626,7 @@ outreachAdmin.post("/outreach/send", requireAdmin, async (c) => {
   if (!outreach.enabled) return c.json({ error: "outreach_off" }, 409);
   if (!outreach.postalAddress) return c.json({ error: "address_missing" }, 409);
   const all = await targets(c.env);
-  const db = getDb(c.env.DATABASE_URL);
+  const settings = await mailing(c.env);
   const results: {
     kind: string;
     id: string;
@@ -480,38 +645,7 @@ outreachAdmin.post("/outreach/send", requireAdmin, async (c) => {
     }
     if (done.has(target.email)) continue;
     done.add(target.email);
-    // Read again for each one, so two admins sending at once cannot double up.
-    const history = (await histories(c.env, [target.email])).get(target.email);
-    const refusal = history
-      ? blocked(target, history, outreach, Date.now())
-      : null;
-    if (refusal) {
-      say(refusal);
-      continue;
-    }
-    const token = randomToken();
-    const email = await emailFor(
-      c.env,
-      target,
-      `https://coverdit.org/unsubscribe?t=${token}`,
-    );
-    if (!(await sendEmail(c.env, email))) {
-      say("failed");
-      continue;
-    }
-    await db.insert(outreachSends).values({
-      email: target.email,
-      flavor: target.stage === "applied" ? "applied" : "not_started",
-      tokenHash: await sha256Hex(token),
-    });
-    await recordAudit(
-      c,
-      c.var.admin.email,
-      "outreach_sent",
-      target.id,
-      target.organizationName,
-    );
-    say(null);
+    say(await sendOne(c.env, settings, target, c.var.admin.email));
   }
   return c.json({ results });
 });

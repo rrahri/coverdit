@@ -683,6 +683,12 @@ export const AppSettingsSchema = z.object({
       // Hold a prospect's first invitation until this many neighbors have asked.
       // 0 sends whenever the admin likes.
       minInterested: z.number().int().min(0).max(1000).default(0),
+      // Write again on its own, once a day, to a business an admin has already
+      // invited, when the gap has passed and the limit is not reached. Off until
+      // an admin chooses it: the first email to anyone is always sent by hand.
+      followUps: z.boolean().default(false),
+      // The most follow-ups sent on their own in one day.
+      followUpsPerDay: z.number().int().min(1).max(25).default(10),
     })
     .default({}),
   motion: z
@@ -1423,3 +1429,23 @@ export const WantedPlacesResponseSchema = z.object({
   places: z.array(WantedPlaceSchema),
 });
 export type WantedPlacesResponse = z.infer<typeof WantedPlacesResponseSchema>;
+
+// Where the admin's list of businesses to invite stands, stage by stage.
+// `converted` are the ones that signed up after being emailed.
+export const OutreachFunnelSchema = z.object({
+  listed: z.number().int(),
+  emailed: z.number().int(),
+  applied: z.number().int(),
+  approved: z.number().int(),
+  converted: z.number().int(),
+  optedOut: z.number().int(),
+  interested: z.number().int(),
+  // Already emailed, and may be written to again now.
+  followUpDue: z.number().int(),
+});
+export type OutreachFunnel = z.infer<typeof OutreachFunnelSchema>;
+
+// Where on the web a prospect's logo is, for the server to fetch and keep.
+export const ProspectLogoLinkSchema = z.object({
+  url: z.string().trim().min(1).max(500),
+});

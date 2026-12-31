@@ -152,6 +152,10 @@
                   <button class="btn btn-outline" type="button" id="prospect-logo-remove" hidden>Remove the logo</button>
                 </div>
               </div>
+              <div class="field">
+                <label for="prospect-logo-link">Or a link to the logo <span class="hint">The web address of the picture itself, such as https://example.com/logo.png. On the business's website, right-click its logo and choose "Copy image address". Coverdit fetches the picture once and keeps its own copy. If you also choose a file above, the file is used.</span></label>
+                <input id="prospect-logo-link" type="text" inputmode="url" maxlength="500" autocomplete="off" />
+              </div>
               <div class="form-error" id="prospect-error" role="alert" hidden></div>
               <div class="prospect-inline">
                 <button class="btn btn-navy" type="submit" id="prospect-save">Add to the list</button>
@@ -165,6 +169,21 @@
               <button class="btn btn-outline" type="button" id="prospect-paste">Add these</button>
               <p id="prospect-paste-result" class="note" role="status"></p>
             </details>
+            <h2>How it is going</h2>
+            <dl id="prospects-funnel" class="funnel"></dl>
+            <p id="prospects-follow" class="note"></p>
+            <div class="field">
+              <label for="prospects-filter">Show</label>
+              <select id="prospects-filter">
+                <option value="all">Everyone</option>
+                <option value="new">Not emailed yet</option>
+                <option value="emailed">Emailed, not signed up</option>
+                <option value="due">Emailed, and may be written to again now</option>
+                <option value="applied">Signed up, not approved</option>
+                <option value="approved">Approved</option>
+                <option value="stopped">Asked us to stop</option>
+              </select>
+            </div>
             <p id="prospects-count" class="note"></p>
             <ul id="prospects" class="rows"></ul>
             <dialog id="prospect-preview" class="prospect-preview" aria-labelledby="prospect-preview-title">
@@ -433,6 +452,11 @@
               <div class="field">
                 <label for="app-outreach-min">Neighbors who must ask before a business's first invitation <span class="hint">0 sends whenever you like. The invitation states the real number once it is above zero.</span></label>
                 <input id="app-outreach-min" type="text" inputmode="numeric" maxlength="4" autocomplete="off" />
+              </div>
+              <label class="switch"><input type="checkbox" id="app-outreach-follow" /> Send follow-ups on their own. Once a day, a business you have already invited is written to again when the days between emails have passed, until it has had the most emails allowed. The first email to any business is always sent by you. A follow-up says it is a reminder, and the last one says it is the last</label>
+              <div class="field">
+                <label for="app-outreach-follow-max">Most follow-ups sent on their own in one day <span class="hint">1 to 25. Those that have waited longest go first, and the rest go on later days.</span></label>
+                <input id="app-outreach-follow-max" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
               </div>
               <p class="note">
                 A notification never says who claimed or picked up an item.
