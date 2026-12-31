@@ -1,6 +1,7 @@
 import {
   type Pickup,
   pickupClock,
+  pickupClosesAt,
   pickupLines,
   pickupMinutesFrom,
   pickupOpenAt,
@@ -68,6 +69,25 @@ describe("pickup times", () => {
         pickup({ mon: rule(600, 900), wed: rule(600, 900), fri: rule(840) }),
       ),
     ).toEqual(["Mon, Wed, 10:00 AM to 3:00 PM", "Fri, after 2:00 PM"]);
+  });
+
+  it("knows when today's pickup ends, on the business's own clock", () => {
+    // Wednesday 1 July 2026, 19:30:20 UTC: 2:30 PM in Chicago.
+    const when = new Date("2026-07-01T19:30:20Z");
+    const wed = pickup({ wed: rule(840, 1020) }, "America/Chicago");
+    expect(pickupClosesAt(wed, when)).toEqual({
+      at: new Date("2026-07-01T22:00:00Z"),
+      clock: "5:00 PM",
+    });
+    // No end time given, closed today, already shut, or no time zone: unknown.
+    const none = [
+      pickup({ wed: rule(840) }, "America/Chicago"),
+      pickup({ thu: rule(840, 1020) }, "America/Chicago"),
+      pickup({ wed: rule(600, 840) }, "America/Chicago"),
+      { ...wed, timeZone: "" },
+      null,
+    ];
+    for (const rules of none) expect(pickupClosesAt(rules, when)).toBeNull();
   });
 
   it("knows whether a moment is inside the rules, in the business's own time zone", () => {

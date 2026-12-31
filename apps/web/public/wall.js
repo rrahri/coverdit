@@ -32,6 +32,8 @@
     claims_off: "Claiming is paused right now. Please try again later.",
     pickup_closed:
       "This place is not handing items over right now. Come back at one of its pickup times.",
+    pickup_closing:
+      "Pickup is about to end for today, so there is no time left to collect this. Come back at one of its pickup times.",
     account_needed: "Claiming here needs an account right now.",
     signed_out: "Please sign in again.",
   };
@@ -164,7 +166,13 @@
     const pickup = wall.pickup ?? { lines: [] };
     $("wall-pickup").hidden = pickup.lines.length === 0;
     $("wall-pickup-title").textContent =
-      pickup.openNow === false ? "Pickup is closed right now" : "Pickup";
+      pickup.openNow === false
+        ? "Pickup is closed right now"
+        : pickup.claimableNow === false
+          ? `Pickup ends at ${pickup.closesClock} today, too soon to claim now`
+          : pickup.closesClock
+            ? `Pickup: today until ${pickup.closesClock}`
+            : "Pickup";
     $("wall-pickup-lines").replaceChildren(
       ...pickup.lines.map((line) => el("p", {}, line)),
     );

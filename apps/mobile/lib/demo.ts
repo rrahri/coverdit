@@ -310,6 +310,9 @@ export const demoApi = {
       lines: ["Weekdays, after 2:00 PM", "Sat, 9:00 AM to 12:00 PM"],
       note: "Ask at the counter",
       openNow: true,
+      closesAt: null,
+      closesClock: null,
+      claimableNow: true,
     },
   }),
   claim: async (itemId: string) => {
