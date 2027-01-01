@@ -208,6 +208,8 @@ const ticketFor = (itemId: string): Ticket => {
     city: shop.city,
     state: shop.state,
     postalCode: shop.postalCode,
+    logoUrl: null,
+    storeNumber: null,
     expiresAt: soon(52),
   };
 };
@@ -244,6 +246,7 @@ const managed = (): ManagedWall[] => {
       id: cafe.id,
       name: cafe.name,
       kind: "one_location",
+      storeNumber: null,
       role: "admin",
       can: {
         items: true,
@@ -447,6 +450,7 @@ export const demoApi = {
   setStock: nothing,
   savePickup: nothing,
   clearPickup: nothing,
+  saveStoreNumber: nothing,
   team: async () => staff,
   addToTeam: off,
   setTeamRole: async () => staff,

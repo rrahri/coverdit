@@ -5,6 +5,7 @@ import {
   type ManagedItem,
   type ManagedWall,
   type PendingBusiness,
+  STORE_NUMBER_MAX,
   type WallPermissions,
   pickupLines,
   ticketCodeFrom,
@@ -174,6 +175,61 @@ export function Logo({
         ) : null}
         {problem ? <Txt style={shared.error}>{problem}</Txt> : null}
       </View>
+    </View>
+  );
+}
+
+// What a business with more than one location calls this one. It is shown on
+// a ticket, under the logo, so the counter can see the ticket is for them.
+export function StoreNumber({
+  wall,
+  reload,
+}: { wall: ManagedWall; reload: () => Promise<void> }) {
+  const [text, setText] = useState(wall.storeNumber ?? "");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const changed = text.trim() !== (wall.storeNumber ?? "");
+  const save = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      await api.saveStoreNumber(wall.id, text.trim() || null);
+      await reload();
+      setNote("Saved.");
+    } catch (err) {
+      setNote(problemText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={[shared.card, { gap: 8 }]}>
+      <Txt kind="strong">Store number or location name</Txt>
+      <Txt kind="soft">
+        Shown on a person's ticket with your logo, so your team can see it is
+        for this location.
+      </Txt>
+      <View style={shared.row}>
+        <TextInput
+          value={text}
+          onChangeText={setText}
+          placeholder="Like 12, or Main St"
+          placeholderTextColor={colors.text}
+          accessibilityLabel="Store number or location name"
+          maxLength={STORE_NUMBER_MAX}
+          style={[shared.input, shared.grow]}
+        />
+        <PressScale
+          disabled={busy || !changed}
+          onPress={() => void save()}
+          style={[shared.solid, (busy || !changed) && shared.off]}
+        >
+          <Txt kind="strong" style={shared.white}>
+            Save
+          </Txt>
+        </PressScale>
+      </View>
+      {note ? <Txt kind="soft">{note}</Txt> : null}
     </View>
   );
 }

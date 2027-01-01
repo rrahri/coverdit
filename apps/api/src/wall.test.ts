@@ -577,6 +577,34 @@ describe("claiming", () => {
     expect(managed.walls[0]?.handedOver).toEqual([]);
     expect(managed.walls[0]?.items[0]).toMatchObject({ held: 1, available: 1 });
 
+    // The ticket names the location once the business has, and only someone
+    // who runs that business can say what it is called.
+    type Shown = {
+      tickets: { logoUrl: string | null; storeNumber: string | null }[];
+    };
+    const shown = () => json<Shown>(call("/tickets", { token: ana.token }));
+    expect((await shown()).tickets[0]).toMatchObject({ storeNumber: null });
+    const store = (token: string, storeNumber: string | null) =>
+      call(`/business/walls/${wallId}/store-number`, {
+        method: "PUT",
+        token,
+        body: { storeNumber },
+      });
+    expect((await store(ana.token, "99")).status).toBe(404);
+    expect((await store(owner.token, "x".repeat(25))).status).toBe(400);
+    expect((await store(owner.token, " 12 ")).status).toBe(200);
+    expect((await shown()).tickets[0]).toMatchObject({ storeNumber: "12" });
+    expect(
+      (await json<Managed>(call("/business", { token: owner.token }))).walls[0],
+    ).toMatchObject({ storeNumber: "12" });
+    await db
+      .update(schema.signups)
+      .set({ logoData: btoa("picture"), logoType: "image/png" })
+      .where(eq(schema.signups.id, wallId));
+    expect((await shown()).tickets[0]?.logoUrl).toBe(
+      `/partners/${wallId}/logo`,
+    );
+
     const redeem = (code: string, token = owner.token) =>
       call(`/business/walls/${wallId}/redeem`, { token, body: { code } });
     expect((await redeem("ZZZZZZ")).status).toBe(404);

@@ -4,6 +4,7 @@ import {
   Checklist,
   Counter,
   Logo,
+  StoreNumber,
   Waiting,
 } from "../../components/BusinessParts";
 import { BusinessScreen, NoBusiness } from "../../components/BusinessScreen";
@@ -39,6 +40,10 @@ export default function Today() {
             reload={again}
             canChange={wall.can.logo}
           />
+          {wall.can.logo &&
+          (wall.kind === "many_locations" || wall.storeNumber) ? (
+            <StoreNumber wall={wall} reload={again} />
+          ) : null}
           {wall.can.items ? <Checklist wall={wall} /> : null}
           {wall.live ? null : (
             <View style={shared.notice}>

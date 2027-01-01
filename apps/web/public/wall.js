@@ -80,6 +80,12 @@
   };
   let wall = null;
   let giving = false;
+  // The same rule as storeLabel in packages/shared: "12" reads "Store 12".
+  const storeLabel = (storeNumber) => {
+    const text = (storeNumber ?? "").trim();
+    if (!text) return null;
+    return /^#?\d+$/.test(text) ? `Store ${text.replace("#", "")}` : text;
+  };
   let tickets = [];
   let wanted = null;
 
@@ -122,6 +128,23 @@
             { className: "ticket-label" },
             "Show this code at the counter",
           ),
+          ticket.logoUrl
+            ? el("img", {
+                className: "ticket-logo",
+                src: ticket.logoUrl,
+                alt: `Logo of ${ticket.merchantName}`,
+                width: 88,
+                height: 88,
+              })
+            : null,
+          el("strong", { className: "ticket-place" }, ticket.merchantName),
+          storeLabel(ticket.storeNumber)
+            ? el(
+                "span",
+                { className: "ticket-store" },
+                storeLabel(ticket.storeNumber),
+              )
+            : null,
           settings.scanEnabled === false
             ? null
             : el("img", {
@@ -140,11 +163,7 @@
             ticket.code,
           ),
           el("strong", {}, ticket.itemName),
-          el(
-            "p",
-            {},
-            `At ${ticket.merchantName}, ${ticket.address}, ${ticket.city}.`,
-          ),
+          el("p", {}, `At ${ticket.address}, ${ticket.city}.`),
           el(
             "p",
             { className: "note" },

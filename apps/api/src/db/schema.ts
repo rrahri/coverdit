@@ -202,6 +202,9 @@ export const signups = pgTable(
     // A logo sent from the app is a file in the MEDIA bucket instead, and this is
     // its name there. Only one of logo_data and logo_key is set.
     logoKey: text("logo_key"),
+    // What the business calls this location, like "Store 12", for a business
+    // with more than one. Shown on a ticket so staff know it is theirs.
+    storeNumber: text("store_number"),
     // Set by hand once someone has looked at the sign-up. Only approved
     // organizations with a logo are shown on the website.
     approvedAt: timestamp("approved_at", { withTimezone: true }),

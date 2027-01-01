@@ -12,6 +12,7 @@ import {
   type StaffAddResponse,
   type StaffResponse,
   StaffRoleInputSchema,
+  StoreNumberInputSchema,
   WALL_MEDIA_TYPES,
   WallItemInputSchema,
   type WallMediaType,
@@ -246,6 +247,7 @@ businessRoutes.get("/", async (c) => {
       id: signups.id,
       name: signups.organizationName,
       organizationType: signups.organizationType,
+      storeNumber: signups.storeNumber,
       logoType: signups.logoType,
       logoKey: signups.logoKey,
       approvedAt: signups.approvedAt,
@@ -418,6 +420,7 @@ businessRoutes.get("/", async (c) => {
         can: permissionsFor(role, business, wallSettings.ownStockEnabled),
         kind,
         logoUrl: ownLogoUrl(place),
+        storeNumber: place.storeNumber || null,
         checklist: business.checklistEnabled
           ? steps.filter((step) => step !== false)
           : [],
@@ -482,6 +485,24 @@ businessRoutes.put(
     await getDb(c.env.DATABASE_URL)
       .update(signups)
       .set({ pickup })
+      .where(eq(signups.id, c.req.param("wallId")));
+    return c.json({ ok: true });
+  },
+);
+
+// What the business calls this location, shown on a ticket with its logo.
+businessRoutes.put(
+  "/walls/:wallId/store-number",
+  requireWall,
+  allow("logo"),
+  async (c) => {
+    const parsed = StoreNumberInputSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+    await getDb(c.env.DATABASE_URL)
+      .update(signups)
+      .set({ storeNumber: parsed.data.storeNumber || null })
       .where(eq(signups.id, c.req.param("wallId")));
     return c.json({ ok: true });
   },

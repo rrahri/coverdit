@@ -2399,3 +2399,34 @@ button.give-place:focus-visible {
 .feed-picture label {
   font-weight: 700;
 }
+
+.ticket-logo {
+  align-self: center;
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
+  border-radius: var(--radius);
+  background: var(--white);
+}
+
+.ticket-place {
+  align-self: center;
+  text-align: center;
+  font-size: 1.2rem;
+}
+
+.ticket-store {
+  align-self: center;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-weight: 700;
+  color: var(--navy);
+  background: var(--white);
+}
+
+.manage-store {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}

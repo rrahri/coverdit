@@ -1,4 +1,4 @@
-import type { Ticket } from "@coverdit/shared";
+import { type Ticket, storeLabel } from "@coverdit/shared";
 import { PressScale, RiseIn, SkeletonHandoff, colors } from "@coverdit/ui";
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
@@ -91,9 +91,27 @@ export default function Tickets() {
             <View style={{ gap: 14 }}>
               {tickets.map((ticket, i) => (
                 <RiseIn key={ticket.id} order={i} style={shared.card}>
+                  <View style={styles.place}>
+                    {ticket.logoUrl ? (
+                      <Image
+                        source={{ uri: mediaUrl(ticket.logoUrl) }}
+                        style={styles.logo}
+                        contentFit="contain"
+                        accessibilityLabel={`Logo of ${ticket.merchantName}`}
+                      />
+                    ) : null}
+                    <Txt kind="h2" style={styles.centre}>
+                      {ticket.merchantName}
+                    </Txt>
+                    {storeLabel(ticket.storeNumber) ? (
+                      <Txt kind="strong" style={styles.store}>
+                        {storeLabel(ticket.storeNumber)}
+                      </Txt>
+                    ) : null}
+                  </View>
                   <Txt kind="h2">{ticket.itemName}</Txt>
                   <Txt kind="soft">
-                    {ticket.merchantName}, {ticket.address}, {ticket.city}
+                    {ticket.address}, {ticket.city}
                   </Txt>
                   <View
                     style={styles.code}
@@ -166,6 +184,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
     backgroundColor: colors.sky,
+  },
+  place: { alignItems: "center", gap: 6 },
+  centre: { textAlign: "center" },
+  logo: { width: 88, height: 88, borderRadius: 12, backgroundColor: "#fff" },
+  store: {
+    overflow: "hidden",
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 999,
+    color: colors.white,
+    backgroundColor: colors.navy,
   },
   qr: { width: 200, height: 200, borderRadius: 12, backgroundColor: "#fff" },
   letters: {
