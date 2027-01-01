@@ -1,4 +1,12 @@
-import { type Gift, coverdIt, initialsOf, shortName } from "@coverdit/shared";
+import {
+  type Gift,
+  HANDLE_FORMAT,
+  HANDLE_MAX,
+  HANDLE_MIN,
+  coverdIt,
+  initialsOf,
+  shortName,
+} from "@coverdit/shared";
 import {
   HoldToConfirm,
   PressScale,
@@ -12,14 +20,14 @@ import * as Application from "expo-application";
 import { router, useFocusEffect } from "expo-router";
 import * as Updates from "expo-updates";
 import { useCallback, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, TextInput, View } from "react-native";
 import { Art } from "../../components/Art";
 import { Avatar } from "../../components/Avatar";
 import { AvatarEditor } from "../../components/AvatarEditor";
 import { NotificationsCard } from "../../components/NotificationsCard";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
-import { api } from "../../lib/api";
+import { ApiError, api } from "../../lib/api";
 import { useConfig } from "../../lib/config";
 import { giftLine } from "../../lib/format";
 import { useSession } from "../../lib/session";
@@ -30,6 +38,77 @@ const shortInitials = (name: string | null) => {
   const short = shortName(name);
   return short ? initialsOf(short) : null;
 };
+
+// The public name a person chooses for themselves. No two people share one.
+function HandleField({
+  handle,
+  onSaved,
+}: { handle: string | null; onSaved: () => Promise<unknown> }) {
+  const [text, setText] = useState(handle ?? "");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const typed = text.trim();
+  const changed = typed !== (handle ?? "");
+  const fits = typed === "" || HANDLE_FORMAT.test(typed);
+  const save = () => {
+    setBusy(true);
+    setNote(null);
+    api
+      .setChoices({ handle: typed || null })
+      .then(() => onSaved())
+      .then(() => setNote(typed ? "Saved." : "Removed."))
+      .catch((err: unknown) =>
+        setNote(
+          err instanceof ApiError && err.code === "handle_taken"
+            ? "Someone already has that name. Try another."
+            : "That did not save. Check your connection.",
+        ),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      <Txt kind="strong">Your public name</Txt>
+      <Txt kind="soft">
+        Shown on your gifts in place of your first name and last initial.{" "}
+        {HANDLE_MIN} to {HANDLE_MAX} letters, numbers or underscores, starting
+        with a letter. Nobody else can have the same one.
+      </Txt>
+      <View style={shared.row}>
+        <TextInput
+          value={text}
+          onChangeText={setText}
+          placeholder="Like RosaGives"
+          placeholderTextColor={colors.text}
+          accessibilityLabel="Your public name"
+          autoCapitalize="none"
+          autoCorrect={false}
+          maxLength={HANDLE_MAX}
+          style={[shared.input, shared.grow]}
+        />
+        <PressScale
+          disabled={busy || !changed || !fits}
+          onPress={save}
+          style={[shared.solid, (busy || !changed || !fits) && shared.off]}
+        >
+          <Txt kind="strong" style={shared.white}>
+            Save
+          </Txt>
+        </PressScale>
+      </View>
+      {!fits ? (
+        <Txt style={shared.error}>
+          Use {HANDLE_MIN} to {HANDLE_MAX} letters, numbers or underscores,
+          starting with a letter.
+        </Txt>
+      ) : note ? (
+        <Txt kind="soft" accessibilityLiveRegion="polite">
+          {note}
+        </Txt>
+      ) : null}
+    </View>
+  );
+}
 
 export default function AccountScreen() {
   const { account, signOut, deleteAccount, refresh } = useSession();
@@ -190,9 +269,19 @@ export default function AccountScreen() {
           </View>
           <Txt kind="soft" accessibilityLiveRegion="polite">
             {account.showInFeed
-              ? `On. The feed shows your gifts as "${coverdIt(shortName(account.name))}", with no amount.`
+              ? `On. The feed shows your gifts as "${coverdIt(
+                  (wall.handlesEnabled && account.handle) ||
+                    shortName(account.name),
+                )}", with no amount.`
               : 'Off. The feed shows your gifts as "A neighbor CoverdIt". Only a business you cover something at is told your first name and last initial.'}
           </Txt>
+          {wall.handlesEnabled ? (
+            <HandleField
+              key={account.handle ?? ""}
+              handle={account.handle}
+              onSaved={refresh}
+            />
+          ) : null}
         </View>
       ) : null}
 

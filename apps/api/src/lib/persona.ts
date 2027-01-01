@@ -28,6 +28,7 @@ export async function withPersona(
     db
       .select({
         showInFeed: users.showInFeed,
+        handle: users.handle,
         avatarKey: users.avatarKey,
         avatarType: users.avatarType,
       })
@@ -64,6 +65,7 @@ export async function withPersona(
     persona: businessRole ? "business" : "neighbor",
     businessRole,
     showInFeed: choices[0]?.showInFeed ?? false,
+    handle: choices[0]?.handle ?? null,
     avatar: avatarOf(
       choices[0]?.avatarKey ?? null,
       choices[0]?.avatarType ?? null,

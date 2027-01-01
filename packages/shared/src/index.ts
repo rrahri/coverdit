@@ -339,6 +339,7 @@ export const AdminUserSchema = z.object({
   hiddenAt: z.string().nullable(),
   createdAt: z.string(),
   avatar: AvatarSchema.nullable().default(null),
+  handle: z.string().nullable().default(null),
 });
 export type AdminUser = z.infer<typeof AdminUserSchema>;
 
@@ -704,6 +705,9 @@ export const WallSettingsSchema = z.object({
   placesView: z.enum(["list", "map"]).default("list"),
   // Let a person add a picture of themselves: a photo, or a short video that
   // loops silently. It is shown wherever their name is.
+  // Let a person choose a public name of their own, shown in the feed in
+  // place of their first name and last initial.
+  handlesEnabled: z.boolean().default(true),
   avatarsEnabled: z.boolean().default(true),
   avatarMaxVideoMb: z.number().int().min(1).max(30).default(8),
   avatarMaxVideoSeconds: z.number().int().min(2).max(15).default(5),
@@ -959,6 +963,29 @@ export type BusinessRole = z.infer<typeof BusinessRoleSchema>;
 export const PersonaSchema = z.enum(["neighbor", "business"]);
 export type Persona = z.infer<typeof PersonaSchema>;
 
+// The name a person chooses to be shown by in public: 3 to 20 letters, numbers
+// or underscores, starting with a letter. No two people have the same one,
+// whatever the capitals.
+export const HANDLE_MIN = 3;
+export const HANDLE_MAX = 20;
+export const HANDLE_FORMAT = /^[A-Za-z][A-Za-z0-9_]{2,19}$/;
+// Names that would pass for Coverdit itself or for nobody in particular.
+export const HANDLES_KEPT = [
+  "admin",
+  "administrator",
+  "aneighbor",
+  "anonymous",
+  "coverdit",
+  "covered",
+  "coverdit_team",
+  "neighbor",
+  "official",
+  "staff",
+  "support",
+  "team",
+];
+export const handleKey = (handle: string) => handle.trim().toLowerCase();
+
 export const AccountSchema = z.object({
   id: z.string().uuid(),
   email: z.string(),
@@ -968,13 +995,22 @@ export const AccountSchema = z.object({
   businessRole: BusinessRoleSchema.nullable().default(null),
   // Their own choice to be named on their gifts in the feed.
   showInFeed: z.boolean().default(false),
+  // The public name they chose, or null for first name and last initial.
+  handle: z.string().nullable().default(null),
   // Their picture, a photo or a short looping video, or null for initials.
   avatar: AvatarSchema.nullable().default(null),
 });
 export type Account = z.infer<typeof AccountSchema>;
 
 // A person changing their own choices.
-export const AccountChoicesSchema = z.object({ showInFeed: z.boolean() });
+// Either or both. A handle of null goes back to having none.
+export const AccountChoicesSchema = z
+  .object({
+    showInFeed: z.boolean(),
+    handle: z.string().trim().regex(HANDLE_FORMAT).nullable(),
+  })
+  .partial()
+  .refine((body) => Object.keys(body).length > 0);
 export type AccountChoices = z.infer<typeof AccountChoicesSchema>;
 
 export const SignInResponseSchema = z.object({
@@ -1647,6 +1683,8 @@ export function feedLine(entry: FeedEntry): string {
 // the gift is from a real person who gives: never an email or a full name.
 export const GiverSchema = z.object({
   name: z.string().nullable(),
+  // Their public name too, when they chose one.
+  handle: z.string().nullable().default(null),
   avatar: AvatarSchema.nullable().default(null),
   // When their account was made.
   since: z.string(),

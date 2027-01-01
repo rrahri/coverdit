@@ -192,6 +192,7 @@ async function giversById(
         id: users.id,
         name: users.name,
         createdAt: users.createdAt,
+        handle: users.handle,
         avatarKey: users.avatarKey,
         avatarType: users.avatarType,
       })
@@ -222,6 +223,7 @@ async function giversById(
         person.id,
         {
           name: shortName(person.name),
+          handle: person.handle,
           avatar: avatarOf(person.avatarKey, person.avatarType),
           since: person.createdAt.toISOString(),
           gifts: counts.find((row) => row.id === person.id)?.n ?? 0,

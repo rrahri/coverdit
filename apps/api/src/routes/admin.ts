@@ -1406,6 +1406,7 @@ admin.get("/users", requireAdmin, async (c) => {
         name: users.name,
         hiddenAt: users.hiddenAt,
         createdAt: users.createdAt,
+        handle: users.handle,
         avatarKey: users.avatarKey,
         avatarType: users.avatarType,
       })
@@ -1447,6 +1448,31 @@ admin.get("/users", requireAdmin, async (c) => {
 
 // Removes the person, every way they sign in and every phone they are signed in on.
 // Their gifts stay for the books, with no link to them. Cannot be undone.
+// Takes away a person's public name, for one that should not be shown. They
+// go back to first name and last initial, and may choose another.
+admin.delete("/users/:id/handle", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const db = getDb(c.env.DATABASE_URL);
+  const [before] = await db
+    .select({ email: users.email, handle: users.handle })
+    .from(users)
+    .where(eq(users.id, id));
+  if (!before?.handle) return c.json({ error: "not_found" }, 404);
+  await db
+    .update(users)
+    .set({ handle: null, handleKey: null })
+    .where(eq(users.id, id));
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "user_handle_removed",
+    id,
+    `${before.email}: ${before.handle}`,
+  );
+  return c.json({ ok: true });
+});
+
 // Takes down a person's picture, for one that should not be shown.
 admin.delete("/users/:id/avatar", requireAdmin, async (c) => {
   const id = c.req.param("id");

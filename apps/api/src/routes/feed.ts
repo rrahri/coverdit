@@ -31,6 +31,7 @@ feedRoutes.get("/latest", async (c) => {
     return c.json({ error: "signed_out" }, 401);
   }
   const wanted = (c.req.query("area") ?? "").trim().toLowerCase();
+  const handles = wall.handlesEnabled;
   const rows = await getDb(c.env.DATABASE_URL)
     .select({
       id: gifts.id,
@@ -45,6 +46,7 @@ feedRoutes.get("/latest", async (c) => {
       placeState: signups.state,
       at: sql<Date>`coalesce(${gifts.paidAt}, ${gifts.createdAt})`,
       name: users.name,
+      handle: users.handle,
       shown: users.showInFeed,
       avatarKey: users.avatarKey,
       avatarType: users.avatarType,
@@ -74,7 +76,10 @@ feedRoutes.get("/latest", async (c) => {
   const entries = rows.map((row) => {
     const city = row.placeId ? row.placeCity : row.giftCity;
     const state = row.placeId ? row.placeState : row.giftState;
-    const name = row.shown ? shortName(row.name) : null;
+    // Their own public name when they chose one, else first name and initial.
+    const name = row.shown
+      ? (handles && row.handle) || shortName(row.name)
+      : null;
     return {
       id: row.id,
       name,

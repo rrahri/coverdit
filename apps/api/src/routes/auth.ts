@@ -1,5 +1,6 @@
 import {
   AccountChoicesSchema,
+  HANDLES_KEPT,
   RedeemInviteRequestSchema,
   type SignInRequest,
   SignInRequestSchema,
@@ -7,8 +8,9 @@ import {
   WALL_MEDIA_TYPES,
   type WallMediaType,
   emailSuggestion,
+  handleKey,
 } from "@coverdit/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb } from "../db/client";
 import {
@@ -275,10 +277,34 @@ auth.put("/me", requireUser, async (c) => {
     await c.req.json().catch(() => null),
   );
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-  await getDb(c.env.DATABASE_URL)
-    .update(users)
-    .set({ showInFeed: parsed.data.showInFeed })
-    .where(eq(users.id, c.var.user.id));
+  const { showInFeed, handle } = parsed.data;
+  const db = getDb(c.env.DATABASE_URL);
+  const change: Partial<typeof users.$inferInsert> = {};
+  if (showInFeed !== undefined) change.showInFeed = showInFeed;
+  if (handle !== undefined) {
+    const { wall } = await readAppSettings(c.env.DATABASE_URL);
+    if (!wall.handlesEnabled) return c.json({ error: "handles_off" }, 403);
+    const key = handle ? handleKey(handle) : null;
+    if (key && HANDLES_KEPT.includes(key)) {
+      return c.json({ error: "handle_taken" }, 409);
+    }
+    if (key) {
+      const [other] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.handleKey, key), ne(users.id, c.var.user.id)))
+        .limit(1);
+      if (other) return c.json({ error: "handle_taken" }, 409);
+    }
+    change.handle = handle;
+    change.handleKey = key;
+  }
+  try {
+    await db.update(users).set(change).where(eq(users.id, c.var.user.id));
+  } catch {
+    // Two people asked for the same name at once; the database let one in.
+    return c.json({ error: "handle_taken" }, 409);
+  }
   return c.json(await withPersona(c.env.DATABASE_URL, c.var.user));
 });
 
