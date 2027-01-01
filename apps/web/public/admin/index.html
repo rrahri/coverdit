@@ -444,6 +444,14 @@
               </div>
               <label class="switch"><input type="checkbox" id="app-own-stock" /> Let a business put items on its own wall without a giver covering them. Off, an item is on a wall only once a giver has covered it</label>
               <label class="switch"><input type="checkbox" id="app-giver-focus" /> For someone who has given, put "I need something" and tickets on their You page instead of the home screen</label>
+              <label class="switch"><input type="checkbox" id="app-feed-on" /> Show the feed of who covered what, in the app and at coverdit.org/feed. It never shows an amount, and names a giver only if they chose that</label>
+              <div class="field">
+                <label for="app-feed-audience">Who may see the feed</label>
+                <select id="app-feed-audience">
+                  <option value="public">Anyone</option>
+                  <option value="signed_in">Only people who are signed in: givers, businesses and other users</option>
+                </select>
+              </div>
               <label class="switch"><input type="checkbox" id="app-cover-limits" /> Let a business set how many of an item givers may cover in a day</label>
               <div class="field">
                 <label for="app-cover-hold">Minutes a place in that day's limit is kept for a giver who has started paying (1 to 120)</label>

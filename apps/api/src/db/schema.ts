@@ -21,6 +21,9 @@ export const users = pgTable("users", {
   // Set by an admin to put the account away without deleting it. The person cannot
   // sign in or use a session while it is set.
   hiddenAt: timestamp("hidden_at", { withTimezone: true }),
+  // The person's own choice: show their first name, last initial and initials
+  // on their gifts in the feed. Off, only the business they covered at is told.
+  showInFeed: boolean("show_in_feed").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

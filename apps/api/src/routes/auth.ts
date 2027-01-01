@@ -1,4 +1,5 @@
 import {
+  AccountChoicesSchema,
   RedeemInviteRequestSchema,
   type SignInRequest,
   SignInRequestSchema,
@@ -263,6 +264,19 @@ auth.post("/invite", async (c) => {
 auth.get("/me", requireUser, async (c) =>
   c.json(await withPersona(c.env.DATABASE_URL, c.var.user)),
 );
+
+// The person's own choices, such as being named on their gifts in the feed.
+auth.put("/me", requireUser, async (c) => {
+  const parsed = AccountChoicesSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  await getDb(c.env.DATABASE_URL)
+    .update(users)
+    .set({ showInFeed: parsed.data.showInFeed })
+    .where(eq(users.id, c.var.user.id));
+  return c.json(await withPersona(c.env.DATABASE_URL, c.var.user));
+});
 
 auth.post("/sign-out", async (c) => {
   const token = bearerToken(c);

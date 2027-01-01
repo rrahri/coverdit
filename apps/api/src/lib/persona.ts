@@ -7,7 +7,7 @@ import {
 } from "@coverdit/shared";
 import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "../db/client";
-import { signups, wallManagers } from "../db/schema";
+import { signups, users, wallManagers } from "../db/schema";
 
 // What a session knows about its person without asking what they are.
 export type SessionUser = Pick<Account, "id" | "email" | "name">;
@@ -23,7 +23,12 @@ export async function withPersona(
   user: SessionUser,
 ): Promise<Account> {
   const db = getDb(databaseUrl);
-  const [roles, waiting] = await Promise.all([
+  const [choices, roles, waiting] = await Promise.all([
+    db
+      .select({ showInFeed: users.showInFeed })
+      .from(users)
+      .where(eq(users.id, user.id))
+      .limit(1),
     db
       .select({ role: wallManagers.role })
       .from(wallManagers)
@@ -53,6 +58,7 @@ export async function withPersona(
     name: user.name,
     persona: businessRole ? "business" : "neighbor",
     businessRole,
+    showInFeed: choices[0]?.showInFeed ?? false,
   };
 }
 

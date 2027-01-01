@@ -686,6 +686,10 @@ export const WallSettingsSchema = z.object({
   // For someone who has given: the home screen is about giving, finding help
   // moves to their You page, and tickets show only when they hold one.
   giverFocus: z.boolean().default(true),
+  // The feed of who covered what, in the app and on the website, and who may
+  // see it: anyone, or only people who are signed in.
+  feedEnabled: z.boolean().default(true),
+  feedAudience: z.enum(["public", "signed_in"]).default("public"),
   // A picture or short video of each item, so nobody has to read to know what it is.
   mediaEnabled: z.boolean().default(true),
   maxPhotoMb: z.number().int().min(1).max(20).default(10),
@@ -945,8 +949,14 @@ export const AccountSchema = z.object({
   persona: PersonaSchema.default("neighbor"),
   // The most this person may do at any business: admin if they are one anywhere.
   businessRole: BusinessRoleSchema.nullable().default(null),
+  // Their own choice to be named on their gifts in the feed.
+  showInFeed: z.boolean().default(false),
 });
 export type Account = z.infer<typeof AccountSchema>;
+
+// A person changing their own choices.
+export const AccountChoicesSchema = z.object({ showInFeed: z.boolean() });
+export type AccountChoices = z.infer<typeof AccountChoicesSchema>;
 
 export const SignInResponseSchema = z.object({
   token: z.string(),
@@ -1551,6 +1561,48 @@ export function shortName(name: string | null | undefined): string | null {
 // shape is used for a place: "Atlanta CoverdIt".
 export const coverdIt = (who: string | null | undefined) =>
   `${who || "A neighbor"} CoverdIt`;
+
+// The letters in a person's round picture, from a short name: "Rosa D." is
+// "RD".
+export const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .map((part) => part.charAt(0).toUpperCase())
+    .filter((letter) => /[A-Z0-9]/.test(letter))
+    .slice(0, 2)
+    .join("");
+
+// The feed: who covered what and where, newest first. Never an amount or an
+// email. A giver who did not choose to be named is null: "a neighbor".
+export const FeedEntrySchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().nullable(),
+  initials: z.string().nullable(),
+  // "2 × Soup" for a covered item; null for a gift of money.
+  item: z.string().nullable(),
+  placeId: z.string().uuid().nullable(),
+  placeName: z.string().nullable(),
+  // "City, ST", or null for a gift of money for anywhere.
+  area: z.string().nullable(),
+  at: z.string(),
+});
+export type FeedEntry = z.infer<typeof FeedEntrySchema>;
+export const FeedResponseSchema = z.object({
+  // The cities with something in the feed, to filter by.
+  areas: z.array(z.string()),
+  entries: z.array(FeedEntrySchema),
+});
+export type FeedResponse = z.infer<typeof FeedResponseSchema>;
+
+// The words for one line of the feed, after the "Name CoverdIt" heading.
+export function feedLine(entry: FeedEntry): string {
+  if (entry.item && entry.placeName) {
+    return `${entry.item} at ${entry.placeName}${entry.area ? `, ${entry.area}` : ""}`;
+  }
+  return entry.area
+    ? `A gift to help someone in ${entry.area}`
+    : "A gift to help someone, anywhere";
+}
 
 // What a business is told about the giver who covered an item, so it can see
 // the gift is from a real person who gives: never an email or a full name.

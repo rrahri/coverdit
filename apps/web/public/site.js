@@ -77,6 +77,7 @@
     { href: "/faq#businesses", text: "For businesses" },
     { href: "/map", text: "Partner map", header: true },
     { href: "/locations", text: "Locations", header: true },
+    { href: "/feed", text: "Feed" },
     { href: "/about", text: "About", header: true },
     { href: "/team", text: "Our team", team: true },
     { href: "/faq", text: "FAQ", header: true },

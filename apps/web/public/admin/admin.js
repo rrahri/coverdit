@@ -1892,6 +1892,8 @@ async function loadApp() {
   $("app-last-claim").value = wall.lastClaimMinutes;
   $("app-cover-limits").checked = wall.coverLimitsEnabled;
   $("app-own-stock").checked = wall.ownStockEnabled;
+  $("app-feed-on").checked = wall.feedEnabled;
+  $("app-feed-audience").value = wall.feedAudience;
   $("app-giver-focus").checked = wall.giverFocus;
   $("app-cover-hold").value = wall.coverHoldMinutes;
   $("app-guest-hold").value = wall.guestHoldMinutes;
@@ -1959,6 +1961,8 @@ $("app-form").addEventListener("submit", async (event) => {
       lastClaimMinutes: number($("app-last-claim").value),
       coverLimitsEnabled: $("app-cover-limits").checked,
       ownStockEnabled: $("app-own-stock").checked,
+      feedEnabled: $("app-feed-on").checked,
+      feedAudience: $("app-feed-audience").value,
       giverFocus: $("app-giver-focus").checked,
       coverHoldMinutes: number($("app-cover-hold").value),
       guestHoldMinutes: number($("app-guest-hold").value),

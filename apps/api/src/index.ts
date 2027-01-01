@@ -9,6 +9,7 @@ import { getAppConfig } from "./routes/appConfig";
 import { auth } from "./routes/auth";
 import { getBrandLogo } from "./routes/brand";
 import { businessRoutes } from "./routes/business";
+import { feedRoutes } from "./routes/feed";
 import { giftRoutes } from "./routes/gifts";
 import { health } from "./routes/health";
 import {
@@ -80,6 +81,7 @@ app.post("/outreach/unsubscribe", unsubscribe);
 app.get("/outreach/logo/:key", prospectLogo);
 app.route("/give/wanted", wantedRoutes);
 app.route("/suggestions", suggestionRoutes);
+app.route("/feed", feedRoutes);
 app.get("/merchants/:id/wall", getWall);
 app.get("/address-suggest", suggestAddress);
 app.get("/site-settings", getSiteSettings);
