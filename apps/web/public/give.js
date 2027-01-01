@@ -866,6 +866,7 @@
         el("option", { value: String(i) }, areaText(area)),
       ),
     );
+    window.coverditPick?.($("area"));
     const list = await call("/give/places");
     places = list.ok ? list.data.places : [];
     renderPlaces();
