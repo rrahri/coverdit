@@ -428,6 +428,18 @@
                   <option value="always">All the time</option>
                 </select>
               </div>
+              <div class="field">
+                <label for="team-card-width">How wide each card is</label>
+                <select id="team-card-width">
+                  <option value="standard">Standard: about four across on a wide screen</option>
+                  <option value="wide">Wide: about three across</option>
+                  <option value="widest">Widest: about two across</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="team-bio-lines">Lines of a person's words shown before "Read more" (0 shows everything)</label>
+                <input id="team-bio-lines" type="number" min="0" max="12" step="1" />
+              </div>
               <div id="team-fields" class="trust-fields"></div>
               <button id="team-add" class="btn btn-outline" type="button">Add a person</button>
 
