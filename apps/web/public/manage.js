@@ -184,7 +184,7 @@
           pickupAt: new Date(Number(pick.value)).toISOString(),
         });
       });
-      row.append(pick);
+      row.append(branded(pick));
     }
     const others = wall.items.filter(
       (item) => item.active && item.name !== hold.itemName,
@@ -199,7 +199,7 @@
       pick.addEventListener("change", () => {
         if (pick.value) answer({ action: "item", itemId: pick.value });
       });
-      row.append(pick);
+      row.append(branded(pick));
     }
     if (row.children.length) parts.push(row);
     return parts;
@@ -246,6 +246,14 @@
       ),
     );
   }
+
+  // A drop-down in Coverdit's own look. Give it the <select>; put what it
+  // returns on the page. It is drawn once it is there.
+  const branded = (select) => {
+    const wrap = el("span", { className: "pick-wrap" }, select);
+    queueMicrotask(() => window.coverditPick?.(select));
+    return wrap;
+  };
 
   const dollars = (cents) =>
     cents ? `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}` : "Free";
@@ -356,7 +364,14 @@
     select.addEventListener("change", show);
     show();
     return {
-      node: el("div", { className: "pickup-times" }, select, from, between, to),
+      node: el(
+        "div",
+        { className: "pickup-times" },
+        branded(select),
+        from,
+        between,
+        to,
+      ),
       // Null when a time is missing or the two are the wrong way round.
       read: () => {
         const a = from.hidden ? null : minutesFrom(from.value);
@@ -1394,7 +1409,7 @@
       "form",
       { className: "manage-row", noValidate: true },
       email,
-      role,
+      branded(role),
       el("button", { type: "submit", className: "btn btn-navy" }, "Add"),
     );
     form.addEventListener("submit", async (event) => {
