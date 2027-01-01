@@ -68,6 +68,7 @@ import { logger } from "../lib/logger";
 import { logoBytes, logoHeaders } from "../lib/logo";
 import { hashPassword, sameText, verifyPassword } from "../lib/passwords";
 import { roleFrom } from "../lib/persona";
+import { giftsAdmin, takeBackBatch } from "./adminGifts";
 import { APP_SETTINGS_KEY, readAppSettings } from "./appConfig";
 import { brandAdmin } from "./brand";
 import { forgetFile } from "./business";
@@ -122,6 +123,7 @@ admin.get("/gifts", requireAdmin, async (c) => {
         createdAt: gifts.createdAt,
         giverEmail: users.email,
         giverName: users.name,
+        cityAssignedBy: gifts.cityAssignedBy,
       })
       .from(gifts)
       .leftJoin(users, eq(users.id, gifts.userId))
@@ -177,7 +179,10 @@ admin.get("/gifts", requireAdmin, async (c) => {
     list.push({
       id: use.id,
       cents: use.cents,
-      purpose: use.purpose === "coverdit" ? "coverdit" : "person",
+      purpose:
+        use.purpose === "coverdit" || use.purpose === "business"
+          ? use.purpose
+          : "person",
       note: use.note,
       appliedBy: use.appliedBy,
       appliedAt: use.createdAt.toISOString(),
@@ -215,6 +220,7 @@ admin.get("/gifts", requireAdmin, async (c) => {
         giverName: row.giverName,
         appliedCents: applications.reduce((sum, one) => sum + one.cents, 0),
         applications,
+        cityAssigned: Boolean(row.cityAssignedBy),
       };
     }),
     extraCents: extras[0]?.cents ?? 0,
@@ -393,6 +399,19 @@ admin.delete("/gifts/:id/apply/:applicationId", requireAdmin, async (c) => {
   if (!GIFT_ID.test(id) || !GIFT_ID.test(applicationId)) {
     return c.json({ error: "not_found" }, 404);
   }
+  // One that covered items at a business is taken back whole, items and all.
+  const batch = await takeBackBatch(c.env.DATABASE_URL, applicationId);
+  if (batch === "in_use") return c.json({ error: "in_use" }, 409);
+  if (batch === "done") {
+    await recordAudit(
+      c,
+      c.var.admin.email,
+      "gift_unapplied",
+      id,
+      "Items taken off a wall",
+    );
+    return c.json({ ok: true });
+  }
   const [done] = await getDb(c.env.DATABASE_URL)
     .delete(giftApplications)
     .where(
@@ -413,6 +432,7 @@ admin.delete("/gifts/:id/apply/:applicationId", requireAdmin, async (c) => {
   return c.json({ ok: true });
 });
 
+admin.route("/", giftsAdmin);
 admin.route("/", outreachAdmin);
 admin.route("/", brandAdmin);
 
@@ -608,7 +628,11 @@ admin.get("/signups/:id/money", requireAdmin, async (c) => {
         giftId: gifts.id,
         status: wallUnits.status,
         heldNow: sql<boolean>`(${wallUnits.status} = 'held' and ${wallUnits.heldUntil} >= now())`,
-        cents: sql<number>`(${gifts.giftCents} / ${gifts.quantity})::int`,
+        cents: sql<number>`coalesce(${wallUnits.payCents}, ${gifts.giftCents} / ${gifts.quantity})::int`,
+        batchId: wallUnits.batchId,
+        giftStatus: gifts.status,
+        itemName: wallItems.name,
+        createdAt: wallUnits.createdAt,
         redeemedAt: wallUnits.redeemedAt,
         transferId: wallUnits.transferId,
         transferCents: wallUnits.transferCents,
@@ -655,6 +679,10 @@ admin.get("/signups/:id/money", requireAdmin, async (c) => {
     string,
     AdminBusinessMoney["gifts"][number]["units"]
   >();
+  const batches = new Map<
+    string,
+    { item: string; quantity: number; cents: number; at: Date; paid: boolean }
+  >();
   for (const unit of units) {
     const status =
       unit.status === "redeemed"
@@ -667,7 +695,26 @@ admin.get("/signups/:id/money", requireAdmin, async (c) => {
     // What was paid counts whatever became of the gift; the rest only while
     // the gift stands, as a payout does.
     if (unit.transferId) totals.paidCents += unit.transferCents ?? 0;
-    if (paidIds.has(unit.giftId)) {
+    // One an admin covered from gifts of money stands while its gift does.
+    const key = unit.batchId ?? unit.giftId;
+    // One taken back, or whose gift was refunded, is off the wall for good.
+    if (unit.batchId && status !== "void") {
+      const batch = batches.get(unit.batchId) ?? {
+        item: unit.itemName,
+        quantity: 0,
+        cents: 0,
+        at: unit.createdAt,
+        paid: false,
+      };
+      batch.quantity += 1;
+      batch.cents += unit.cents;
+      if (unit.giftStatus === "paid") {
+        batch.paid = true;
+        totals.givenCents += unit.cents;
+      }
+      batches.set(unit.batchId, batch);
+    }
+    if (unit.batchId ? unit.giftStatus === "paid" : paidIds.has(unit.giftId)) {
       if (status === "handed") {
         totals.handed += 1;
         if (!unit.transferId) totals.owedCents += unit.cents;
@@ -676,7 +723,7 @@ admin.get("/signups/:id/money", requireAdmin, async (c) => {
         totals.waitingCents += unit.cents;
       }
     }
-    const list = unitsOf.get(unit.giftId) ?? [];
+    const list = unitsOf.get(key) ?? [];
     list.push({
       id: unit.id,
       status,
@@ -686,8 +733,25 @@ admin.get("/signups/:id/money", requireAdmin, async (c) => {
       paidAt: unit.transferredAt?.toISOString() ?? null,
       transferId: unit.transferId,
     });
-    unitsOf.set(unit.giftId, list);
+    unitsOf.set(key, list);
   }
+  totals.gifts += [...batches.values()].filter((batch) => batch.paid).length;
+  const covered: AdminBusinessMoney["gifts"] = [...batches].map(
+    ([batchId, batch]) => ({
+      id: batchId,
+      item: batch.item,
+      quantity: batch.quantity,
+      giftCents: batch.cents,
+      tipCents: 0,
+      feeCents: 0,
+      status: batch.paid ? ("paid" as const) : ("refunded" as const),
+      paidAt: batch.at.toISOString(),
+      giverEmail: null,
+      giverName: "Gifts of money, applied by an admin",
+      paymentId: null,
+      units: unitsOf.get(batchId) ?? [],
+    }),
+  );
   const body: AdminBusinessMoney = {
     business: {
       id,
@@ -708,20 +772,24 @@ admin.get("/signups/:id/money", requireAdmin, async (c) => {
             appliedCents: cityApplied[0]?.cents ?? 0,
           }
         : null,
-    gifts: rows.slice(0, 300).map((row) => ({
-      id: row.id,
-      item: row.item ?? row.itemNow,
-      quantity: row.quantity,
-      giftCents: row.giftCents,
-      tipCents: row.tipCents,
-      feeCents: row.feeCents,
-      status: row.status === "refunded" ? "refunded" : "paid",
-      paidAt: (row.paidAt ?? row.createdAt).toISOString(),
-      giverEmail: row.giverEmail,
-      giverName: row.giverName,
-      paymentId: row.paymentId,
-      units: unitsOf.get(row.id) ?? [],
-    })),
+    gifts: [
+      ...covered,
+      ...rows.slice(0, 300).map((row) => ({
+        id: row.id,
+        item: row.item ?? row.itemNow,
+        quantity: row.quantity,
+        giftCents: row.giftCents,
+        tipCents: row.tipCents,
+        feeCents: row.feeCents,
+        status:
+          row.status === "refunded" ? ("refunded" as const) : ("paid" as const),
+        paidAt: (row.paidAt ?? row.createdAt).toISOString(),
+        giverEmail: row.giverEmail,
+        giverName: row.giverName,
+        paymentId: row.paymentId,
+        units: unitsOf.get(row.id) ?? [],
+      })),
+    ].sort((a, b) => b.paidAt.localeCompare(a.paidAt)),
   };
   return c.json(body);
 });

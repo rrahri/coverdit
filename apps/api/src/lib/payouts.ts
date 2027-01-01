@@ -188,7 +188,9 @@ export async function payOut(env: Env, wallId: string, on: boolean) {
         id: wallUnits.id,
         giftId: gifts.id,
         // What the giver paid for one, which may not be today's price.
-        cents: sql<number>`(${gifts.giftCents} / ${gifts.quantity})::int`,
+        // One an admin covered from gifts of money carries its own amount.
+        cents: sql<number>`coalesce(${wallUnits.payCents}, ${gifts.giftCents} / ${gifts.quantity})::int`,
+        pooled: sql<boolean>`${wallUnits.payCents} is not null`,
         chargeId: gifts.stripeChargeId,
         intentId: gifts.stripePaymentIntentId,
       })
@@ -209,8 +211,10 @@ export async function payOut(env: Env, wallId: string, on: boolean) {
     const stripe = stripeFor(env);
     for (const unit of owed) {
       if (unit.cents <= 0) continue;
-      let chargeId = unit.chargeId;
-      if (!chargeId && unit.intentId) {
+      // Money an admin applied may come from more than one gift, so it is sent
+      // from Coverdit's balance, not drawn from one giver's payment.
+      let chargeId = unit.pooled ? null : unit.chargeId;
+      if (!unit.pooled && !chargeId && unit.intentId) {
         const intent = await stripe.paymentIntents.retrieve(unit.intentId);
         chargeId =
           typeof intent.latest_charge === "string"

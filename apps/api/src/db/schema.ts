@@ -155,6 +155,8 @@ export const gifts = pgTable("gifts", {
   stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
   // The charge that paid for it, which a business's payout is drawn from.
   stripeChargeId: text("stripe_charge_id"),
+  // Set when an admin, not the giver, pointed a gift with no city at one.
+  cityAssignedBy: text("city_assigned_by"),
   paidAt: timestamp("paid_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
@@ -174,8 +176,14 @@ export const giftApplications = pgTable(
     cents: integer("cents").notNull(),
     // "person": it helped someone. "coverdit": kept to help run Coverdit,
     // which only a gift with no city may be.
+    // "business": it covered items at a business, which are on its wall.
     purpose: text("purpose").notNull().default("person"),
     note: text("note"),
+    // For "business": the rows made together, and where the items went.
+    batchId: uuid("batch_id"),
+    signupId: uuid("signup_id").references((): AnyPgColumn => signups.id, {
+      onDelete: "set null",
+    }),
     appliedBy: text("applied_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -393,6 +401,10 @@ export const wallUnits = pgTable(
     transferId: text("transfer_id"),
     transferCents: integer("transfer_cents"),
     transferredAt: timestamp("transferred_at", { withTimezone: true }),
+    // Set when an admin covered this one from gifts of money: what the
+    // business is paid for it, and the batch it was put up in.
+    payCents: integer("pay_cents"),
+    batchId: uuid("batch_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

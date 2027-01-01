@@ -1155,7 +1155,8 @@ businessRoutes.get(
       await payOut(c.env, wallId, business.payoutsEnabled);
     }
     // What the giver paid for one, which may not be today's price.
-    const each = sql<number>`(${gifts.giftCents} / ${gifts.quantity})::int`;
+    // One an admin covered from gifts of money carries its own amount.
+    const each = sql<number>`coalesce(${wallUnits.payCents}, ${gifts.giftCents} / ${gifts.quantity})::int`;
     const paidFor = and(
       eq(wallItems.signupId, wallId),
       isNotNull(wallUnits.giftId),

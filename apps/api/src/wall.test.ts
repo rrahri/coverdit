@@ -3865,3 +3865,257 @@ describe("who someone is at a business", () => {
     });
   });
 });
+
+describe("an admin putting gifts of money to work", () => {
+  const adminCookie = async () => {
+    const setup = await call("/admin/api/setup", {
+      body: {
+        email: ADMIN,
+        password: "a long enough password",
+        setupCode: env.ADMIN_SETUP_CODE,
+      },
+    });
+    const entry = setup.ok
+      ? setup
+      : await call("/admin/api/login", {
+          body: { email: ADMIN, password: "a long enough password" },
+        });
+    return (entry.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  };
+  // A paid gift of money, for a city or for anywhere.
+  let paidCount = 0;
+  const give = async (
+    token: string,
+    giftCents: number,
+    area?: { city: string; state: string },
+  ) => {
+    const { giftId } = await json<{ giftId: string }>(
+      call("/gifts", {
+        token,
+        body: {
+          requestId: crypto.randomUUID(),
+          tipPercent: 0,
+          giftCents,
+          area,
+        },
+      }),
+    );
+    paidCount += 1;
+    await hook({
+      id: `evt_pool_${paidCount}`,
+      type: "payment_intent.succeeded",
+      data: { object: { id: `pi_pool_${paidCount}`, metadata: { giftId } } },
+    });
+    return giftId;
+  };
+  type AdminGifts = {
+    areas: { area: string | null; giftCents: number; appliedCents: number }[];
+    gifts: {
+      id: string;
+      area: string | null;
+      appliedCents: number;
+      cityAssigned: boolean;
+      applications: { id: string; cents: number; purpose: string }[];
+    }[];
+  };
+
+  it("covers items at a business from gifts, pays the business at hand-over, and takes it back only while unclaimed", async () => {
+    await saveSettings();
+    const cookie = await adminCookie();
+    const { wallId, owner, addItem } = await managedWall();
+    const coffee = await addItem({ name: "Coffee", priceCents: 300 });
+    const free = await addItem({ name: "Water", priceCents: 0 });
+    const giver = await person("giver@example.org");
+    const first = await give(giver.token, 500);
+    const second = await give(giver.token, 500);
+    const atlanta = await give(giver.token, 400, {
+      city: "Atlanta",
+      state: "GA",
+    });
+    const cover = (body: object, who = cookie) =>
+      call("/admin/api/gifts/apply-business", { body, cookie: who });
+    const list = () => json<AdminGifts>(call("/admin/api/gifts", { cookie }));
+    const available = async () =>
+      (await wallOf(wallId)).items.find((item) => item.id === coffee)
+        ?.available;
+
+    expect(
+      (await cover({ area: null, itemId: coffee, quantity: 1 }, "")).status,
+    ).toBe(401);
+    // The businesses and priced items an admin can choose from.
+    const places = await json<{
+      places: { id: string; area: string; items: { id: string }[] }[];
+    }>(call("/admin/api/gifts/places", { cookie }));
+    expect(places.places).toMatchObject([
+      { id: wallId, area: "Atlanta, GA", items: [{ id: coffee }] },
+    ]);
+    // Not an item with no price, not more than there is, not another city's gifts.
+    expect(
+      (await cover({ area: null, itemId: free, quantity: 1 })).status,
+    ).toBe(404);
+    expect(
+      (await cover({ area: null, itemId: coffee, quantity: 4 })).status,
+    ).toBe(409);
+    expect(
+      (await cover({ area: "Macon, GA", itemId: coffee, quantity: 1 })).status,
+    ).toBe(422);
+    expect(await available()).toBe(0);
+
+    // Three coffees, $9: all of the oldest gift and part of the next.
+    sent.length = 0;
+    const done = await cover({ area: null, itemId: coffee, quantity: 3 });
+    expect(done.status).toBe(200);
+    expect(await done.json()).toEqual({ ok: true, gifts: 2, cents: 900 });
+    expect(await available()).toBe(3);
+    const after = await list();
+    expect(after.gifts.find((gift) => gift.id === first)?.appliedCents).toBe(
+      500,
+    );
+    expect(after.gifts.find((gift) => gift.id === second)).toMatchObject({
+      appliedCents: 400,
+      applications: [{ cents: 400, purpose: "business" }],
+    });
+    expect(after.areas.find((one) => one.area === null)).toMatchObject({
+      giftCents: 1000,
+      appliedCents: 900,
+    });
+    // The business is told, and not who gave.
+    expect(sent.map((mail) => mail.subject)).toEqual([
+      "3 × Coffee was covered at Corner Cafe",
+    ]);
+    expect(JSON.stringify(sent)).not.toContain("giver@");
+    // A city's gifts are used at a business in that city.
+    expect(
+      (await cover({ area: "atlanta, ga", itemId: coffee, quantity: 1 }))
+        .status,
+    ).toBe(200);
+    expect(await available()).toBe(4);
+    expect(
+      (await list()).gifts.find((gift) => gift.id === atlanta)?.appliedCents,
+    ).toBe(300);
+
+    // Taken back whole while nobody has claimed: the item comes off the wall.
+    const cityUse = (await list()).gifts.find((gift) => gift.id === atlanta)
+      ?.applications[0];
+    const undo = (giftId: string, useId?: string) =>
+      call(`/admin/api/gifts/${giftId}/apply/${useId}`, {
+        method: "DELETE",
+        cookie,
+      });
+    expect((await undo(atlanta, cityUse?.id)).status).toBe(200);
+    expect(await available()).toBe(3);
+    expect(
+      (await list()).gifts.find((gift) => gift.id === atlanta)?.appliedCents,
+    ).toBe(0);
+
+    // Claimed and handed over: the business is paid the item's price, from
+    // Coverdit's balance, once.
+    await db
+      .update(schema.signups)
+      .set({ stripeAccountId: "acct_9", stripePayoutsReady: true })
+      .where(eq(schema.signups.id, wallId));
+    createTransfer.mockReset();
+    createTransfer.mockImplementation(async () => ({
+      id: `tr_pool_${createTransfer.mock.calls.length}`,
+    }));
+    const neighbor = await person("neighbor@example.org");
+    const ticket = await json<Ticket>(
+      call(`/wall/items/${coffee}/claim`, {
+        method: "POST",
+        token: neighbor.token,
+      }),
+    );
+    // Not while one of them is held, and not once one is handed over.
+    const use = (await list()).gifts.find((gift) => gift.id === second)
+      ?.applications[0];
+    expect((await undo(second, use?.id)).status).toBe(409);
+    expect(
+      (
+        await call(`/business/walls/${wallId}/redeem`, {
+          token: owner.token,
+          body: { code: ticket.code },
+        })
+      ).status,
+    ).toBe(200);
+    expect(createTransfer).toHaveBeenCalledTimes(1);
+    expect(createTransfer.mock.calls[0]?.[0]).toMatchObject({
+      amount: 300,
+      destination: "acct_9",
+    });
+    expect(createTransfer.mock.calls[0]?.[0]).not.toHaveProperty(
+      "source_transaction",
+    );
+    expect((await undo(second, use?.id)).status).toBe(409);
+    expect(await available()).toBe(2);
+    // The business's Money screen and the admin's view count them at the price.
+    const money = await json<{
+      handedOverCents: number;
+      waitingCents: number;
+      paidOutCents: number;
+    }>(call(`/business/walls/${wallId}/payments`, { token: owner.token }));
+    expect(money).toMatchObject({
+      handedOverCents: 300,
+      waitingCents: 600,
+      paidOutCents: 300,
+    });
+    const seen = await json<{
+      totals: { givenCents: number; waiting: number; handed: number };
+      gifts: { quantity: number; giftCents: number; giverEmail: null }[];
+    }>(call(`/admin/api/signups/${wallId}/money`, { cookie }));
+    expect(seen.totals).toMatchObject({
+      givenCents: 900,
+      waiting: 2,
+      handed: 1,
+    });
+    expect(seen.gifts).toMatchObject([
+      { quantity: 3, giftCents: 900, giverEmail: null },
+    ]);
+  });
+
+  it("moves a gift with no city to a city and back, but never one the giver chose or one already applied", async () => {
+    await saveSettings();
+    const cookie = await adminCookie();
+    await managedWall();
+    const giver = await person("giver@example.org");
+    const anywhere = await give(giver.token, 500);
+    const chosen = await give(giver.token, 500, {
+      city: "Atlanta",
+      state: "GA",
+    });
+    const move = (id: string, area: object | null, who = cookie) =>
+      call(`/admin/api/gifts/${id}/city`, {
+        method: "PUT",
+        body: { area },
+        cookie: who,
+      });
+    const gift = async (id: string) =>
+      (await json<AdminGifts>(call("/admin/api/gifts", { cookie }))).gifts.find(
+        (one) => one.id === id,
+      );
+    const atlanta = { city: "atlanta", state: "ga" };
+
+    expect((await move(anywhere, atlanta, "")).status).toBe(401);
+    // Only a city where an approved business is.
+    expect((await move(anywhere, { city: "Macon", state: "GA" })).status).toBe(
+      422,
+    );
+    expect((await move(anywhere, atlanta)).status).toBe(200);
+    expect(await gift(anywhere)).toMatchObject({
+      area: "Atlanta, GA",
+      cityAssigned: true,
+    });
+    expect((await move(anywhere, null)).status).toBe(200);
+    expect(await gift(anywhere)).toMatchObject({
+      area: null,
+      cityAssigned: false,
+    });
+    // The giver's own choice stays.
+    expect((await move(chosen, null)).status).toBe(422);
+    // Not once any of it is applied.
+    await call(`/admin/api/gifts/${anywhere}/apply`, {
+      body: { cents: 100 },
+      cookie,
+    });
+    expect((await move(anywhere, atlanta)).status).toBe(409);
+  });
+});

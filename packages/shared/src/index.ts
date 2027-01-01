@@ -351,6 +351,9 @@ export type AdminUser = z.infer<typeof AdminUserSchema>;
 // a person there.
 export const GiftPurposeSchema = z.enum(["person", "coverdit"]);
 export type GiftPurpose = z.infer<typeof GiftPurposeSchema>;
+// As recorded: the two above, or "business" when it covered items at one,
+// which puts them on its wall.
+export const GiftUseSchema = z.enum(["person", "coverdit", "business"]);
 
 // Gifts of money not tied to one place, as an admin sees them: by the city the
 // giver chose, or "anywhere" when they chose none (`area` null).
@@ -372,13 +375,49 @@ export const AdminGiftSchema = z.object({
     z.object({
       id: z.string().uuid(),
       cents: z.number().int(),
-      purpose: GiftPurposeSchema,
+      purpose: GiftUseSchema,
       note: z.string().nullable(),
       appliedBy: z.string(),
       appliedAt: z.string(),
     }),
   ),
+  // True when an admin, not the giver, pointed it at its city.
+  cityAssigned: z.boolean().default(false),
 });
+// What an admin sends to cover items at a business from gifts of money: from
+// the gifts with no city (`area` null) or from the business's own city.
+export const ApplyToBusinessRequestSchema = z.object({
+  area: z.string().trim().min(1).max(120).nullable(),
+  itemId: z.string().uuid(),
+  quantity: z.number().int().min(1).max(50),
+});
+// Pointing a gift with no city at a city, or (null) taking that back.
+export const AssignCityRequestSchema = z.object({
+  area: z
+    .object({
+      city: z.string().trim().min(1).max(100),
+      state: z.string().trim().min(1).max(50),
+    })
+    .nullable(),
+});
+// The businesses an admin can cover items at, with what each offers.
+export const GiftPlacesResponseSchema = z.object({
+  places: z.array(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      area: z.string().nullable(),
+      items: z.array(
+        z.object({
+          id: z.string().uuid(),
+          name: z.string(),
+          priceCents: z.number().int(),
+        }),
+      ),
+    }),
+  ),
+});
+export type GiftPlacesResponse = z.infer<typeof GiftPlacesResponseSchema>;
 export type AdminGift = z.infer<typeof AdminGiftSchema>;
 // What an admin sends to apply a gift: how much of it, or nothing for all that
 // is left. The note says what it went to, such as "Two meals at Corner Cafe",
