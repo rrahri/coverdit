@@ -76,7 +76,14 @@
   // /site-settings and is remembered, so the next page starts out right.
   const root = document.documentElement;
   const wantsLess = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-  const moves = { enabled: true, speed: 1, style: "standard", hold: true };
+  const moves = {
+    enabled: true,
+    speed: 1,
+    style: "standard",
+    hold: true,
+    soft: true,
+    retry: 5,
+  };
   const applyMotion = (motion) => {
     if (!motion || typeof motion !== "object") return;
     moves.enabled = motion.enabled !== false;
@@ -85,6 +92,9 @@
       ? motion.style
       : "standard";
     moves.hold = motion.holdToCreate !== false;
+    moves.soft = motion.softPictures !== false;
+    const retry = Number(motion.retrySeconds ?? 5);
+    moves.retry = retry >= 0 && retry <= 30 ? retry : 5;
     root.classList.toggle("motion-off", !moves.enabled);
     root.style.setProperty("--speed", String(moves.speed));
     if (moves.style === "standard") delete root.dataset.motion;
@@ -97,6 +107,67 @@
   // own choice on their device.
   const mayMove = () => moves.enabled && !wantsLess?.matches;
   window.coverditMotion = { mayMove, speed: () => moves.speed };
+
+  // A picture still on its way holds its place softly and clears from a blur
+  // when it arrives.
+  const soften = (picture) => {
+    if (!moves.soft || !mayMove() || picture.complete) return;
+    picture.classList.add("soft");
+    const clear = () => picture.classList.remove("soft");
+    picture.addEventListener("load", clear, { once: true });
+    picture.addEventListener("error", clear, { once: true });
+  };
+  if ("MutationObserver" in window) {
+    new MutationObserver((changes) => {
+      for (const change of changes) {
+        for (const added of change.addedNodes) {
+          if (added.nodeType !== 1) continue;
+          if (added.matches("img[loading=lazy]")) soften(added);
+          for (const inside of added.querySelectorAll("img[loading=lazy]")) {
+            soften(inside);
+          }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
+  // Something did not load: say so, count down and try again, waiting twice as
+  // long each time, a few times. `again` is what to run. Returns a way to stop.
+  window.coverditRetry = (status, message, again) => {
+    let tries = 0;
+    let timer = 0;
+    const stop = () => clearInterval(timer);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn-link";
+    button.textContent = "Try now";
+    const count = document.createElement("span");
+    count.setAttribute("aria-hidden", "true");
+    const go = () => {
+      stop();
+      again();
+    };
+    button.addEventListener("click", go);
+    status.replaceChildren(`${message} `, count, button);
+    if (!moves.retry) return stop;
+    const wait = () => {
+      let left = Math.min(60, moves.retry * 2 ** tries);
+      const show = () => {
+        count.textContent = `Trying again in ${left}… `;
+      };
+      show();
+      timer = setInterval(() => {
+        left -= 1;
+        if (left > 0) return show();
+        go();
+      }, 1000);
+    };
+    // The page that asked keeps its own count of how often it has failed.
+    tries = Number(status.dataset.tries ?? 0);
+    status.dataset.tries = String(tries + 1);
+    if (tries < 4) wait();
+    return stop;
+  };
 
   // A dollar amount counts to its new value in place of jumping to it.
   const rolling = new WeakMap();

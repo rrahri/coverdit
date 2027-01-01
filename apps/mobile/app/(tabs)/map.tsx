@@ -22,6 +22,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Art } from "../../components/Art";
+import { LoadFailed } from "../../components/LoadFailed";
 import { PartnerMap } from "../../components/PartnerMap";
 import { Txt } from "../../components/Txt";
 import { api, mediaUrl } from "../../lib/api";
@@ -234,10 +235,10 @@ export default function Places() {
 
       {state === "failed" ? (
         <View style={styles.message}>
-          <Txt>We couldn't load the places. Check your connection.</Txt>
-          <PressScale onPress={() => void load()} style={styles.near}>
-            <Txt kind="strong">Try again</Txt>
-          </PressScale>
+          <LoadFailed
+            message="We couldn't load the places. Check your connection."
+            onRetry={() => void load()}
+          />
         </View>
       ) : view === "map" ? (
         <View style={styles.grow}>

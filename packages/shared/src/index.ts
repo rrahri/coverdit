@@ -885,6 +885,15 @@ export const AppSettingsSchema = z.object({
       maxMs: z.number().int().min(0).max(6000).default(2500),
       // How long the logo takes to arrive and settle before the app shows.
       logoMs: z.number().int().min(300).max(6000).default(1600),
+      // A picture holds its place with a soft shape, then clears from a blur.
+      softPictures: z.boolean().default(true),
+      // A thank-you shows as sent at once, and is taken back if it did not send.
+      optimisticThanks: z.boolean().default(true),
+      // A list that did not load counts down and tries again by itself, waiting
+      // twice as long each time.
+      retryCountdown: z.boolean().default(true),
+      // The first wait, in seconds.
+      retrySeconds: z.number().int().min(3).max(30).default(5),
     })
     .default({}),
   // Emails inviting businesses that are not on Coverdit yet, sent by an admin.
@@ -963,6 +972,9 @@ export const SiteMotionSchema = z.object({
   speed: z.number(),
   style: z.enum(["calm", "standard", "lively"]),
   holdToCreate: z.boolean(),
+  softPictures: z.boolean(),
+  // How long the Feed page waits before trying again. 0 means it does not.
+  retrySeconds: z.number(),
 });
 export type SiteMotion = z.infer<typeof SiteMotionSchema>;
 export type AppSettings = z.infer<typeof AppSettingsSchema>;

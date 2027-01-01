@@ -2820,3 +2820,15 @@ button.give-place:focus-visible {
   transform: scaleX(1);
   transition: transform var(--hold, 800ms) linear;
 }
+
+/* A picture on its way: a soft shape that clears from a blur when it arrives. */
+img {
+  transition: filter calc(0.4s * var(--speed)) ease-out, opacity
+    calc(0.4s * var(--speed)) ease-out;
+}
+
+img.soft {
+  filter: blur(calc(10px * var(--amount)));
+  opacity: 0.5;
+  background: var(--mist);
+}

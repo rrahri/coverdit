@@ -21,6 +21,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { Art } from "../../components/Art";
 import { BackLink } from "../../components/BackLink";
 import { ItemMedia } from "../../components/ItemMedia";
+import { LoadFailed } from "../../components/LoadFailed";
 import { PlaceLogo } from "../../components/PlaceLogo";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
@@ -204,12 +205,10 @@ export default function Wall() {
     <Screen>
       <BackLink home="/map" />
       {failed && !wall ? (
-        <>
-          <Txt>We couldn't load this wall. Check your connection.</Txt>
-          <PressScale onPress={() => void load()} style={shared.outline}>
-            <Txt kind="strong">Try again</Txt>
-          </PressScale>
-        </>
+        <LoadFailed
+          message="We couldn't load this wall. Check your connection."
+          onRetry={() => void load()}
+        />
       ) : null}
       {place ? (
         <GrowIn style={shared.row}>

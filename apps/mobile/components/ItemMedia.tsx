@@ -1,10 +1,10 @@
 import type { WallItemMedia } from "@coverdit/shared";
 import { colors, radius } from "@coverdit/ui";
-import { Image } from "expo-image";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { StyleSheet, View } from "react-native";
 import { mediaUrl, privateImage } from "../lib/api";
 import { useConfig } from "../lib/config";
+import { SoftImage } from "./SoftImage";
 
 // The photo or short video a business added to an item, so nobody has to read to
 // know what it is. `small` is a square thumbnail, for a row in a list; photos only.
@@ -26,11 +26,10 @@ export function ItemMedia({
     return small ? null : <ItemVideo source={source} name={name} />;
   }
   return (
-    <Image
+    <SoftImage
       source={source}
       style={small ? styles.small : styles.large}
       contentFit="cover"
-      transition={150}
       accessibilityLabel={`Photo of ${name}`}
     />
   );

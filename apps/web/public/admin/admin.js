@@ -1906,6 +1906,7 @@ const APP_FIELDS = [
   ["welcome.videoUrl", "the video address (it must start with https://)"],
   ["loading.maxMs", "the longest wait (0 to 6 seconds)"],
   ["motion.speed", "the length of animations (0.5 to 2)"],
+  ["loading.retrySeconds", "the first wait before trying again (3 to 30)"],
 ];
 
 let savedWall = {};
@@ -2006,6 +2007,10 @@ async function loadApp() {
   $("app-video-on").checked = welcome.videoEnabled;
   $("app-video-url").value = welcome.videoUrl;
   $("app-splash-on").checked = loading.videoEnabled;
+  $("app-soft-pictures").checked = loading.softPictures;
+  $("app-optimistic-thanks").checked = loading.optimisticThanks;
+  $("app-retry-on").checked = loading.retryCountdown;
+  $("app-retry-seconds").value = loading.retrySeconds;
   $("app-splash-length").value = loading.logoMs / 1000;
   $("app-splash-max").value = loading.maxMs / 1000;
   $("app-motion-on").checked = motion.enabled;
@@ -2135,6 +2140,10 @@ $("app-form").addEventListener("submit", async (event) => {
     },
     loading: {
       videoEnabled: $("app-splash-on").checked,
+      softPictures: $("app-soft-pictures").checked,
+      optimisticThanks: $("app-optimistic-thanks").checked,
+      retryCountdown: $("app-retry-on").checked,
+      retrySeconds: Number($("app-retry-seconds").value.trim() || Number.NaN),
       logoMs: logoSeconds === null ? null : Math.round(logoSeconds * 1000),
       maxMs: seconds === null ? null : Math.round(seconds * 1000),
     },

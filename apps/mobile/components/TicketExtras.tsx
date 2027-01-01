@@ -16,6 +16,7 @@ import {
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { api } from "../lib/api";
+import { useConfig } from "../lib/config";
 import { shared } from "../lib/styles";
 import { Art } from "./Art";
 import { Txt } from "./Txt";
@@ -122,17 +123,30 @@ export function PickedUpList({
   const [problem, setProblem] = useState<string | null>(null);
   // The thank-you sent a moment ago, whose heart fills.
   const [justSaid, setJustSaid] = useState<string | null>(null);
+  // A thank-you shown as sent before the server has answered.
+  const [sending, setSending] = useState<Record<string, ThanksKey>>({});
+  const optimistic = useConfig().config.settings.loading.optimisticThanks;
   if (!pickedUp.length) return null;
 
   const say = async (id: string, to: ThanksInput["to"], message: ThanksKey) => {
+    const key = `${id}:${to}`;
     setBusy(true);
     setProblem(null);
+    if (optimistic) {
+      setSending((now) => ({ ...now, [key]: message }));
+      setJustSaid(key);
+      setOpen(null);
+    }
     try {
       await api.sayThanks(id, { to, message });
-      setJustSaid(`${id}:${to}`);
+      setJustSaid(key);
       setOpen(null);
       onSaid();
     } catch {
+      // It did not send: take it back and offer the choices again.
+      setSending(({ [key]: _, ...rest }) => rest);
+      setJustSaid(null);
+      setOpen({ id, to });
       setProblem("Your thank-you did not send. Try again.");
     } finally {
       setBusy(false);
@@ -143,9 +157,10 @@ export function PickedUpList({
     one: PickedUp,
     to: ThanksInput["to"],
     who: string,
-    said: ThanksKey | null,
-  ) =>
-    said ? (
+    sent: ThanksKey | null,
+  ) => {
+    const said = sent ?? sending[`${one.id}:${to}`] ?? null;
+    return said ? (
       <View style={styles.said}>
         <FillUp
           size={22}
@@ -195,6 +210,7 @@ export function PickedUpList({
         <Txt kind="strong">Thank {who}</Txt>
       </PressScale>
     );
+  };
 
   return (
     <View style={{ gap: 12 }}>
