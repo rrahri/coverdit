@@ -83,6 +83,7 @@ async function upload(path: string, uri: string, type: string) {
       typeof code === "string" ? code : "failed",
     );
   }
+  return data;
 }
 
 export class ApiError extends Error {
@@ -187,8 +188,9 @@ const live = {
   setChoices: (body: AccountChoices) =>
     request(AccountSchema, "/auth/me", { method: "PUT", body }),
   // The person's picture: a photo, or a short video that loops silently.
-  setAvatar: (uri: string, type: string) =>
-    upload("/auth/me/avatar", uri, type),
+  // Answers with the account as it now is, so nothing has to be asked again.
+  setAvatar: async (uri: string, type: string) =>
+    AccountSchema.parse(await upload("/auth/me/avatar", uri, type)),
   removeAvatar: () =>
     request(AccountSchema, "/auth/me/avatar", { method: "DELETE" }),
   // Who covered what and where, newest first, for one city or everywhere.
