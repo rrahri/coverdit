@@ -224,6 +224,8 @@ const pins = new Map();
 function pinFor(m) {
   const node = el("button", { type: "button", className: "map-pin" });
   node.setAttribute("aria-label", m.name);
+  // Pins drawn together come in one after another.
+  node.style.setProperty("--n", String(pins.size % 10));
   const plain = () => {
     node.innerHTML =
       '<svg class="icon" aria-hidden="true"><use href="/icons.svg#shop" /></svg>';

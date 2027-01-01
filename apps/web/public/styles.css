@@ -14,6 +14,20 @@
   --error: #a3341f;
   --radius: 12px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Movement an admin tunes (Movement, under App in the admin portal). site.js
+     sets these from /site-settings: how long things take, and how far they go. */
+  --speed: 1;
+  --amount: 1;
+}
+
+:root[data-motion="calm"] {
+  --amount: 0.6;
+  --ease: cubic-bezier(0.25, 0.6, 0.3, 1);
+}
+
+:root[data-motion="lively"] {
+  --amount: 1.4;
+  --ease: cubic-bezier(0.3, 1.45, 0.5, 1);
 }
 
 * {
@@ -92,7 +106,7 @@ a {
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid transparent;
-  transition: border-color 0.2s;
+  transition: border-color calc(0.2s * var(--speed));
 }
 
 .site-header.is-stuck {
@@ -137,7 +151,7 @@ a {
   text-decoration: none;
   padding: 12px 2px;
   background: linear-gradient(var(--gold), var(--gold)) 0 100% / 0 3px no-repeat;
-  transition: background-size 0.25s var(--ease);
+  transition: background-size calc(0.25s * var(--speed)) var(--ease);
 }
 
 .site-nav a:hover {
@@ -159,13 +173,20 @@ a {
   font-size: 17px;
   text-decoration: none;
   cursor: pointer;
-  transition: transform 0.15s var(--ease), box-shadow 0.15s var(--ease),
-    background-color 0.15s;
+  transition: transform calc(0.15s * var(--speed)) var(--ease), box-shadow
+    calc(0.15s * var(--speed)) var(--ease), background-color
+    calc(0.15s * var(--speed));
 }
 
 .btn:hover {
   transform: translateY(-2px);
   box-shadow: 0 6px 0 rgba(31, 51, 89, 0.14);
+}
+
+/* A button gives a little under the finger. */
+.btn:active:not(:disabled) {
+  transform: scale(calc(1 - 0.04 * var(--amount)));
+  box-shadow: none;
 }
 
 .btn:active {
@@ -222,7 +243,7 @@ a {
   position: absolute;
   inset: 0 0 0 auto;
   width: 68%;
-  animation: photo-in 900ms var(--ease) both;
+  animation: photo-in calc(900ms * var(--speed)) var(--ease) both;
 }
 
 .hero-photo img {
@@ -337,7 +358,8 @@ section {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  transition: transform calc(0.2s * var(--speed)) var(--ease), box-shadow
+    calc(0.2s * var(--speed)) var(--ease);
 }
 
 .card-line {
@@ -356,7 +378,7 @@ section {
 .card .icon {
   width: 68px;
   height: 68px;
-  transition: transform 0.25s var(--ease);
+  transition: transform calc(0.25s * var(--speed)) var(--ease);
 }
 
 .card h3 {
@@ -486,7 +508,7 @@ section {
 }
 
 .is-visible .ok svg {
-  animation: pop 0.45s var(--ease) forwards;
+  animation: pop calc(0.45s * var(--speed)) var(--ease) forwards;
 }
 
 .is-visible .ok:nth-child(4) svg {
@@ -656,7 +678,8 @@ section {
 .js .reveal {
   opacity: 0;
   transform: translateY(18px);
-  transition: opacity 0.5s var(--ease), transform 0.5s var(--ease);
+  transition: opacity calc(0.5s * var(--speed)) var(--ease), transform
+    calc(0.5s * var(--speed)) var(--ease);
   transition-delay: calc(var(--i, 0) * 90ms);
 }
 
@@ -731,7 +754,9 @@ section {
   overflow: hidden;
   /* Keeps the liquid behind the icon and words but above the button's own face. */
   isolation: isolate;
-  transition: color 0.3s 0.1s, border-color 0.3s, transform 0.15s var(--ease);
+  transition: color calc(0.3s * var(--speed)) calc(0.1s * var(--speed)),
+    border-color calc(0.3s * var(--speed)), transform calc(0.15s * var(--speed))
+    var(--ease);
 }
 
 /* Liquid fill: a big soft-cornered square waits below the button. When the button
@@ -747,7 +772,7 @@ section {
   border-radius: 40%;
   background: var(--navy);
   transform: translate(-50%, 45%) rotate(0deg);
-  transition: transform 0.9s cubic-bezier(0.3, 0.7, 0.2, 1);
+  transition: transform calc(0.9s * var(--speed)) cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 
 .seg label:has(input:checked)::before {
@@ -771,7 +796,8 @@ section {
   height: 44px;
   padding: 5px;
   border-radius: 10px;
-  transition: background-color 0.2s, transform 0.25s var(--ease);
+  transition: background-color calc(0.2s * var(--speed)), transform
+    calc(0.25s * var(--speed)) var(--ease);
 }
 
 .seg label:has(input:checked) {
@@ -827,7 +853,8 @@ section {
   color: var(--navy);
   background: var(--white);
   width: 100%;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color calc(0.15s * var(--speed)), box-shadow
+    calc(0.15s * var(--speed));
 }
 
 .field input:focus,
@@ -902,7 +929,7 @@ section {
   border: 1.5px solid var(--line);
   border-radius: var(--radius);
   background: var(--white);
-  animation: pop 0.3s var(--ease);
+  animation: pop calc(0.3s * var(--speed)) var(--ease);
 }
 
 .field input[type="file"] {
@@ -921,7 +948,7 @@ section {
 .field.has-error input,
 .field.has-error select {
   border-color: var(--error);
-  animation: shake 0.3s;
+  animation: shake calc(0.3s * var(--speed));
 }
 
 .field .error {
@@ -940,7 +967,7 @@ section {
 }
 
 .swap {
-  animation: swap 0.3s var(--ease);
+  animation: swap calc(0.3s * var(--speed)) var(--ease);
 }
 
 @keyframes swap {
@@ -978,7 +1005,9 @@ section {
   border-radius: 50%;
   border: 3px solid var(--white);
   background: var(--line);
-  transition: background-color 0.3s 0.2s, transform 0.3s var(--ease) 0.2s;
+  transition: background-color calc(0.3s * var(--speed))
+    calc(0.2s * var(--speed)), transform calc(0.3s * var(--speed)) var(--ease)
+    calc(0.2s * var(--speed));
   position: relative;
   z-index: 1;
 }
@@ -1005,7 +1034,7 @@ section {
   width: 25%;
   border-radius: 4px;
   background: var(--teal);
-  transition: width 0.5s var(--ease);
+  transition: width calc(0.5s * var(--speed)) var(--ease);
 }
 
 .step-actions {
@@ -1014,7 +1043,7 @@ section {
 }
 
 .swap-back {
-  animation: swap-back 0.3s var(--ease);
+  animation: swap-back calc(0.3s * var(--speed)) var(--ease);
 }
 
 .fields.swap {
@@ -1048,7 +1077,7 @@ section {
 }
 
 .btn-fill.is-busy .spark {
-  animation: spark 0.9s ease-in-out infinite;
+  animation: spark calc(0.9s * var(--speed)) ease-in-out infinite;
 }
 
 @keyframes spark {
@@ -1059,7 +1088,7 @@ section {
 }
 
 .field.was-filled :is(input, select) {
-  animation: was-filled 1.6s ease-out;
+  animation: was-filled calc(1.6s * var(--speed)) ease-out;
 }
 
 @keyframes was-filled {
@@ -1098,13 +1127,14 @@ section {
   border-radius: 50%;
   background: var(--teal);
   color: var(--white);
-  animation: pop 0.5s var(--ease);
+  animation: pop calc(0.5s * var(--speed)) var(--ease);
 }
 
 .done .tick path {
   stroke-dasharray: 30;
   stroke-dashoffset: 30;
-  animation: draw 0.4s 0.3s ease-out forwards;
+  animation: draw calc(0.4s * var(--speed)) calc(0.3s * var(--speed)) ease-out
+    forwards;
 }
 
 @keyframes draw {
@@ -1215,6 +1245,22 @@ section {
   }
 }
 
+/* The admin's switch does what a visitor's own reduced-motion choice does. */
+.motion-off {
+  scroll-behavior: auto;
+}
+
+.motion-off *,
+.motion-off *::before,
+.motion-off *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+.motion-off .partners.is-scrolling .ticker {
+  mask-image: none;
+}
+
 /* Menu. A button at the left of the header opens a panel that slides in from
    the left, under a strip of awning: sign-in first, then every page. On narrow
    screens the header links are only there. site.js builds it. */
@@ -1262,12 +1308,12 @@ section {
 
 .menu[open] {
   display: flex;
-  animation: menu-in 0.28s var(--ease);
+  animation: menu-in calc(0.28s * var(--speed)) var(--ease);
 }
 
 .menu::backdrop {
   background: rgb(31 51 89 / 0.45);
-  animation: menu-fade 0.28s ease-out;
+  animation: menu-fade calc(0.28s * var(--speed)) ease-out;
 }
 
 @keyframes menu-in {
@@ -1404,7 +1450,7 @@ section {
   border-right: 2.5px solid var(--gold);
   border-top: 2.5px solid var(--gold);
   transform: rotate(45deg);
-  transition: transform 0.2s var(--ease);
+  transition: transform calc(0.2s * var(--speed)) var(--ease);
 }
 
 .menu-links a:hover::after {
@@ -1416,7 +1462,7 @@ section {
 }
 
 .menu[open] .menu-links li {
-  animation: menu-item 0.35s var(--ease) backwards;
+  animation: menu-item calc(0.35s * var(--speed)) var(--ease) backwards;
   animation-delay: calc(var(--i) * 35ms + 80ms);
 }
 
@@ -1616,7 +1662,7 @@ section {
   border-right: 2.5px solid var(--gold);
   border-bottom: 2.5px solid var(--gold);
   transform: rotate(45deg);
-  transition: transform 0.2s var(--ease);
+  transition: transform calc(0.2s * var(--speed)) var(--ease);
 }
 
 .qa[open] summary::after {
@@ -1667,7 +1713,8 @@ section {
   margin-bottom: -1.5px;
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.15s, border-color 0.2s var(--ease);
+  transition: color calc(0.15s * var(--speed)), border-color
+    calc(0.2s * var(--speed)) var(--ease);
 }
 
 .city-tabs button:hover {
@@ -1690,7 +1737,7 @@ section {
 }
 
 .city-panel.swap {
-  animation: city-in 0.3s var(--ease);
+  animation: city-in calc(0.3s * var(--speed)) var(--ease);
 }
 
 @keyframes city-in {
@@ -1852,7 +1899,7 @@ section {
   flex-direction: column;
   gap: 8px;
   text-align: center;
-  animation: pop 0.5s var(--ease);
+  animation: pop calc(0.5s * var(--speed)) var(--ease);
 }
 
 .ticket p,
@@ -2517,4 +2564,259 @@ button.give-place:focus-visible {
   display: block;
   margin: 0 auto;
   border-radius: 12px;
+}
+
+/* ---- Micro-animations. site.js adds these classes, and only when movement is
+   on and the visitor has not asked for less of it, so nothing is ever left
+   hidden. ---- */
+
+/* A section lower on the page rises into place as it is scrolled to. */
+.rise {
+  opacity: 0;
+  transform: translateY(calc(22px * var(--amount)));
+}
+
+.rise.is-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity calc(0.5s * var(--speed)) ease-out, transform
+    calc(0.55s * var(--speed)) var(--ease);
+}
+
+/* The rows of a list arrive one after another, the first time it fills. */
+.arrive > * {
+  animation: arrive calc(0.4s * var(--speed)) var(--ease) backwards;
+  animation-delay: calc(var(--n, 8) * 45ms * var(--speed));
+}
+
+.arrive > :nth-child(1) {
+  --n: 0;
+}
+.arrive > :nth-child(2) {
+  --n: 1;
+}
+.arrive > :nth-child(3) {
+  --n: 2;
+}
+.arrive > :nth-child(4) {
+  --n: 3;
+}
+.arrive > :nth-child(5) {
+  --n: 4;
+}
+.arrive > :nth-child(6) {
+  --n: 5;
+}
+.arrive > :nth-child(7) {
+  --n: 6;
+}
+.arrive > :nth-child(8) {
+  --n: 7;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(calc(14px * var(--amount)));
+  }
+}
+
+/* A pin fades in and its picture grows. The pin itself is placed by the map,
+   so only what is inside it is moved. */
+.map-pin {
+  animation: pin-fade calc(0.3s * var(--speed)) ease-out backwards;
+  animation-delay: calc(var(--n, 0) * 40ms * var(--speed));
+}
+
+.map-pin > * {
+  animation: pin-grow calc(0.45s * var(--speed)) var(--ease) backwards;
+  animation-delay: calc(var(--n, 0) * 40ms * var(--speed));
+}
+
+@keyframes pin-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pin-grow {
+  from {
+    transform: scale(calc(1 - 0.5 * var(--amount)));
+  }
+}
+
+/* Grey shapes where a list is about to be, in place of a blank wait. */
+.skeletons {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+[hidden] + .skeletons,
+.skeletons[hidden] {
+  display: none;
+}
+
+.skeletons i {
+  display: block;
+  height: 72px;
+  border-radius: 14px;
+  background: linear-gradient(
+      100deg,
+      transparent 30%,
+      rgb(255 255 255 / 0.7) 50%,
+      transparent 70%
+    )
+    0 0 / 250% 100% var(--mist);
+  animation: shimmer calc(1.4s * var(--speed)) linear infinite;
+}
+
+.skeletons i:nth-child(2) {
+  width: 92%;
+}
+
+.skeletons i:nth-child(3) {
+  width: 80%;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 120% 0;
+  }
+
+  to {
+    background-position: -120% 0;
+  }
+}
+
+/* The heart beside "Thank you" when a gift has gone through. */
+.give-thanks h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.heart {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  color: #d8432f;
+}
+
+.heart svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: heart calc(0.7s * var(--speed)) var(--ease) backwards;
+}
+
+.heart::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  opacity: 0;
+  animation: heart-ring calc(0.8s * var(--speed)) ease-out
+    calc(0.15s * var(--speed));
+}
+
+@keyframes heart {
+  from {
+    transform: scale(0);
+  }
+
+  60% {
+    transform: scale(calc(1 + 0.25 * var(--amount)));
+  }
+}
+
+@keyframes heart-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(0.4);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(calc(1 + 0.6 * var(--amount)));
+  }
+}
+
+/* What a new person is here for: three buttons, one chosen. */
+.menu-ask {
+  margin: 0 0 8px;
+  font-weight: 700;
+}
+
+.menu-reasons {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.menu-reason {
+  min-height: 48px;
+  padding: 10px 14px;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  color: var(--navy);
+  background: var(--white);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: border-color calc(0.15s * var(--speed)), background-color
+    calc(0.15s * var(--speed)), transform calc(0.15s * var(--speed)) var(--ease);
+}
+
+.menu-reason:active {
+  transform: scale(calc(1 - 0.03 * var(--amount)));
+}
+
+.menu-reason[aria-checked="true"] {
+  border-color: var(--navy);
+  background: var(--cream);
+  box-shadow: inset 0 0 0 1.5px var(--navy);
+}
+
+.menu-reason:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* A button that fills from the left while it is held, and acts once full.
+   Letting go early empties it. */
+.btn.hold {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.btn.hold:hover,
+.btn.hold:active:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+}
+
+.btn.hold > span:not(.hold-fill) {
+  position: relative;
+}
+
+.hold-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--teal);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform calc(0.22s * var(--speed)) ease-out;
+}
+
+.btn.hold.is-holding .hold-fill {
+  transform: scaleX(1);
+  transition: transform var(--hold, 800ms) linear;
 }

@@ -357,6 +357,50 @@ describe("site settings and the activity log", () => {
     expect(res.contactEmail).toBe("hello@coverdit.org");
   });
 
+  it("tells the website how to move, from the admin's Movement settings", async () => {
+    type Site = {
+      motion: {
+        enabled: boolean;
+        speed: number;
+        style: string;
+        holdToCreate: boolean;
+      };
+    };
+    const site = async () =>
+      ((await (await call("/site-settings")).json()) as Site).motion;
+    expect(await site()).toEqual({
+      enabled: true,
+      speed: 1,
+      style: "standard",
+      holdToCreate: true,
+    });
+    const saved = (await (
+      await call("/admin/api/app-settings", { cookie })
+    ).json()) as { motion: Record<string, unknown> };
+    const put = (motion: Record<string, unknown>) =>
+      call("/admin/api/app-settings", {
+        method: "PUT",
+        cookie,
+        body: { ...saved, motion: { ...saved.motion, ...motion } },
+      });
+    // A style that is not one of the three is refused.
+    expect((await put({ style: "wild" })).status).toBe(400);
+    expect(
+      (await put({ webEnabled: false, speed: 1.5, style: "lively" })).status,
+    ).toBe(200);
+    expect(await site()).toEqual({
+      enabled: false,
+      speed: 1.5,
+      style: "lively",
+      holdToCreate: true,
+    });
+    // The switch for all movement stops the website's too.
+    expect((await put({ enabled: false, webEnabled: true })).status).toBe(200);
+    expect((await site()).enabled).toBe(false);
+    expect((await put({})).status).toBe(200);
+    expect((await site()).enabled).toBe(true);
+  });
+
   it("changes the app's settings, and names the fields it refuses", async () => {
     const saved = (await (
       await call("/admin/api/app-settings", { cookie })

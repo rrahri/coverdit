@@ -27,10 +27,10 @@ export function PressScale({
   style?: StyleProp<ViewStyle>;
   to?: number;
 }) {
-  const { animate, ms, tick } = useMotion();
+  const { animate, ms, tick, amount } = useMotion();
   const down = useSharedValue(0);
   const scale = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 - down.value * (1 - to) }],
+    transform: [{ scale: 1 - down.value * (1 - to) * amount }],
   }));
   return (
     <AnimatedPressable

@@ -424,6 +424,8 @@
         el("th", { scope: "row" }, label),
         el("td", {}, usd(cents)),
       );
+    // The total counts to its new amount as the gift changes.
+    const was = $("bill").querySelector(".is-total td")?.dataset.shown;
     $("bill").replaceChildren(
       ...[
         line(item ? `${quantity} × ${item.name}` : "Your gift", t.gift),
@@ -432,6 +434,12 @@
         line("Total", t.total, true),
       ].filter(Boolean),
     );
+    const totalCell = $("bill").querySelector(".is-total td");
+    if (totalCell && was) {
+      totalCell.dataset.shown = was;
+      totalCell.textContent = was;
+    }
+    if (totalCell) window.coverditRoll(totalCell, usd(t.total));
     show("account-part", !signedIn() && !started);
     $("account-title").textContent = creating
       ? "Create your account"

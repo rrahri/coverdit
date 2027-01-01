@@ -175,6 +175,9 @@ describe("app config", () => {
       enabled: true,
       speed: 1.5,
       haptics: true,
+      webEnabled: true,
+      style: "standard",
+      holdToCreate: true,
     });
     expect(body.settings.payments).toEqual(DEFAULT_APP_SETTINGS.payments);
   });

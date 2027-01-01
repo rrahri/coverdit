@@ -937,9 +937,27 @@ export const AppSettingsSchema = z.object({
       // 1 is the designed speed; 2 takes twice as long.
       speed: z.number().min(0.5).max(2).default(1),
       haptics: z.boolean().default(true),
+      // The website's own switch: its pages move, or stay still.
+      webEnabled: z.boolean().default(true),
+      // How far and how springy things move, in the app and on the website.
+      style: z.enum(["calm", "standard", "lively"]).default("standard"),
+      // On the website, "Create my account" fills while it is held and acts once
+      // full, like the app's delete button. Off, one click is enough.
+      holdToCreate: z.boolean().default(true),
     })
     .default({}),
 });
+// How far things move for each style, as a share of the designed distance.
+export const MOTION_AMOUNT = { calm: 0.6, standard: 1, lively: 1.4 } as const;
+export type MotionStyle = keyof typeof MOTION_AMOUNT;
+// What the website is told about movement, with its other settings.
+export const SiteMotionSchema = z.object({
+  enabled: z.boolean(),
+  speed: z.number(),
+  style: z.enum(["calm", "standard", "lively"]),
+  holdToCreate: z.boolean(),
+});
+export type SiteMotion = z.infer<typeof SiteMotionSchema>;
 export type AppSettings = z.infer<typeof AppSettingsSchema>;
 export const DEFAULT_APP_SETTINGS: AppSettings = AppSettingsSchema.parse({});
 
