@@ -27,7 +27,7 @@ import {
 } from "./routes/outreach";
 import { getPartnerLogo, listPartners } from "./routes/partners";
 import { pushRoutes } from "./routes/push";
-import { getTicketQr } from "./routes/qr";
+import { getInviteQr, getTicketQr } from "./routes/qr";
 import {
   createSignupPrefill,
   getSignupPrefillStatus,
@@ -103,6 +103,7 @@ app.get("/wall/:id{[0-9a-f-]{36}}", (c) =>
 app.route("/wall", wallRoutes);
 app.route("/tickets", ticketRoutes);
 app.get("/qr/:code", getTicketQr);
+app.get("/qr/invite/:id", getInviteQr);
 app.route("/business", businessRoutes);
 // The admin portal's API. Its pages are files under apps/web/public/admin.
 app.route("/admin/api", admin);

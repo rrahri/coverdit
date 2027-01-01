@@ -345,6 +345,10 @@ if (form) {
   const params = new URLSearchParams(location.search);
   const from = params.get("from") ?? "";
   const source = /^[a-z0-9-]{1,40}$/.test(from) ? from : "";
+  // The link a customer showed or sent the business, so we know who to thank.
+  const ref = /^[0-9a-f-]{36}$/.test(params.get("ref") ?? "")
+    ? params.get("ref")
+    : "";
 
   const requested = params.get("for");
   if (requested && COPY[requested]) form.elements.kind.value = requested;
@@ -380,6 +384,7 @@ if (form) {
     if (form.elements.website.value) body.website = form.elements.website.value;
     if (logo && kind() === "organization") body.logo = logo;
     if (source) body.source = source;
+    if (ref && kind() === "organization") body.ref = ref;
 
     button.disabled = true;
     try {

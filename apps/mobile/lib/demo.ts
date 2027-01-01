@@ -10,6 +10,7 @@ import {
   type ThanksInput,
   type Ticket,
   type WallItem,
+  inviteLink,
 } from "@coverdit/shared";
 
 // Sample places and items, shown in place of the real ones while taking App Store
@@ -353,7 +354,13 @@ export const demoApi = {
   }),
   want: async () => undefined,
   unwant: async () => undefined,
-  suggestBusiness: async () => undefined,
+  suggestBusiness: async () => ({
+    ok: true as const,
+    id: id(870),
+    link: inviteLink(id(870)),
+    canEmail: true,
+  }),
+  emailInvite: async () => undefined,
   givePlaces: async () => ({
     places: [
       ...merchants.map((m) => ({

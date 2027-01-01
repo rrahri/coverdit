@@ -1950,6 +1950,9 @@ async function loadApp() {
   $("app-coming-soon").checked = business.comingSoonOnGive;
   $("app-suggestions-on").checked = business.suggestionsEnabled;
   $("app-suggestions-per-day").value = business.suggestionsPerDay;
+  $("app-invite-headline").value = business.inviteHeadline;
+  $("app-invite-email-on").checked = business.inviteEmailEnabled;
+  $("app-invite-emails-per-day").value = business.inviteEmailsPerDay;
   $("app-invite-days").value = business.inviteDays;
   $("app-prefill-limit").value = business.prefillDailyLimit;
   $("app-prefill-model").value = business.prefillModel;
@@ -2088,6 +2091,11 @@ $("app-form").addEventListener("submit", async (event) => {
       suggestionsEnabled: $("app-suggestions-on").checked,
       suggestionsPerDay: Number(
         $("app-suggestions-per-day").value.trim() || Number.NaN,
+      ),
+      inviteHeadline: $("app-invite-headline").value.trim(),
+      inviteEmailEnabled: $("app-invite-email-on").checked,
+      inviteEmailsPerDay: Number(
+        $("app-invite-emails-per-day").value.trim() || Number.NaN,
       ),
       inviteDays: number($("app-invite-days").value),
       prefillDailyLimit: number($("app-prefill-limit").value),
@@ -2381,7 +2389,18 @@ async function loadSuggestions() {
           "div",
           { className: "row-main" },
           el("strong", {}, one.businessName),
+          one.address ? el("span", {}, one.address) : "",
           one.website ? el("span", {}, one.website) : "",
+          one.inviteEmail
+            ? el(
+                "span",
+                {},
+                `The sign-up link was emailed to ${one.inviteEmail}`,
+              )
+            : "",
+          one.signedUp
+            ? el("strong", {}, "A business has signed up from this link")
+            : "",
           one.contact ? el("span", {}, `Contact: ${one.contact}`) : "",
           one.note ? el("span", {}, `Note: ${one.note}`) : "",
           el("span", {}, `Suggested by ${who} on ${dateText(one.createdAt)}`),

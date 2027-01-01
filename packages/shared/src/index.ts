@@ -190,6 +190,8 @@ export const SignupRequestSchema = z.discriminatedUnion("kind", [
     hours: z.string().trim().max(200).optional(),
     logo: LogoUploadSchema.optional(),
     source,
+    // The suggestion whose link the business came from, when it came from one.
+    ref: z.string().uuid().optional(),
   }),
   z.object({
     kind: z.literal("donor"),
@@ -818,6 +820,18 @@ export const BusinessSettingsSchema = z.object({
   suggestionsEnabled: z.boolean().default(true),
   // How many one person may send in a day.
   suggestionsPerDay: z.number().int().min(1).max(50).default(5),
+  // The line at the top of the card a person shows a business's staff, and of
+  // the email the business is sent.
+  inviteHeadline: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .default("Neighbors want to pay for essentials at your business."),
+  // Let the person send the sign-up link to an address the business gives,
+  // and how many such emails one person may send in a day.
+  inviteEmailEnabled: z.boolean().default(true),
+  inviteEmailsPerDay: z.number().int().min(1).max(20).default(3),
 });
 export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
 
@@ -1898,7 +1912,30 @@ export const SuggestBusinessRequestSchema = z.object({
   website: z.string().trim().max(200).default(""),
   contact: z.string().trim().max(200).default(""),
   note: z.string().trim().max(300).default(""),
+  address: z.string().trim().max(200).default(""),
 });
+// What a business is told in three short lines, on the card a person shows its
+// staff and in the email. An owner has no time to read more.
+export const INVITE_POINTS = [
+  "Givers prepay for items on your menu.",
+  "A neighbor picks one up with a code.",
+  "You are paid for every item. It is free to join.",
+] as const;
+// The sign-up, marked with the suggestion it came from.
+export const inviteLink = (suggestionId: string) =>
+  `https://coverdit.org/signup?ref=${suggestionId}`;
+export const SuggestBusinessResponseSchema = z.object({
+  ok: z.literal(true),
+  id: z.string().uuid(),
+  link: z.string(),
+  // Whether the link can be emailed to an address the business gives.
+  canEmail: z.boolean().default(false),
+});
+export type SuggestBusinessResponse = z.infer<
+  typeof SuggestBusinessResponseSchema
+>;
+export const InviteEmailRequestSchema = z.object({ email: newEmail });
+export type InviteEmailRequest = z.infer<typeof InviteEmailRequestSchema>;
 export type SuggestBusinessRequest = z.input<
   typeof SuggestBusinessRequestSchema
 >;
@@ -1909,6 +1946,11 @@ export const AdminSuggestionSchema = z.object({
   website: z.string(),
   contact: z.string(),
   note: z.string(),
+  address: z.string().default(""),
+  // The address the sign-up link was emailed to, and whether a business has
+  // signed up from this suggestion's link.
+  inviteEmail: z.string().nullable().default(null),
+  signedUp: z.boolean().default(false),
   // Null once the person's account has been deleted.
   referrerName: z.string().nullable(),
   referrerEmail: z.string().nullable(),

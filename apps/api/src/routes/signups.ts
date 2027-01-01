@@ -3,10 +3,10 @@ import {
   type LogoUpload,
   SignupRequestSchema,
 } from "@coverdit/shared";
-import { isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { getDb } from "../db/client";
-import { signups, wallManagers } from "../db/schema";
+import { businessSuggestions, signups, wallManagers } from "../db/schema";
 import type { Env } from "../env";
 import { emailProvider, sendEmail } from "../lib/email";
 import { signupConfirmation } from "../lib/emails/signupConfirmation";
@@ -154,6 +154,20 @@ export async function createSignup(c: Context<{ Bindings: Env }>) {
     confirmation =
       business.confirmationEmailEnabled && emailProvider(c.env) !== null;
     const made = saved[0]?.fresh ? saved[0] : null;
+    // Came from the link a person showed or sent them: keep which, so an
+    // admin sees who brought the business in. The first sign-up from a link
+    // is the one kept.
+    if (made && org.ref) {
+      await getDb(c.env.DATABASE_URL)
+        .update(businessSuggestions)
+        .set({ signupId: made.id })
+        .where(
+          and(
+            eq(businessSuggestions.id, org.ref),
+            isNull(businessSuggestions.signupId),
+          ),
+        );
+    }
     if (made) {
       // The business can get its wall ready while it waits. Someone signed in
       // manages it from now; anyone else is sent a one-time code, which only the

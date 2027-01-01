@@ -11,6 +11,7 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { api } from "../lib/api";
+import { useConfig } from "../lib/config";
 import { heldFor } from "../lib/format";
 import { type Point, milesBetween } from "../lib/places";
 import { shared } from "../lib/styles";
@@ -32,6 +33,7 @@ export function NeedHome({ name }: { name: string | null }) {
   const [here, setHere] = useState<Point | null>(null);
   const [denied, setDenied] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const { suggestionsEnabled } = useConfig().config.settings.business;
 
   // Each visit, so the counts are right after a claim.
   useFocusEffect(
@@ -188,6 +190,15 @@ export function NeedHome({ name }: { name: string | null }) {
           See all places
         </Txt>
       </PressScale>
+      {suggestionsEnabled ? (
+        <PressScale
+          accessibilityRole="link"
+          onPress={() => router.push("/suggest")}
+          style={shared.outline}
+        >
+          <Txt kind="strong">Don't see a place you need? Invite it</Txt>
+        </PressScale>
+      ) : null}
       <Txt kind="soft">
         Claiming is free. Nobody asks why you need it, and the business is never
         told your reasons.

@@ -480,6 +480,9 @@ outreachAdmin.get("/suggestions", requireAdmin, async (c) => {
       website: businessSuggestions.website,
       contact: businessSuggestions.contact,
       note: businessSuggestions.note,
+      address: businessSuggestions.address,
+      inviteEmail: businessSuggestions.inviteEmail,
+      signupId: businessSuggestions.signupId,
       createdAt: businessSuggestions.createdAt,
       referrerName: users.name,
       referrerEmail: users.email,
@@ -490,8 +493,9 @@ outreachAdmin.get("/suggestions", requireAdmin, async (c) => {
     .orderBy(desc(businessSuggestions.createdAt))
     .limit(200);
   const body: { suggestions: AdminSuggestion[] } = {
-    suggestions: rows.map((row) => ({
+    suggestions: rows.map(({ signupId, ...row }) => ({
       ...row,
+      signedUp: signupId !== null,
       createdAt: row.createdAt.toISOString(),
     })),
   };

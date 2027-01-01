@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Invite a business to Coverdit</title>
+    <meta name="description" content="Add a business that is not on Coverdit and show its staff how to join." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Coverdit" />
+    <meta property="og:title" content="It's Covered" />
+    <meta property="og:description" content="For Neighbors in Need" />
+    <meta property="og:url" content="https://coverdit.org/recommend" />
+    <meta property="og:image" content="https://coverdit.org/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A shop worker hands a meal to a customer who is showing a code on her phone." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.png" type="image/png" sizes="64x64" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;700;800&display=swap"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+  </head>
+  <body class="page">
+    <div class="roof"></div>
+    <div class="awning" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Coverdit home">
+          <img src="/wordmark.png" alt="" width="180" height="54" />
+        </a>
+        <nav class="site-nav" aria-label="Sections">
+          <a href="/#how">How it works</a>
+          <a href="/map">Partner map</a>
+          <a href="/locations">Locations</a>
+          <a href="/about">About</a>
+          <a href="/faq">FAQ</a>
+        </nav>
+        <a class="btn btn-navy" href="/signup?for=organization">Try CoverdIt</a>
+      </div>
+    </header>
+    <main class="page-main">
+      <div class="wrap">
+        <h1>Invite a business</h1>
+        <p class="note" id="rec-intro">Need something from a place that is not on Coverdit? Add it here. You get a card to show the staff, and a link to send them.</p>
+
+        <form id="rec-account" class="rec-form" hidden novalidate>
+          <h2 id="rec-account-title">Create your account</h2>
+          <p class="note">Sign in or create an account first. The same email and password sign you in to the Coverdit app.</p>
+          <div class="field">
+            <label for="rec-email">Email</label>
+            <input id="rec-email" type="email" autocomplete="email" />
+          </div>
+          <div class="field">
+            <label for="rec-password">Password <span class="hint">At least 8 characters.</span></label>
+            <input id="rec-password" type="password" autocomplete="new-password" minlength="8" />
+          </div>
+          <p id="rec-account-error" class="form-error" role="alert" hidden></p>
+          <div class="actions">
+            <button class="btn btn-gold" type="submit" id="rec-account-go">Create my account</button>
+            <button class="btn-link" type="button" id="rec-account-switch">I already have an account</button>
+          </div>
+        </form>
+
+        <form id="rec-form" class="rec-form" hidden novalidate>
+          <div class="field">
+            <label for="rec-name">Name of the business</label>
+            <input id="rec-name" type="text" maxlength="120" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="rec-address">Its address <span class="hint">Optional.</span></label>
+            <input id="rec-address" type="text" maxlength="200" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="rec-note">What you would want covered there <span class="hint">Optional.</span></label>
+            <input id="rec-note" type="text" maxlength="300" autocomplete="off" />
+          </div>
+          <p id="rec-error" class="form-error" role="alert" hidden></p>
+          <div class="actions">
+            <button class="btn btn-gold" type="submit">Next: show the staff</button>
+          </div>
+          <p class="note">The Coverdit team sees that you added it. We never tell the business who did.</p>
+        </form>
+
+        <div id="rec-card-part" hidden>
+          <p class="note">Show this to the staff or the manager.</p>
+          <div class="rec-card">
+            <img src="/wordmark.png" alt="Coverdit" width="150" height="45" />
+            <h2 id="rec-headline">Neighbors want to pay for essentials at your business.</h2>
+            <ul id="rec-points"></ul>
+            <img id="rec-qr" class="rec-qr" alt="A code to scan with a phone's camera. It opens the sign-up for a business." width="220" height="220" />
+            <p><strong>Scan to sign up in about 5 minutes</strong></p>
+          </div>
+          <div class="actions">
+            <button class="btn btn-navy" type="button" id="rec-share">Share the link</button>
+          </div>
+          <p id="rec-share-note" class="note" role="status"></p>
+          <form id="rec-email-form" class="rec-form" hidden novalidate>
+            <div class="field">
+              <label for="rec-to">Or email it to them <span class="hint">Ask for the address. We send the link once and nothing else.</span></label>
+              <input id="rec-to" type="email" maxlength="254" autocomplete="off" />
+            </div>
+            <p id="rec-email-note" class="form-error" role="alert" hidden></p>
+            <div class="actions">
+              <button class="btn btn-gold" type="submit">Email the link</button>
+            </div>
+          </form>
+          <p id="rec-sent" class="note" role="status" hidden></p>
+          <div class="actions">
+            <button class="btn btn-outline" type="button" id="rec-another">Add another business</button>
+          </div>
+        </div>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <span>Coverdit</span>
+        <a href="/map">Partner map</a>
+        <a data-contact href="mailto:hello@coverdit.org">hello@coverdit.org</a>
+      </div>
+    </footer>
+    <script src="/site.js" defer></script>
+    <script src="/app.js" defer></script>
+    <script src="/recommend.js" defer></script>
+  </body>
+</html>
