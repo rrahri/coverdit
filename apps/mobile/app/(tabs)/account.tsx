@@ -39,24 +39,27 @@ const shortInitials = (name: string | null) => {
   return short ? initialsOf(short) : null;
 };
 
-// The public name a person chooses for themselves. No two people share one.
-function HandleField({
+// The public name a person chooses for themselves, shown as one line by
+// their picture. Tapping it opens a small editor in the same place. No two
+// people share a name.
+function Handle({
   handle,
   onSaved,
 }: { handle: string | null; onSaved: () => Promise<unknown> }) {
+  const [editing, setEditing] = useState(false);
   const [text, setText] = useState(handle ?? "");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const typed = text.trim();
-  const changed = typed !== (handle ?? "");
   const fits = typed === "" || HANDLE_FORMAT.test(typed);
   const save = () => {
+    if (typed === (handle ?? "")) return setEditing(false);
     setBusy(true);
     setNote(null);
     api
       .setChoices({ handle: typed || null })
       .then(() => onSaved())
-      .then(() => setNote(typed ? "Saved." : "Removed."))
+      .then(() => setEditing(false))
       .catch((err: unknown) =>
         setNote(
           err instanceof ApiError && err.code === "handle_taken"
@@ -66,46 +69,69 @@ function HandleField({
       )
       .finally(() => setBusy(false));
   };
+  if (!editing) {
+    return (
+      <PressScale
+        accessibilityRole="button"
+        accessibilityLabel={
+          handle
+            ? `Your public name is ${handle}. Change it`
+            : "Add a public name"
+        }
+        onPress={() => {
+          setText(handle ?? "");
+          setNote(null);
+          setEditing(true);
+        }}
+        style={styles.handle}
+      >
+        <Txt kind="strong" style={styles.link}>
+          {handle ?? "Add a public name"}
+        </Txt>
+        <Txt kind="soft">{handle ? "Edit" : ""}</Txt>
+      </PressScale>
+    );
+  }
   return (
-    <View style={{ gap: 8 }}>
-      <Txt kind="strong">Your public name</Txt>
-      <Txt kind="soft">
-        Shown on your gifts in place of your first name and last initial.{" "}
-        {HANDLE_MIN} to {HANDLE_MAX} letters, numbers or underscores, starting
-        with a letter. Nobody else can have the same one.
-      </Txt>
+    <View style={{ gap: 6 }}>
       <View style={shared.row}>
         <TextInput
           value={text}
           onChangeText={setText}
+          autoFocus
           placeholder="Like RosaGives"
           placeholderTextColor={colors.text}
           accessibilityLabel="Your public name"
           autoCapitalize="none"
           autoCorrect={false}
+          returnKeyType="done"
+          onSubmitEditing={() => fits && save()}
           maxLength={HANDLE_MAX}
           style={[shared.input, shared.grow]}
         />
         <PressScale
-          disabled={busy || !changed || !fits}
+          disabled={busy || !fits}
           onPress={save}
-          style={[shared.solid, (busy || !changed || !fits) && shared.off]}
+          style={[styles.small, (busy || !fits) && shared.off]}
         >
           <Txt kind="strong" style={shared.white}>
             Save
           </Txt>
         </PressScale>
       </View>
-      {!fits ? (
-        <Txt style={shared.error}>
-          Use {HANDLE_MIN} to {HANDLE_MAX} letters, numbers or underscores,
-          starting with a letter.
+      <Txt
+        kind="soft"
+        style={(!fits || note) && shared.error}
+        accessibilityLiveRegion="polite"
+      >
+        {note ??
+          `${HANDLE_MIN} to ${HANDLE_MAX} letters, numbers or underscores, starting with a letter. Shown on your gifts. Leave it empty to have none.`}
+      </Txt>
+      <PressScale onPress={() => setEditing(false)}>
+        <Txt kind="soft" style={styles.link}>
+          Cancel
         </Txt>
-      ) : note ? (
-        <Txt kind="soft" accessibilityLiveRegion="polite">
-          {note}
-        </Txt>
-      ) : null}
+      </PressScale>
     </View>
   );
 }
@@ -209,6 +235,13 @@ export default function AccountScreen() {
         )}
         <View style={shared.grow}>
           <Txt kind="h1">{account.name ?? "You"}</Txt>
+          {wall.handlesEnabled ? (
+            <Handle
+              key={account.handle ?? ""}
+              handle={account.handle}
+              onSaved={refresh}
+            />
+          ) : null}
           <Txt kind="soft">{account.email}</Txt>
         </View>
       </View>
@@ -224,15 +257,6 @@ export default function AccountScreen() {
           </Txt>
         </PressScale>
       ) : null}
-      {giver ? (
-        <PressScale
-          onPress={() => router.navigate("/map")}
-          accessibilityRole="link"
-          style={styles.outline}
-        >
-          <Txt kind="strong">I need something</Txt>
-        </PressScale>
-      ) : null}
       {!giver || holdsTicket ? (
         <PressScale
           onPress={() => router.push("/tickets")}
@@ -242,6 +266,30 @@ export default function AccountScreen() {
           <Txt kind="strong">Your tickets</Txt>
         </PressScale>
       ) : null}
+
+      <Txt kind="h2">Your gifts</Txt>
+      {failed && !gifts ? (
+        <Txt>We couldn't load your gifts. Check your connection.</Txt>
+      ) : (
+        <SkeletonHandoff loading={gifts === null} rows={2} rowHeight={64}>
+          {gifts?.length ? (
+            gifts.map((gift, i) => (
+              <RiseIn key={gift.id} order={i} style={styles.gift}>
+                <Art name="gift" size={38} />
+                <View style={styles.grow}>
+                  <Txt kind="strong">{giftLine(gift)}</Txt>
+                  <Txt kind="soft">
+                    {new Date(gift.createdAt).toLocaleDateString()}
+                    {gift.status === "refunded" ? ", refunded" : ""}
+                  </Txt>
+                </View>
+              </RiseIn>
+            ))
+          ) : (
+            <Txt kind="soft">Your first gift will show up here.</Txt>
+          )}
+        </SkeletonHandoff>
+      )}
 
       <NotificationsCard business={manages} />
 
@@ -275,50 +323,37 @@ export default function AccountScreen() {
                 )}", with no amount.`
               : 'Off. The feed shows your gifts as "A neighbor CoverdIt". Only a business you cover something at is told your first name and last initial.'}
           </Txt>
-          {wall.handlesEnabled ? (
-            <HandleField
-              key={account.handle ?? ""}
-              handle={account.handle}
-              onSaved={refresh}
-            />
-          ) : null}
         </View>
       ) : null}
 
-      <Txt kind="h2">Your gifts</Txt>
-      {failed && !gifts ? (
-        <Txt>We couldn't load your gifts. Check your connection.</Txt>
-      ) : (
-        <SkeletonHandoff loading={gifts === null} rows={2} rowHeight={64}>
-          {gifts?.length ? (
-            gifts.map((gift, i) => (
-              <RiseIn key={gift.id} order={i} style={styles.gift}>
-                <Art name="gift" size={38} />
-                <View style={styles.grow}>
-                  <Txt kind="strong">{giftLine(gift)}</Txt>
-                  <Txt kind="soft">
-                    {new Date(gift.createdAt).toLocaleDateString()}
-                    {gift.status === "refunded" ? ", refunded" : ""}
-                  </Txt>
-                </View>
-              </RiseIn>
-            ))
-          ) : (
-            <Txt kind="soft">Your first gift will show up here.</Txt>
-          )}
-        </SkeletonHandoff>
-      )}
-
-      <PressScale
-        onPress={() => router.push("/business")}
-        accessibilityRole="link"
-        style={styles.outline}
-      >
-        <Txt kind="strong">Add your business</Txt>
-      </PressScale>
-      <PressScale onPress={() => void signOut()} style={styles.outline}>
-        <Txt kind="strong">Sign out</Txt>
-      </PressScale>
+      <View style={styles.more}>
+        {giver ? (
+          <PressScale
+            onPress={() => router.navigate("/map")}
+            accessibilityRole="link"
+            style={styles.line}
+          >
+            <Txt style={shared.grow}>I need something</Txt>
+            <Txt kind="soft">›</Txt>
+          </PressScale>
+        ) : null}
+        <PressScale
+          onPress={() => router.push("/business")}
+          accessibilityRole="link"
+          style={styles.line}
+        >
+          <Txt style={shared.grow}>
+            {manages ? "Add another business" : "I have a business"}
+          </Txt>
+          <Txt kind="soft">›</Txt>
+        </PressScale>
+        <PressScale
+          onPress={() => void signOut()}
+          style={[styles.line, styles.last]}
+        >
+          <Txt style={shared.grow}>Sign out</Txt>
+        </PressScale>
+      </View>
 
       <Txt kind="h2" style={styles.apart}>
         Delete your account
@@ -393,6 +428,34 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.line,
   },
   grow: { flex: 1 },
+  handle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 32,
+  },
+  link: { color: colors.teal },
+  small: {
+    minHeight: 48,
+    paddingHorizontal: 16,
+    borderRadius: radius,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.navy,
+  },
+  more: {
+    marginTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
+  line: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 52,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  last: { borderBottomWidth: 0 },
   apart: { marginTop: 20 },
   version: { marginTop: 20, gap: 12 },
 });
