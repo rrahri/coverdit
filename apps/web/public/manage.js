@@ -1290,6 +1290,50 @@
     );
   }
 
+  // What a business with more than one location calls this one. It is shown
+  // on a person's ticket, under the logo.
+  function storeNumberCard(wall) {
+    const input = el("input", {
+      type: "text",
+      maxLength: 24,
+      autocomplete: "off",
+      placeholder: "Like 12, or Main St",
+      ariaLabel: "Store number or location name",
+      value: wall.storeNumber ?? "",
+    });
+    const status = el("p", { className: "note", role: "status" });
+    const form = el(
+      "form",
+      { className: "manage-store" },
+      input,
+      el("button", { type: "submit", className: "btn btn-primary" }, "Save"),
+    );
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await call(`/business/walls/${wall.id}/store-number`, {
+          method: "PUT",
+          body: { storeNumber: input.value.trim() || null },
+        });
+        await load();
+      } catch {
+        status.textContent = "That did not save. Try again.";
+      }
+    });
+    return el(
+      "section",
+      { className: "manage-card" },
+      el("h3", {}, "Store number or location name"),
+      el(
+        "p",
+        { className: "note" },
+        "Shown on a person's ticket with your logo, so your team can see it is for this location.",
+      ),
+      form,
+      status,
+    );
+  }
+
   function wallSection(wall) {
     const adding = itemForm(wall, null);
     return el(
@@ -1317,6 +1361,9 @@
               ? "Your wall is not public yet. Get it ready now: add what you offer and when people can pick up. People will see it once Coverdit has approved your business, and we will email you when that happens."
               : "This wall is not public yet. People will see it once Coverdit has approved the business.",
           ),
+      can(wall).logo && (wall.kind === "many_locations" || wall.storeNumber)
+        ? storeNumberCard(wall)
+        : null,
       // The counter comes first for the person who works it.
       wall.live && !can(wall).items ? handOverCard(wall) : null,
       el(

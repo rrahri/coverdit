@@ -1383,6 +1383,10 @@ export const TicketSchema = z.object({
   state: z.string(),
   postalCode: z.string(),
   expiresAt: z.string(),
+  // Shown above the code so the counter can see at a glance it is theirs.
+  logoUrl: z.string().nullable().default(null),
+  // What the business calls this location, like "12", when it said.
+  storeNumber: z.string().nullable().default(null),
 });
 export type Ticket = z.infer<typeof TicketSchema>;
 export const TicketsResponseSchema = z.object({
@@ -1416,6 +1420,19 @@ export const WallItemCreatedSchema = z.object({ id: z.string().uuid() });
 export const WallStockInputSchema = z.object({
   count: z.number().int().min(0).max(500),
 });
+// What a business calls one of its locations, like "12" or "Main St".
+export const STORE_NUMBER_MAX = 24;
+export const StoreNumberInputSchema = z.object({
+  storeNumber: z.string().trim().max(STORE_NUMBER_MAX).nullable(),
+});
+export type StoreNumberInput = z.infer<typeof StoreNumberInputSchema>;
+// A bare number reads better with the word in front: "12" is "Store 12".
+export const storeLabel = (storeNumber: string | null | undefined) => {
+  const text = storeNumber?.trim();
+  if (!text) return null;
+  return /^#?\d+$/.test(text) ? `Store ${text.replace("#", "")}` : text;
+};
+
 export const RedeemTicketInputSchema = z.object({
   code: z.string().trim().toUpperCase().min(4).max(12),
 });
@@ -1489,6 +1506,7 @@ export const ManagedWallSchema = z.object({
   // Empty when an admin has switched the list off.
   checklist: z.array(ChecklistStepSchema).default([]),
   logoUrl: z.string().nullable().default(null),
+  storeNumber: z.string().nullable().default(null),
   // On the map and open to the public. False while waiting for approval or hidden.
   live: z.boolean(),
   items: z.array(ManagedItemSchema),

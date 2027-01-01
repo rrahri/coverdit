@@ -234,6 +234,8 @@ const ticketColumns = {
   itemName: wallItems.name,
   merchantId: signups.id,
   merchantName: signups.organizationName,
+  logoType: signups.logoType,
+  storeNumber: signups.storeNumber,
   address: signups.address,
   city: signups.city,
   state: signups.state,
@@ -303,6 +305,8 @@ async function ticketsOf(
     state: row.state ?? "",
     postalCode: row.postalCode ?? "",
     expiresAt: (row.heldUntil ?? new Date()).toISOString(),
+    logoUrl: row.logoType ? `/partners/${row.merchantId}/logo` : null,
+    storeNumber: row.storeNumber || null,
   }));
 }
 

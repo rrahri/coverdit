@@ -246,6 +246,11 @@ const live = {
       method: "PUT",
       body,
     }),
+  saveStoreNumber: (wallId: string, storeNumber: string | null) =>
+    request<void>(null, `/business/walls/${wallId}/store-number`, {
+      method: "PUT",
+      body: { storeNumber },
+    }),
   clearPickup: (wallId: string) =>
     request<void>(null, `/business/walls/${wallId}/pickup`, {
       method: "DELETE",
