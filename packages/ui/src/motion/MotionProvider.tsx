@@ -9,6 +9,10 @@ export interface MotionSettings {
   haptics: boolean;
   // How far things move: "calm" less, "lively" more. Left out means as designed.
   style?: "calm" | "standard" | "lively";
+  // The moments an admin can switch off one by one. Left out means on.
+  heart?: boolean;
+  pulse?: boolean;
+  grow?: boolean;
 }
 
 const AMOUNT = { calm: 0.6, standard: 1, lively: 1.4 } as const;
@@ -21,6 +25,9 @@ interface Motion {
   ms: (duration: number) => number;
   // A share of a designed distance or scale change, from the admin's style.
   amount: number;
+  // Which moments play: the heart that fills, the pulse that confirms, and a
+  // page that grows from the row that opened it.
+  moments: { heart: boolean; pulse: boolean; grow: boolean };
   // A light tap you can feel, for a choice or a press that did something.
   tick: () => void;
   // A stronger pattern for the end of something that matters.
@@ -31,6 +38,7 @@ const still: Motion = {
   animate: false,
   ms: () => 0,
   amount: 1,
+  moments: { heart: false, pulse: false, grow: false },
   tick: () => {},
   success: () => {},
 };
@@ -46,7 +54,7 @@ export function MotionProvider({
   children: ReactNode;
 }) {
   const reduced = useReducedMotion();
-  const { enabled, speed, haptics, style } = settings;
+  const { enabled, speed, haptics, style, heart, pulse, grow } = settings;
   const value = useMemo<Motion>(() => {
     const animate = enabled && !reduced;
     // A phone without a vibration motor rejects these; that is fine to ignore.
@@ -55,6 +63,11 @@ export function MotionProvider({
       animate,
       ms: (duration) => (animate ? duration * speed : 0),
       amount: AMOUNT[style ?? "standard"],
+      moments: {
+        heart: heart !== false,
+        pulse: pulse !== false,
+        grow: grow !== false,
+      },
       tick: haptics ? () => void Haptics.selectionAsync().catch(quiet) : quiet,
       success: haptics
         ? () =>
@@ -63,7 +76,7 @@ export function MotionProvider({
             ).catch(quiet)
         : quiet,
     };
-  }, [enabled, speed, haptics, style, reduced]);
+  }, [enabled, speed, haptics, style, heart, pulse, grow, reduced]);
   return (
     <MotionContext.Provider value={value}>{children}</MotionContext.Provider>
   );

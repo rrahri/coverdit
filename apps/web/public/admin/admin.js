@@ -2013,6 +2013,9 @@ async function loadApp() {
   $("app-motion-web").checked = motion.webEnabled;
   $("app-motion-style").value = motion.style;
   $("app-hold-create").checked = motion.holdToCreate;
+  $("app-moment-heart").checked = motion.heart;
+  $("app-moment-pulse").checked = motion.pulse;
+  $("app-moment-grow").checked = motion.grow;
   $("app-speed").value = motion.speed;
   previewMotion();
 }
@@ -2141,6 +2144,9 @@ $("app-form").addEventListener("submit", async (event) => {
       webEnabled: $("app-motion-web").checked,
       style: $("app-motion-style").value,
       holdToCreate: $("app-hold-create").checked,
+      heart: $("app-moment-heart").checked,
+      pulse: $("app-moment-pulse").checked,
+      grow: $("app-moment-grow").checked,
       speed: number($("app-speed").value),
     },
   };

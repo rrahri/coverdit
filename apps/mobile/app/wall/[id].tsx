@@ -1,5 +1,6 @@
 import type { Merchant, WallItem, WallResponse } from "@coverdit/shared";
 import {
+  GrowIn,
   PressScale,
   RiseIn,
   SkeletonHandoff,
@@ -26,6 +27,7 @@ import { Txt } from "../../components/Txt";
 import { ApiError, api, mediaUrl } from "../../lib/api";
 import { useConfig } from "../../lib/config";
 import { usdShort } from "../../lib/format";
+import { markClaimed } from "../../lib/justClaimed";
 import { useNeedMode } from "../../lib/needMode";
 import {
   type Point,
@@ -107,6 +109,7 @@ export default function Wall() {
     try {
       if (!account) await beGuest();
       await api.claim(item.id);
+      markClaimed();
       if (side === "need") router.navigate("/held");
       else router.push("/tickets");
     } catch (err) {
@@ -209,7 +212,7 @@ export default function Wall() {
         </>
       ) : null}
       {place ? (
-        <RiseIn style={shared.row}>
+        <GrowIn style={shared.row}>
           <PlaceLogo place={place} />
           <View style={shared.grow}>
             <Txt kind="h1">{place.name}</Txt>
@@ -219,7 +222,7 @@ export default function Wall() {
                 : `${place.city}, ${place.state}`}
             </Txt>
           </View>
-        </RiseIn>
+        </GrowIn>
       ) : null}
 
       {/* When to collect matters most to someone about to claim. */}

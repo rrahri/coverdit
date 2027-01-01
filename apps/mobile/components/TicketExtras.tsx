@@ -5,11 +5,19 @@ import {
   type ThanksKey,
   type Ticket,
 } from "@coverdit/shared";
-import { PressScale, RiseIn, colors, radius } from "@coverdit/ui";
+import {
+  FillUp,
+  PressScale,
+  PulseConfirm,
+  RiseIn,
+  colors,
+  radius,
+} from "@coverdit/ui";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { api } from "../lib/api";
 import { shared } from "../lib/styles";
+import { Art } from "./Art";
 import { Txt } from "./Txt";
 
 const QUARTER = 15 * 60_000;
@@ -75,19 +83,20 @@ export function PickupTime({
       </Txt>
       <View style={styles.chips}>
         {times.map((at) => (
-          <PressScale
-            key={at}
-            accessibilityRole="button"
-            accessibilityLabel={`Pick up around ${clock(at)}`}
-            accessibilityState={{ selected: at === chosen }}
-            disabled={busy}
-            onPress={() => void choose(at)}
-            style={[styles.chip, at === chosen && styles.chipOn]}
-          >
-            <Txt kind="strong" style={at === chosen && shared.white}>
-              {clock(at)}
-            </Txt>
-          </PressScale>
+          <PulseConfirm key={at} on={at === chosen}>
+            <PressScale
+              accessibilityRole="button"
+              accessibilityLabel={`Pick up around ${clock(at)}`}
+              accessibilityState={{ selected: at === chosen }}
+              disabled={busy}
+              onPress={() => void choose(at)}
+              style={[styles.chip, at === chosen && styles.chipOn]}
+            >
+              <Txt kind="strong" style={at === chosen && shared.white}>
+                {clock(at)}
+              </Txt>
+            </PressScale>
+          </PulseConfirm>
         ))}
       </View>
       {problem ? <Txt style={shared.error}>{problem}</Txt> : null}
@@ -111,6 +120,8 @@ export function PickedUpList({
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The thank-you sent a moment ago, whose heart fills.
+  const [justSaid, setJustSaid] = useState<string | null>(null);
   if (!pickedUp.length) return null;
 
   const say = async (id: string, to: ThanksInput["to"], message: ThanksKey) => {
@@ -118,6 +129,7 @@ export function PickedUpList({
     setProblem(null);
     try {
       await api.sayThanks(id, { to, message });
+      setJustSaid(`${id}:${to}`);
       setOpen(null);
       onSaid();
     } catch {
@@ -134,9 +146,21 @@ export function PickedUpList({
     said: ThanksKey | null,
   ) =>
     said ? (
-      <Txt kind="soft">
-        You told {who}: "{THANKS[said]}"
-      </Txt>
+      <View style={styles.said}>
+        <FillUp
+          size={22}
+          play={justSaid === `${one.id}:${to}`}
+          empty={
+            <View style={styles.faint}>
+              <Art name="heart" size={22} />
+            </View>
+          }
+          full={<Art name="heart" size={22} />}
+        />
+        <Txt kind="soft" style={shared.grow}>
+          You told {who}: "{THANKS[said]}"
+        </Txt>
+      </View>
     ) : open?.id === one.id && open.to === to ? (
       <View style={styles.block}>
         <Txt kind="strong">Say to {who}</Txt>
@@ -201,6 +225,8 @@ export function PickedUpList({
 }
 
 const styles = StyleSheet.create({
+  faint: { opacity: 0.25 },
+  said: { flexDirection: "row", alignItems: "center", gap: 8 },
   block: { gap: 8 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {
