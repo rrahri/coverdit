@@ -1973,6 +1973,20 @@ async function loadSite() {
   $("contact-email").value = contactEmail;
   setListCache(listCacheSeconds);
   $("about-text").value = about;
+  $("team-intro").value = result.data.teamIntro ?? "";
+  $("team-videos").value = result.data.teamVideos ?? "touch";
+  for (const [id, value] of [
+    ["team-photo-opacity", result.data.teamPhotoOpacity ?? 100],
+    ["team-photo-scrim", result.data.teamPhotoScrim ?? 0],
+  ]) {
+    const slider = $(id);
+    const say = () => {
+      $(`${id}-now`).textContent = `${slider.value}%`;
+    };
+    slider.value = value;
+    slider.oninput = say;
+    say();
+  }
   $("team-fields").replaceChildren(...team.map(teamItem));
   syncTeamAdd();
   $("trust-fields").replaceChildren(
@@ -2165,6 +2179,10 @@ $("site-form").addEventListener("submit", async (event) => {
   const body = {
     contactEmail: $("contact-email").value.trim(),
     about: $("about-text").value,
+    teamIntro: $("team-intro").value,
+    teamVideos: $("team-videos").value,
+    teamPhotoOpacity: Number($("team-photo-opacity").value),
+    teamPhotoScrim: Number($("team-photo-scrim").value),
     listCacheSeconds: Number($("list-cache").value),
     // A card left with no name is dropped, so an accidental "Add a person" is harmless.
     team: [...$("team-fields").children]
