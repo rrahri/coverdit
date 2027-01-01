@@ -800,3 +800,20 @@
   gap: 10px;
   margin: 0 0 12px;
 }
+
+/* The picture of someone on the Team page, as it will show on the website. */
+.team-media-now:empty {
+  display: none;
+}
+
+.team-media-now img,
+.team-media-now video {
+  display: block;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--mist);
+  border: 3px solid var(--cream);
+  margin-bottom: 8px;
+}

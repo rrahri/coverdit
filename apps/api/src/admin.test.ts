@@ -512,8 +512,101 @@ describe("site settings and the activity log", () => {
     };
     expect(site.about).toContain("Second paragraph.");
     expect(site.team).toEqual([
-      { name: "Ada Example", role: "Founder", bio: "Started it." },
+      { name: "Ada Example", role: "Founder", bio: "Started it.", media: null },
     ]);
+  });
+
+  it("lets an admin give someone on the Team page a photo or a short video", async () => {
+    const files = new Map<string, Uint8Array>();
+    const MEDIA = {
+      put: async (key: string, bytes: Uint8Array) => {
+        files.set(key, bytes);
+      },
+      delete: async (key: string) => {
+        files.delete(key);
+      },
+      get: async (key: string) => {
+        const bytes = files.get(key);
+        return bytes ? { body: bytes, size: bytes.byteLength } : null;
+      },
+    };
+    const png = new Uint8Array(32);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const mp4 = new Uint8Array(32);
+    mp4.set([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]);
+    const upload = (bytes: Uint8Array, who = cookie) =>
+      app.request(
+        "/admin/api/team-media",
+        {
+          method: "POST",
+          // What the browser says the file is counts for nothing.
+          headers: { "content-type": "text/html", cookie: who },
+          body: bytes as unknown as BodyInit,
+        },
+        { ...env, MEDIA },
+      );
+    const current = await (
+      await call("/admin/api/settings", { cookie })
+    ).json();
+    const save = (team: unknown[]) =>
+      call(
+        "/admin/api/settings",
+        { method: "PUT", cookie, body: { ...(current as object), team } },
+        { MEDIA },
+      );
+    const shown = (key: string) => call(`/team/media/${key}`, {}, { MEDIA });
+
+    // Only an admin, and only a real photo or video.
+    expect((await upload(png, "")).status).toBe(401);
+    expect((await upload(new Uint8Array(32).fill(0x3c))).status).toBe(415);
+    const photo = (await (await upload(png)).json()) as {
+      key: string;
+      type: string;
+    };
+    expect(photo.type).toBe("image/png");
+    const video = (await (await upload(mp4)).json()) as {
+      key: string;
+      type: string;
+    };
+    expect(video.type).toBe("video/mp4");
+
+    // Nothing is public until the page is saved with it.
+    expect((await shown(photo.key)).status).toBe(404);
+    const ada = { name: "Ada Example", role: "Founder", bio: "" };
+    expect((await save([{ ...ada, media: photo }])).status).toBe(200);
+    const picture = await shown(photo.key);
+    expect(picture.status).toBe(200);
+    expect(picture.headers.get("content-type")).toBe("image/png");
+    expect(picture.headers.get("x-content-type-options")).toBe("nosniff");
+    const site = (await (await call("/site-settings")).json()) as {
+      team: { media: { key: string } | null }[];
+    };
+    expect(site.team[0]?.media?.key).toBe(photo.key);
+
+    // A key that is not a Team picture cannot be saved into reach: the
+    // page only ever reads its own folder.
+    files.set("11111111-1111-4111-8111-111111111111", png);
+    await save([
+      {
+        ...ada,
+        media: {
+          key: "11111111-1111-4111-8111-111111111111",
+          type: "image/png",
+        },
+      },
+    ]);
+    expect((await shown("11111111-1111-4111-8111-111111111111")).status).toBe(
+      404,
+    );
+    // And the photo it replaced is gone.
+    expect(files.has(`team/${photo.key}`)).toBe(false);
+
+    // Swapping to the video, then removing the person, clears up after itself.
+    await save([{ ...ada, media: video }]);
+    expect((await shown(video.key)).status).toBe(200);
+    await save([]);
+    expect((await shown(video.key)).status).toBe(404);
+    expect(files.has(`team/${video.key}`)).toBe(false);
   });
 
   it("lets an admin choose how long the lists of places are reused", async () => {

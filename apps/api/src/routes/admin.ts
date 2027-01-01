@@ -75,6 +75,7 @@ import { brandAdmin } from "./brand";
 import { forgetFile } from "./business";
 import { outreachAdmin } from "./outreach";
 import { SITE_SETTINGS_KEY, readSiteSettings } from "./siteSettings";
+import { forgetTeamMedia, teamAdmin } from "./teamMedia";
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_MINUTES = 15;
@@ -436,6 +437,7 @@ admin.delete("/gifts/:id/apply/:applicationId", requireAdmin, async (c) => {
 admin.route("/", giftsAdmin);
 admin.route("/", outreachAdmin);
 admin.route("/", brandAdmin);
+admin.route("/", teamAdmin);
 
 // Sets a password for an email on the ADMIN_EMAILS list. Needs the setup code, and
 // works once per email. Every refusal looks the same from outside.
@@ -1649,6 +1651,7 @@ admin.put("/settings", requireAdmin, async (c) => {
     );
   }
   const email = c.var.admin.email;
+  const before = await readSiteSettings(c.env.DATABASE_URL);
   await getDb(c.env.DATABASE_URL)
     .insert(settings)
     .values({ key: SITE_SETTINGS_KEY, value: parsed.data, updatedBy: email })
@@ -1656,6 +1659,7 @@ admin.put("/settings", requireAdmin, async (c) => {
       target: settings.key,
       set: { value: parsed.data, updatedBy: email, updatedAt: new Date() },
     });
+  await forgetTeamMedia(c.env.MEDIA, before.team, parsed.data.team);
   await recordAudit(c, email, "site_settings_changed");
   return c.json(parsed.data);
 });

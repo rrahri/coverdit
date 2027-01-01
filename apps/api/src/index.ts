@@ -36,6 +36,7 @@ import { createSignup } from "./routes/signups";
 import { getSiteSettings } from "./routes/siteSettings";
 import { stripeWebhook } from "./routes/stripe";
 import { suggestionRoutes } from "./routes/suggestions";
+import { getTeamMedia } from "./routes/teamMedia";
 import { getWall, getWallMedia, ticketRoutes, wallRoutes } from "./routes/wall";
 import {
   appleAppSiteAssociation,
@@ -84,6 +85,8 @@ app.route("/give/wanted", wantedRoutes);
 app.route("/suggestions", suggestionRoutes);
 app.route("/feed", feedRoutes);
 app.get("/avatars/:key", getAvatar);
+// Pictures on the Team page. The page itself is at /team, a website file.
+app.get("/team/media/:key", getTeamMedia);
 app.get("/merchants/:id/wall", getWall);
 app.get("/address-suggest", suggestAddress);
 app.get("/site-settings", getSiteSettings);

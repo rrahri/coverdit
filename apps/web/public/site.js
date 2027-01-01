@@ -814,8 +814,41 @@
             const awning = make("div", { className: "awning" });
             awning.setAttribute("aria-hidden", "true");
             for (let i = 0; i < 10; i++) awning.append(make("i"));
-            const mark = make("div", { className: "team-initials" }, initials);
-            mark.setAttribute("aria-hidden", "true");
+            // Their picture when an admin uploaded one, else their initials.
+            const initialsMark = () => {
+              const made = make(
+                "div",
+                { className: "team-initials" },
+                initials,
+              );
+              made.setAttribute("aria-hidden", "true");
+              return made;
+            };
+            let mark = initialsMark();
+            if (person.media) {
+              const src = `/team/media/${person.media.key}`;
+              const video = person.media.type.startsWith("video/");
+              const shown = make(video ? "video" : "img", {
+                className: "team-picture",
+                src,
+              });
+              if (video) {
+                // Loops silently, and only plays while movement is allowed.
+                shown.muted = true;
+                shown.loop = true;
+                shown.playsInline = true;
+                shown.preload = "metadata";
+                shown.autoplay = mayMove();
+                shown.setAttribute("aria-label", `Video of ${person.name}`);
+              } else {
+                shown.alt = `Photo of ${person.name}`;
+                shown.loading = "lazy";
+              }
+              shown.addEventListener("error", () =>
+                shown.replaceWith(initialsMark()),
+              );
+              mark = shown;
+            }
             const body = make(
               "div",
               { className: "team-body" },

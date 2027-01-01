@@ -2018,8 +2018,79 @@ const TEAM_MAX = 12;
 let teamCount = 0;
 
 // One person on the Team page: name, role, a few sentences, and a way to remove them.
-function teamItem(person = { name: "", role: "", bio: "" }) {
+function teamItem(person = { name: "", role: "", bio: "", media: null }) {
   const n = teamCount++;
+  // Their picture: what is saved with the page is `item.teamMedia`.
+  const preview = el("div", { className: "team-media-now" });
+  const pictureState = el("span", { className: "note" });
+  const choose = el("input", {
+    type: "file",
+    accept: "image/jpeg,image/png,image/webp,video/mp4,video/quicktime",
+    id: `team-media-${n}`,
+  });
+  const removePicture = el(
+    "button",
+    { type: "button", className: "link" },
+    "Remove the picture",
+  );
+  const showPicture = (media) => {
+    item.teamMedia = media;
+    removePicture.hidden = !media;
+    choose.value = "";
+    if (!media) {
+      preview.replaceChildren();
+      pictureState.textContent =
+        "No picture yet. Their initials are shown in its place.";
+      return;
+    }
+    const src = `/team/media/${media.key}`;
+    const video = media.type.startsWith("video/");
+    const shown = video
+      ? el("video", { src, muted: true, loop: true, playsInline: true })
+      : el("img", { src, alt: "" });
+    if (video) shown.autoplay = true;
+    preview.replaceChildren(shown);
+    pictureState.textContent = video
+      ? "A video, which loops without sound."
+      : "A photo.";
+  };
+  choose.addEventListener("change", async () => {
+    const file = choose.files[0];
+    if (!file) return;
+    pictureState.textContent = "Uploading…";
+    choose.disabled = true;
+    const response = await fetch("/admin/api/team-media", {
+      method: "POST",
+      headers: { "content-type": file.type || "application/octet-stream" },
+      body: file,
+      credentials: "same-origin",
+    }).catch(() => null);
+    choose.disabled = false;
+    if (response?.status === 401) return showGate();
+    const data = (await response?.json().catch(() => ({}))) ?? {};
+    if (!response?.ok) {
+      showPicture(item.teamMedia);
+      return notify(
+        response?.status === 413
+          ? `That file is too big. The most is ${Math.round(data.maxBytes / 1024 / 1024)} MB.`
+          : response?.status === 415
+            ? "It must be a JPEG, PNG or WebP photo, or an MP4 or MOV video."
+            : response?.status === 503
+              ? "Pictures cannot be stored just now."
+              : "The picture was not uploaded. Try again.",
+        true,
+      );
+    }
+    // Shown from a copy on this computer until the page is saved.
+    showPicture(data);
+    const local = URL.createObjectURL(file);
+    preview.firstElementChild.src = local;
+    notify("Picture added. Press Save to put it on the Team page.");
+  });
+  removePicture.addEventListener("click", () => {
+    showPicture(null);
+    notify("Picture removed. Press Save to take it off the Team page.");
+  });
   const field = (key, label, control) => {
     control.id = `team-${key}-${n}`;
     control.dataset.team = key;
@@ -2053,8 +2124,22 @@ function teamItem(person = { name: "", role: "", bio: "" }) {
       "A few sentences",
       el("textarea", { rows: 3, maxLength: 400, value: person.bio }),
     ),
+    el(
+      "div",
+      { className: "field" },
+      el(
+        "label",
+        { htmlFor: choose.id },
+        "Photo, or a short video that loops without sound",
+      ),
+      preview,
+      pictureState,
+      choose,
+      removePicture,
+    ),
     remove,
   );
+  showPicture(person.media ?? null);
   remove.addEventListener("click", () => {
     item.remove();
     syncTeamAdd();
@@ -2087,6 +2172,7 @@ $("site-form").addEventListener("submit", async (event) => {
         name: item.querySelector("[data-team=name]").value.trim(),
         role: item.querySelector("[data-team=role]").value,
         bio: item.querySelector("[data-team=bio]").value,
+        media: item.teamMedia ?? null,
       }))
       .filter((person) => person.name),
     trust: [...$("trust-fields").children].map((item) => ({
@@ -2532,6 +2618,7 @@ const ACTIONS = {
   gift_city_set: ["Moved a gift of money:", "edit"],
   gift_unapplied: ["Took back an amount applied from a gift:", "remove"],
   brand_logo_set: ["Changed the Coverdit logo", "edit"],
+  team_media_uploaded: ["Uploaded a picture for the Team page", "add"],
   brand_logo_removed: ["Went back to the original Coverdit logo", "edit"],
   suggestion_dismissed: ["Dismissed a suggested business:", "remove"],
   prospect_logo_set: ["Added a logo to a prospect:", "add"],
