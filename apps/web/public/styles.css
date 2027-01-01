@@ -1957,7 +1957,10 @@ section {
 }
 
 .hold-actions {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 8px;
   margin-top: 6px;
 }
 
@@ -2872,4 +2875,152 @@ img.soft {
   filter: blur(calc(10px * var(--amount)));
   opacity: 0.5;
   background: var(--mist);
+}
+
+/* A list of choices in Coverdit's own look, in place of the browser's
+   drop-down. See pick.js. */
+.pick {
+  position: relative;
+  width: 100%;
+}
+
+/* The real drop-down, kept for the form to read and out of sight. */
+select.pick-native {
+  position: absolute !important;
+  width: 1px !important;
+  min-width: 0 !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  opacity: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+/* Around a drop-down that sits in a row of other things. */
+.pick-wrap {
+  display: inline-block;
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 150px;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.pick-wrap .pick-button {
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.pick-wrap .pick-list {
+  right: auto;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(86vw, 420px);
+}
+
+.managers-add .pick-button {
+  min-height: 44px;
+}
+
+.pick-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  text-align: left;
+  color: var(--navy);
+  background: var(--white);
+  border: 1.5px solid var(--field);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: border-color calc(0.15s * var(--speed)), box-shadow
+    calc(0.15s * var(--speed));
+}
+
+.pick-button::after {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  border-right: 3px solid var(--gold);
+  border-bottom: 3px solid var(--gold);
+  border-radius: 2px;
+  transform: rotate(45deg);
+  transition: transform calc(0.15s * var(--speed));
+}
+
+.pick-button[aria-expanded="true"] {
+  border-color: var(--teal);
+}
+
+.pick-button[aria-expanded="true"]::after {
+  margin-top: 5px;
+  transform: rotate(225deg);
+}
+
+.pick-button:focus-visible,
+.pick-list li:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(61, 122, 120, 0.25);
+  border-color: var(--teal);
+}
+
+/* On a page the list floats over what is below it. In a dialog it opens in
+   the flow, so the dialog grows and never cuts it off. */
+.pick-list {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  box-shadow: 0 10px 28px rgba(31, 51, 89, 0.18);
+  list-style: none;
+  text-align: left;
+  margin: 6px 0 0;
+  padding: 6px;
+  max-height: 232px;
+  overflow-y: auto;
+  background: var(--mist);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.pick-list li {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1.5px solid transparent;
+  border-radius: 9px;
+  font-weight: 700;
+  color: var(--navy);
+  cursor: pointer;
+}
+
+.pick-list li:hover {
+  background: var(--white);
+}
+
+.pick-list li[aria-selected="true"] {
+  color: var(--white);
+  background: var(--navy);
+}
+
+.motion-off .pick-button,
+.motion-off .pick-button::after {
+  transition: none;
+}
+
+dialog .pick-list {
+  position: static;
+  box-shadow: none;
 }
