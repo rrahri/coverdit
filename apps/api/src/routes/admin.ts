@@ -14,6 +14,7 @@ import {
   OnboardingEmailInputSchema,
   SignupEmailInputSchema,
   SiteSettingsSchema,
+  TestMarkSchema,
   type WallManager,
   WallManagerInputSchema,
   WallManagerRoleInputSchema,
@@ -555,6 +556,7 @@ admin.get("/signups", requireAdmin, async (c) => {
       hasLogo: sql<boolean>`${signups.logoType} is not null`,
       approvedAt: signups.approvedAt,
       hiddenAt: signups.hiddenAt,
+      isTest: signups.isTest,
       createdAt: signups.createdAt,
       applicantEmail: users.email,
     })
@@ -1023,6 +1025,55 @@ admin.post("/signups/:id/geocode", requireAdmin, async (c) => {
   return c.json({ ok: true, ...pin });
 });
 
+// Marks a business as one made for testing, or takes the mark off. Only
+// testers see a test business, and it is kept out of the feed, the city lists
+// and invitations. Nothing about its items, gifts or payouts changes.
+admin.put("/signups/:id/test", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const parsed = TestMarkSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const [row] = await getDb(c.env.DATABASE_URL)
+    .update(signups)
+    .set({ isTest: parsed.data.on })
+    .where(and(eq(signups.id, id), eq(signups.kind, "organization")))
+    .returning({
+      email: signups.email,
+      organizationName: signups.organizationName,
+    });
+  if (!row) return c.json({ error: "not_found" }, 404);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    parsed.data.on ? "signup_marked_test" : "signup_unmarked_test",
+    id,
+    row.organizationName ?? row.email,
+  );
+  return c.json({ ok: true });
+});
+
+// Makes a person a tester, who is also shown test businesses, or stops that.
+admin.put("/users/:id/tester", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const parsed = TestMarkSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const [row] = await getDb(c.env.DATABASE_URL)
+    .update(users)
+    .set({ isTester: parsed.data.on })
+    .where(eq(users.id, id))
+    .returning({ email: users.email });
+  if (!row) return c.json({ error: "not_found" }, 404);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    parsed.data.on ? "user_made_tester" : "user_unmade_tester",
+    id,
+    row.email,
+  );
+  return c.json({ ok: true });
+});
+
 // Puts a sign-up away, or brings it back. Hidden organizations leave the home page
 // and the map but keep their approval, logo and pin for when they return.
 for (const action of ["hide", "unhide"] as const) {
@@ -1473,6 +1524,7 @@ admin.get("/users", requireAdmin, async (c) => {
         email: users.email,
         name: users.name,
         hiddenAt: users.hiddenAt,
+        isTester: users.isTester,
         createdAt: users.createdAt,
         handle: users.handle,
         avatarKey: users.avatarKey,

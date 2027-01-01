@@ -40,7 +40,7 @@ import { coverLeft, coveredToday } from "../lib/coverLimit";
 import { businessClaimed } from "../lib/emails/businessNotice";
 import { sha256Hex } from "../lib/passwords";
 import { afterResponse, pushToManagers, pushToUsers } from "../lib/push";
-import { currentUser } from "../lib/userAuth";
+import { currentUser, seesTests } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import { listCacheControl } from "./siteSettings";
 
@@ -51,12 +51,33 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const unitIsWaiting = sql`(${wallUnits.status} = 'available' or (${wallUnits.status} = 'held' and ${wallUnits.heldUntil} < now()))`;
 export const unitIsHeld = sql`(${wallUnits.status} = 'held' and ${wallUnits.heldUntil} >= now())`;
 
-// A business the public may see: approved by an admin and not put away.
-export const isPublicBusiness = and(
+// A business that is up: approved by an admin and not put away. That includes
+// one marked as a test, which only testers are shown.
+const isLiveBusiness = and(
   eq(signups.kind, "organization"),
   isNotNull(signups.approvedAt),
   isNull(signups.hiddenAt),
 );
+// A business the public may see.
+export const isPublicBusiness = and(isLiveBusiness, eq(signups.isTest, false));
+// A test business says so in its name wherever a tester is shown it, so the
+// app and the website need nothing of their own to tell it apart.
+export const nameOf = (name: string | null, isTest: boolean) =>
+  `${name ?? ""}${isTest && name ? " (test)" : ""}`;
+// A list that differs for a tester is never kept for anyone else.
+export async function listCache(
+  c: Context<{ Bindings: Env }>,
+  tester: boolean,
+) {
+  c.header("Vary", "Authorization");
+  c.header(
+    "Cache-Control",
+    tester ? "private, no-store" : await listCacheControl(c.env.DATABASE_URL),
+  );
+}
+// What this viewer may see: ask `seesTests` who they are first.
+export const businessFor = (tester: boolean) =>
+  tester ? isLiveBusiness : isPublicBusiness;
 
 // Where the app finds an item's photo or video. Null when it has none.
 export function itemMedia(
@@ -90,11 +111,12 @@ export const storedPickup = (value: unknown): Pickup | null =>
 export async function getWall(c: Context<{ Bindings: Env }>) {
   const id = c.req.param("id") ?? "";
   if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const tester = await seesTests(c);
   const db = getDb(c.env.DATABASE_URL);
   const [place] = await db
     .select()
     .from(signups)
-    .where(and(eq(signups.id, id), isPublicBusiness))
+    .where(and(eq(signups.id, id), businessFor(tester)))
     .limit(1);
   if (!place) return c.json({ error: "not_found" }, 404);
   const pickup = storedPickup(place.pickup);
@@ -143,10 +165,11 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
   const body: WallResponse = {
     merchant: {
       id: place.id,
-      name: place.organizationName ?? "",
+      name: nameOf(place.organizationName, place.isTest),
       category: place.category ?? "other",
       categoryOther: place.categoryOther,
       givesForFree: place.organizationType === "gives_for_free",
+      test: place.isTest,
       address: place.address ?? "",
       city: place.city ?? "",
       state: place.state ?? "",
@@ -171,7 +194,7 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
         closes.at.getTime() - now.getTime() >= rules.lastClaimMinutes * 60_000,
     },
   };
-  c.header("Cache-Control", await listCacheControl(c.env.DATABASE_URL));
+  await listCache(c, tester);
   return c.json(body);
 }
 
@@ -191,7 +214,9 @@ export async function getWallMedia(c: Context<{ Bindings: Env }>) {
       and(
         eq(wallItems.mediaKey, key),
         isNull(wallItems.archivedAt),
-        isPublicBusiness,
+        // A picture is asked for without a sign-in, so a test business's is
+        // served to anyone who has its address, which only testers are given.
+        isLiveBusiness,
       ),
     )
     .limit(1);
@@ -487,7 +512,7 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
       and(
         eq(wallItems.id, itemId),
         isNull(wallItems.archivedAt),
-        isPublicBusiness,
+        businessFor(await seesTests(c)),
       ),
     )
     .limit(1);

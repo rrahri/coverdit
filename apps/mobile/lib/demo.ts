@@ -52,6 +52,7 @@ const place = (
   logoUrl: null,
   available,
   openNow: true,
+  test: false,
 });
 
 const merchants: Merchant[] = [
@@ -177,6 +178,7 @@ const account: Account = {
   showInFeed: true,
   handle: null,
   avatar: null,
+  tester: false,
   businessRole: null,
 };
 const staff = {
@@ -379,6 +381,7 @@ export const demoApi = {
         state: m.state,
         logoUrl: m.logoUrl,
         ready: true,
+        test: false,
       })),
       {
         id: id(990),
@@ -387,6 +390,7 @@ export const demoApi = {
         state: "TX",
         logoUrl: null,
         ready: false,
+        test: false,
       },
     ],
   }),

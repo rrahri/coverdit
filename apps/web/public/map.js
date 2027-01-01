@@ -446,7 +446,15 @@ try {
   $("map-fallback").hidden = false;
 }
 
-fetch("/merchants")
+// A signed-in tester is also sent the businesses made for testing.
+let signedInAs = null;
+try {
+  signedInAs = localStorage.getItem("coverdit.session");
+} catch {}
+fetch(
+  "/merchants",
+  signedInAs ? { headers: { authorization: `Bearer ${signedInAs}` } } : {},
+)
   .then((response) => (response.ok ? response.json() : { merchants: [] }))
   .then((data) => {
     merchants = data.merchants;

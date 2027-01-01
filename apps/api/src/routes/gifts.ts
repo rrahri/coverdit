@@ -30,10 +30,10 @@ import { businessCovered } from "../lib/emails/businessNotice";
 import { giftReceipt } from "../lib/emails/giftReceipt";
 import { logger } from "../lib/logger";
 import { pushToManagers } from "../lib/push";
-import { type UserEnv, requireUser } from "../lib/userAuth";
+import { type UserEnv, requireUser, seesTests } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import { readSiteSettings } from "./siteSettings";
-import { isPublicBusiness, storedPickup } from "./wall";
+import { businessFor, isPublicBusiness, storedPickup } from "./wall";
 
 // Details for a Stripe payment: only the ones that have a value, each cut to
 // what Stripe allows.
@@ -106,7 +106,7 @@ giftRoutes.post("/", requireUser, async (c) => {
           eq(wallItems.id, itemId),
           eq(wallItems.active, true),
           isNull(wallItems.archivedAt),
-          isPublicBusiness,
+          businessFor(await seesTests(c)),
         ),
       )
       .limit(1);

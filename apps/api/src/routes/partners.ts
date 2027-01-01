@@ -20,7 +20,7 @@ export async function listPartners(c: Context<{ Bindings: Env }>) {
   const rows = await getDb(c.env.DATABASE_URL)
     .select({ id: signups.id, name: signups.organizationName })
     .from(signups)
-    .where(isPublicPartner)
+    .where(and(isPublicPartner, eq(signups.isTest, false)))
     .orderBy(asc(signups.approvedAt))
     .limit(60);
 

@@ -31,6 +31,7 @@ export async function withPersona(
         showInFeed: users.showInFeed,
         handle: users.handle,
         intent: users.intent,
+        isTester: users.isTester,
         avatarKey: users.avatarKey,
         avatarType: users.avatarType,
       })
@@ -75,6 +76,7 @@ export async function withPersona(
       choices[0]?.avatarKey ?? null,
       choices[0]?.avatarType ?? null,
     ),
+    tester: choices[0]?.isTester ?? false,
   };
 }
 
