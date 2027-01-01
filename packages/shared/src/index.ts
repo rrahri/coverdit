@@ -700,6 +700,9 @@ export const WallSettingsSchema = z.object({
   // see it: anyone, or only people who are signed in.
   feedEnabled: z.boolean().default(true),
   feedAudience: z.enum(["public", "signed_in"]).default("public"),
+  // Someone who has given sees only "Cover" on a wall, and "Claim" once they
+  // say "I need something" on their You page. Off, everyone sees both.
+  giversCoverOnly: z.boolean().default(true),
   // How the app's Places tab opens. A signed-in person who switches to the
   // other view gets that one back next time, on the same phone.
   placesView: z.enum(["list", "map"]).default("list"),

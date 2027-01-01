@@ -1,17 +1,37 @@
-import type { WallItem, WallResponse } from "@coverdit/shared";
-import { PressScale, RiseIn, SkeletonHandoff } from "@coverdit/ui";
+import type { Merchant, WallItem, WallResponse } from "@coverdit/shared";
+import {
+  PressScale,
+  RiseIn,
+  SkeletonHandoff,
+  colors,
+  radius,
+} from "@coverdit/ui";
+import { Image } from "expo-image";
+import * as Location from "expo-location";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useState } from "react";
-import { View } from "react-native";
+import {
+  type ComponentRef,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { Art } from "../../components/Art";
 import { BackLink } from "../../components/BackLink";
 import { ItemMedia } from "../../components/ItemMedia";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
-import { ApiError, api } from "../../lib/api";
+import { ApiError, api, mediaUrl } from "../../lib/api";
 import { useConfig } from "../../lib/config";
 import { usdShort } from "../../lib/format";
-import { categoryArt, openDirections } from "../../lib/places";
+import { useNeedMode } from "../../lib/needMode";
+import {
+  type Point,
+  categoryArt,
+  milesBetween,
+  openDirections,
+} from "../../lib/places";
 import { useSession } from "../../lib/session";
 import { shared } from "../../lib/styles";
 
@@ -94,6 +114,60 @@ export default function Wall() {
     }
   };
 
+  // How far away it is, only when the phone already lets the app know where
+  // it is. This screen never asks.
+  const [here, setHere] = useState<Point | null>(null);
+  useEffect(() => {
+    let current = true;
+    Location.getForegroundPermissionsAsync()
+      .then(({ granted }) =>
+        granted ? Location.getLastKnownPositionAsync() : null,
+      )
+      .then((found) => {
+        if (current && found) {
+          setHere({
+            latitude: found.coords.latitude,
+            longitude: found.coords.longitude,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  // Someone who has given is here to cover. They see "Claim" once they have
+  // said "I need something".
+  const [hasGiven, setHasGiven] = useState(false);
+  useEffect(() => {
+    if (!account || !rules.giversCoverOnly) return setHasGiven(false);
+    let current = true;
+    api
+      .gifts()
+      .then((body) => {
+        if (current) setHasGiven(body.gifts.some((g) => g.status === "paid"));
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [account, rules.giversCoverOnly]);
+  const needMode = useNeedMode();
+  const coverOnly = rules.giversCoverOnly && hasGiven && !needMode;
+
+  // The item the buttons act on: the one showing in the carousel.
+  const [at, setAt] = useState(0);
+  const items = wall?.items ?? [];
+  const item = items[Math.min(at, items.length - 1)] ?? null;
+  const canClaim = rules.claimsEnabled && !coverOnly;
+  const canCover =
+    item !== null &&
+    canGive &&
+    item.active &&
+    item.priceCents > 0 &&
+    item.coverLeftToday !== 0;
+
   const place = wall?.merchant;
   return (
     <Screen>
@@ -108,37 +182,89 @@ export default function Wall() {
       ) : null}
       {place ? (
         <RiseIn style={shared.row}>
-          <Art name={categoryArt(place)} size={56} />
+          <PlaceLogo place={place} />
           <View style={shared.grow}>
             <Txt kind="h1">{place.name}</Txt>
             <Txt kind="soft">
-              {place.address}, {place.city}
+              {here
+                ? `${milesText(milesBetween(here, place))} away`
+                : `${place.city}, ${place.state}`}
             </Txt>
           </View>
         </RiseIn>
       ) : null}
-      {place?.description ? <Txt>{place.description}</Txt> : null}
-      {wall?.pickup.lines.length ? (
-        <View style={shared.notice}>
-          <View style={shared.grow}>
-            <Txt kind="strong">
-              {!wall.pickup.openNow
-                ? "Pickup is closed right now"
-                : !wall.pickup.claimableNow
-                  ? `Pickup ends at ${wall.pickup.closesClock} today, too soon to claim now`
-                  : wall.pickup.closesClock
-                    ? `Pickup: today until ${wall.pickup.closesClock}`
-                    : "Pickup"}
+
+      {failed && !wall ? null : (
+        <SkeletonHandoff loading={wall === null} rows={1} rowHeight={320}>
+          {item ? (
+            <View style={{ gap: 12 }}>
+              <Carousel items={items} at={at} onChange={setAt} />
+              <View style={shared.row}>
+                <View style={shared.grow}>
+                  <Txt kind="h2">{item.name}</Txt>
+                  {item.description ? (
+                    <Txt kind="soft">{item.description}</Txt>
+                  ) : null}
+                  <Txt kind="soft">{waiting(item.available)}</Txt>
+                </View>
+                <Txt kind="h2">
+                  {item.priceCents ? usdShort(item.priceCents) : "Free"}
+                </Txt>
+              </View>
+              {problem ? (
+                <Txt style={shared.error} accessibilityLiveRegion="assertive">
+                  {problem}
+                </Txt>
+              ) : null}
+              <View style={shared.row}>
+                {canClaim ? (
+                  <PressScale
+                    accessibilityLabel={`Claim ${item.name}`}
+                    disabled={item.available === 0 || busy !== null}
+                    onPress={() => void claim(item)}
+                    style={[
+                      shared.solid,
+                      shared.grow,
+                      item.available === 0 && shared.off,
+                    ]}
+                  >
+                    <Txt kind="strong" style={shared.white}>
+                      {busy === item.id ? "Holding it…" : "Claim one"}
+                    </Txt>
+                  </PressScale>
+                ) : null}
+                {canCover ? (
+                  <PressScale
+                    accessibilityLabel={`Cover ${item.name} for someone`}
+                    onPress={() =>
+                      router.navigate({
+                        pathname: "/give",
+                        params: { item: item.id, place: id },
+                      })
+                    }
+                    style={[shared.gold, shared.grow]}
+                  >
+                    <Txt kind="strong">Cover one</Txt>
+                  </PressScale>
+                ) : null}
+              </View>
+              {canClaim ? (
+                <Txt kind="soft">
+                  Claiming holds one for you for {holdText(rules.holdMinutes)}.
+                  Show the code on your ticket at the counter. Nobody asks why
+                  you need it.
+                </Txt>
+              ) : null}
+            </View>
+          ) : (
+            <Txt>
+              Nothing is on this wall yet. Items appear here when the place adds
+              them.
             </Txt>
-            {wall.pickup.lines.map((line) => (
-              <Txt key={line}>{line}</Txt>
-            ))}
-            {wall.pickup.note ? (
-              <Txt kind="soft">{wall.pickup.note}</Txt>
-            ) : null}
-          </View>
-        </View>
-      ) : null}
+          )}
+        </SkeletonHandoff>
+      )}
+
       {asking ? (
         <RiseIn style={shared.card}>
           <Txt kind="h2">Claim {asking.name}</Txt>
@@ -175,99 +301,179 @@ export default function Wall() {
           </PressScale>
         </RiseIn>
       ) : null}
-      {place ? (
-        <PressScale
-          accessibilityLabel={`Directions to ${place.name}`}
-          onPress={() => void openDirections(place).catch(() => {})}
-          style={shared.outline}
-        >
-          <Txt kind="strong">Directions</Txt>
-        </PressScale>
-      ) : null}
 
-      {failed && !wall ? null : (
-        <>
-          <Txt kind="h2">On the wall</Txt>
-          {problem ? (
-            <Txt style={shared.error} accessibilityLiveRegion="assertive">
-              {problem}
+      {wall?.pickup.lines.length ? (
+        <View style={shared.notice}>
+          <View style={shared.grow}>
+            <Txt kind="strong">
+              {!wall.pickup.openNow
+                ? "Pickup is closed right now"
+                : !wall.pickup.claimableNow
+                  ? `Pickup ends at ${wall.pickup.closesClock} today, too soon to claim now`
+                  : wall.pickup.closesClock
+                    ? `Pickup: today until ${wall.pickup.closesClock}`
+                    : "Pickup"}
             </Txt>
-          ) : null}
-          <SkeletonHandoff loading={wall === null} rows={3} rowHeight={120}>
-            {wall?.items.length ? (
-              <View style={{ gap: 12 }}>
-                {wall.items.map((item, i) => (
-                  <RiseIn key={item.id} order={i} style={shared.card}>
-                    <ItemMedia media={item.media} name={item.name} />
-                    <View style={shared.row}>
-                      <View style={shared.grow}>
-                        <Txt kind="strong">{item.name}</Txt>
-                        {item.description ? (
-                          <Txt kind="soft">{item.description}</Txt>
-                        ) : null}
-                        <Txt kind="soft">{waiting(item.available)}</Txt>
-                      </View>
-                      <Txt kind="h2">
-                        {item.priceCents ? usdShort(item.priceCents) : "Free"}
-                      </Txt>
-                    </View>
-                    <View style={shared.row}>
-                      {rules.claimsEnabled ? (
-                        <PressScale
-                          accessibilityLabel={`Claim ${item.name}`}
-                          disabled={item.available === 0 || busy !== null}
-                          onPress={() => void claim(item)}
-                          style={[
-                            shared.solid,
-                            shared.grow,
-                            item.available === 0 && shared.off,
-                          ]}
-                        >
-                          <Txt kind="strong" style={shared.white}>
-                            {busy === item.id ? "Holding it…" : "Claim one"}
-                          </Txt>
-                        </PressScale>
-                      ) : null}
-                      {canGive &&
-                      item.active &&
-                      item.priceCents > 0 &&
-                      item.coverLeftToday !== 0 ? (
-                        <PressScale
-                          accessibilityLabel={`Cover ${item.name} for someone`}
-                          onPress={() =>
-                            router.navigate({
-                              pathname: "/give",
-                              params: { item: item.id, place: id },
-                            })
-                          }
-                          style={[shared.gold, shared.grow]}
-                        >
-                          <Txt kind="strong">Cover one</Txt>
-                        </PressScale>
-                      ) : null}
-                    </View>
-                  </RiseIn>
-                ))}
-              </View>
-            ) : (
-              <Txt>
-                Nothing is on this wall yet. Items appear here when the place
-                adds them.
-              </Txt>
-            )}
-          </SkeletonHandoff>
-          {wall?.items.length && rules.claimsEnabled ? (
-            <Txt kind="soft">
-              Claiming holds one for you for {holdText(rules.holdMinutes)}. Show
-              the code on your ticket at the counter. Nobody asks why you need
-              it.
-            </Txt>
-          ) : null}
-        </>
-      )}
+            {wall.pickup.lines.map((line) => (
+              <Txt key={line}>{line}</Txt>
+            ))}
+            {wall.pickup.note ? (
+              <Txt kind="soft">{wall.pickup.note}</Txt>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
+      {place ? (
+        <View style={{ gap: 8 }}>
+          <Txt kind="h2">About {place.name}</Txt>
+          {place.description ? <Txt>{place.description}</Txt> : null}
+          <Txt kind="soft">
+            {place.address}, {place.city}, {place.state}
+          </Txt>
+          <PressScale
+            accessibilityLabel={`Directions to ${place.name}`}
+            onPress={() => void openDirections(place).catch(() => {})}
+            style={shared.outline}
+          >
+            <Txt kind="strong">Directions</Txt>
+          </PressScale>
+        </View>
+      ) : null}
     </Screen>
   );
 }
+
+const milesText = (miles: number) =>
+  miles < 0.1
+    ? "Less than 0.1 miles"
+    : `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} ${miles < 1.05 && miles >= 0.95 ? "mile" : "miles"}`;
+
+// The business's own logo, round, or the drawing for its kind of place.
+function PlaceLogo({ place }: { place: Merchant }) {
+  const [broken, setBroken] = useState(false);
+  if (!place.logoUrl || broken) {
+    return <Art name={categoryArt(place)} size={64} />;
+  }
+  return (
+    <Image
+      source={{ uri: mediaUrl(place.logoUrl) }}
+      style={styles.logo}
+      contentFit="contain"
+      accessibilityLabel={`Logo of ${place.name}`}
+      onError={() => setBroken(true)}
+    />
+  );
+}
+
+// The items, one at a time, swiped sideways. It goes round: after the last
+// comes the first again, and before the first the last. One item does not move.
+function Carousel({
+  items,
+  at,
+  onChange,
+}: {
+  items: WallItem[];
+  at: number;
+  onChange: (index: number) => void;
+}) {
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [width, setWidth] = useState(0);
+  const many = items.length > 1;
+  // A copy of the last item goes before the first, and of the first after
+  // the last, so a swipe past either end lands somewhere real.
+  const pages = many
+    ? [items[items.length - 1] as WallItem, ...items, items[0] as WallItem]
+    : items;
+  // Start on the first real page once the width is known.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the size or the list changes
+  useEffect(() => {
+    if (many && width > 0) {
+      scroller.current?.scrollTo({ x: width * (at + 1), animated: false });
+    }
+  }, [width, many, items.length]);
+
+  const settle = (x: number) => {
+    if (!many || width === 0) return;
+    const page = Math.round(x / width);
+    // On a copy: jump, without moving, to the real one it stands for.
+    const real = page === 0 ? items.length : page > items.length ? 1 : page;
+    if (real !== page) {
+      scroller.current?.scrollTo({ x: width * real, animated: false });
+    }
+    onChange(real - 1);
+  };
+
+  return (
+    <View
+      style={{ gap: 10 }}
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+    >
+      <ScrollView
+        ref={scroller}
+        horizontal
+        pagingEnabled
+        scrollEnabled={many}
+        showsHorizontalScrollIndicator={false}
+        onMomentumScrollEnd={(event) =>
+          settle(event.nativeEvent.contentOffset.x)
+        }
+        accessibilityLabel={
+          many
+            ? `Item ${at + 1} of ${items.length}. Swipe for the next one.`
+            : undefined
+        }
+      >
+        {pages.map((one, index) => (
+          <View
+            // A copy shares its item's id, so the place in the row is the key.
+            // biome-ignore lint/suspicious/noArrayIndexKey: the row never reorders
+            key={index}
+            style={{ width: width || undefined }}
+          >
+            {one.media ? (
+              <ItemMedia media={one.media} name={one.name} />
+            ) : (
+              <View style={styles.blank}>
+                <Art name="gift" size={96} />
+              </View>
+            )}
+          </View>
+        ))}
+      </ScrollView>
+      {many ? (
+        <View style={styles.dots} accessible={false}>
+          {items.map((one, index) => (
+            <View
+              key={one.id}
+              style={[styles.dot, index === at && styles.dotOn]}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  logo: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  blank: {
+    height: 240,
+    borderRadius: radius,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.mist,
+  },
+  dots: { flexDirection: "row", justifyContent: "center", gap: 8 },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.line },
+  dotOn: { backgroundColor: colors.navy },
+});
 
 function holdText(minutes: number): string {
   if (minutes < 60) return `${minutes} minutes`;

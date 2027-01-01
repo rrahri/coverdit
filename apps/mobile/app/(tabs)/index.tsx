@@ -12,6 +12,7 @@ import { api } from "../../lib/api";
 import type { ArtName } from "../../lib/art";
 import { useConfig } from "../../lib/config";
 import { giftLine, usd } from "../../lib/format";
+import { setNeedMode } from "../../lib/needMode";
 import { useSession } from "../../lib/session";
 
 function Door({
@@ -19,11 +20,22 @@ function Door({
   picture,
   href,
   dark = false,
-}: { title: string; picture: ArtName; href: Href; dark?: boolean }) {
+  need,
+}: {
+  title: string;
+  picture: ArtName;
+  href: Href;
+  dark?: boolean;
+  // Whether this door is for finding something for yourself.
+  need: boolean;
+}) {
   return (
     <PressScale
       accessibilityLabel={title}
-      onPress={() => router.navigate(href)}
+      onPress={() => {
+        setNeedMode(need);
+        router.navigate(href);
+      }}
       style={[
         styles.door,
         { backgroundColor: dark ? colors.navy : colors.gold },
@@ -151,10 +163,16 @@ export default function Home() {
       </RiseIn>
       <RiseIn order={1} style={styles.doors}>
         {giver ? null : (
-          <Door dark title="I need something" picture="offer" href="/map" />
+          <Door
+            dark
+            need
+            title="I need something"
+            picture="offer"
+            href="/map"
+          />
         )}
         {/* Places first, so a giver can search and filter before choosing. */}
-        <Door title="I want to give" picture="gives" href="/map" />
+        <Door need={false} title="I want to give" picture="gives" href="/map" />
       </RiseIn>
       {/* What neighbors are covering, right under the way to give. */}
       <RiseIn order={2}>
