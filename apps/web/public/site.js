@@ -114,28 +114,227 @@
   const header = document.querySelector(".site-header .wrap");
 
   // Someone signed in who works at a business gets a way to it in the header,
-  // in place of the invitation to sign a business up. What they are is asked of
-  // the API on each page, and remembered so the header does not flicker.
+  // in place of the invitation to sign a business up.
   const personaLink = (persona) => {
     const cta = header?.querySelector("a.btn-navy");
     if (!cta || persona !== "business") return;
     cta.textContent = "Your business";
     cta.href = "/manage";
   };
-  try {
-    const token = localStorage.getItem("coverdit.session");
-    if (token) {
-      personaLink(localStorage.getItem("coverdit.persona"));
-      fetch("/auth/me", { headers: { authorization: `Bearer ${token}` } })
-        .then((response) => (response.ok ? response.json() : null))
-        .then((account) => {
-          if (!account) return localStorage.removeItem("coverdit.persona");
-          localStorage.setItem("coverdit.persona", account.persona);
-          personaLink(account.persona);
-        })
-        .catch(() => {});
-    }
-  } catch {}
+
+  // The sign-in every page shares. It is kept in the browser under these names,
+  // which the pages' own scripts read too.
+  const SESSION = "coverdit.session";
+  const EMAIL = "coverdit.email";
+  const PERSONA = "coverdit.persona";
+  const kept = {
+    get(key) {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    set(key, value) {
+      try {
+        if (value == null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      } catch {}
+    },
+  };
+  // The page's own script read the sign-in when it loaded, so a change made in
+  // the menu starts the page again.
+  const startAgain = () => location.reload();
+
+  const account = make("div", { className: "menu-account" });
+  let creating = false;
+
+  const signedOutPart = () => {
+    const email = make("input", {
+      id: "menu-email",
+      type: "email",
+      autocomplete: "email",
+    });
+    const password = make("input", {
+      id: "menu-password",
+      type: "password",
+      autocomplete: creating ? "new-password" : "current-password",
+    });
+    const error = make("p", { className: "form-error", hidden: true });
+    error.setAttribute("role", "alert");
+    const go = make(
+      "button",
+      { type: "submit", className: "btn btn-navy" },
+      creating ? "Create my account" : "Sign in",
+    );
+    const other = make(
+      "button",
+      { type: "button", className: "btn-link" },
+      creating ? "I already have an account" : "Create an account",
+    );
+    other.addEventListener("click", () => {
+      creating = !creating;
+      const typed = email.value;
+      renderAccount();
+      const again = document.getElementById("menu-email");
+      again.value = typed;
+      again.focus();
+    });
+    const form = make(
+      "form",
+      { noValidate: true },
+      make("h2", {}, creating ? "Create your account" : "Sign in"),
+      make(
+        "div",
+        { className: "field" },
+        make("label", { htmlFor: "menu-email" }, "Email"),
+        email,
+      ),
+      make(
+        "div",
+        { className: "field" },
+        make(
+          "label",
+          { htmlFor: "menu-password" },
+          creating ? "Password, at least 8 characters" : "Password",
+        ),
+        password,
+      ),
+      error,
+      go,
+      other,
+    );
+    const fail = (text) => {
+      error.textContent = text;
+      error.hidden = false;
+    };
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      const address = email.value.trim().toLowerCase();
+      // A new address is also checked for a slip such as ".con".
+      const problem = window.coverditEmailProblem(address, creating);
+      if (problem) return fail(problem);
+      if (creating && password.value.length < 8) {
+        return fail("Use a password of at least 8 characters.");
+      }
+      if (!password.value) return fail("Enter your password.");
+      go.disabled = true;
+      let status = 0;
+      let data = {};
+      try {
+        const response = await fetch("/auth/sign-in", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            provider: "password",
+            email: address,
+            password: password.value,
+            create: creating,
+          }),
+        });
+        status = response.status;
+        data = await response.json().catch(() => ({}));
+      } catch {}
+      go.disabled = false;
+      if (status !== 200 || !data.token) {
+        return fail(
+          data.error === "email_in_use"
+            ? "That email already has an account. Choose “I already have an account”."
+            : data.error === "invalid_credentials"
+              ? "That email and password do not match."
+              : data.error === "account_hidden"
+                ? "This account cannot be used. Write to us if you think that is a mistake."
+                : status === 429
+                  ? "Too many tries. Please wait a few minutes."
+                  : "That did not work. Please try again.",
+        );
+      }
+      kept.set(SESSION, data.token);
+      kept.set(EMAIL, data.account?.email ?? address);
+      kept.set(PERSONA, data.account?.persona ?? null);
+      startAgain();
+    });
+    return form;
+  };
+
+  const signedInPart = () => {
+    const business = kept.get(PERSONA) === "business";
+    const places = business
+      ? [{ href: "/manage", text: "Your business" }]
+      : [
+          { href: "/give", text: "Give" },
+          { href: "/feed", text: "Feed" },
+          { href: "/recommend", text: "Invite a business" },
+        ];
+    const out = make(
+      "button",
+      { type: "button", className: "btn-link" },
+      "Sign out",
+    );
+    out.addEventListener("click", () => {
+      const token = kept.get(SESSION);
+      kept.set(SESSION, null);
+      kept.set(EMAIL, null);
+      kept.set(PERSONA, null);
+      fetch("/auth/sign-out", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        keepalive: true,
+      })
+        .catch(() => {})
+        .finally(startAgain);
+    });
+    const who = make("p", { className: "menu-who" }, "Signed in");
+    const name = kept.get("coverdit.name");
+    const email = kept.get(EMAIL);
+    if (name) who.append(make("strong", {}, name));
+    if (email) who.append(make("span", {}, email));
+    return make(
+      "div",
+      {},
+      who,
+      make(
+        "div",
+        { className: "menu-mine" },
+        ...places.map((place) => make("a", { href: place.href }, place.text)),
+      ),
+      out,
+    );
+  };
+
+  function renderAccount() {
+    account.replaceChildren(
+      kept.get(SESSION) ? signedInPart() : signedOutPart(),
+    );
+  }
+  renderAccount();
+
+  // What the person is, and that they are still signed in, is asked of the API
+  // on each page and remembered so the header does not flicker.
+  if (kept.get(SESSION)) {
+    personaLink(kept.get(PERSONA));
+    fetch("/auth/me", {
+      headers: { authorization: `Bearer ${kept.get(SESSION)}` },
+    })
+      .then(async (response) => {
+        // A sign-in that has ended is forgotten, so the menu offers it again.
+        if (response.status === 401) {
+          kept.set(SESSION, null);
+          kept.set(PERSONA, null);
+          kept.set("coverdit.name", null);
+          return renderAccount();
+        }
+        if (!response.ok) return;
+        const me = await response.json();
+        kept.set(PERSONA, me.persona);
+        kept.set(EMAIL, me.email);
+        kept.set("coverdit.name", me.name || null);
+        personaLink(me.persona);
+        renderAccount();
+      })
+      .catch(() => {});
+  }
   const nav = header?.querySelector(".site-nav");
   if (header && nav) {
     nav.replaceChildren(...LINKS.filter((item) => item.header).map(link));
@@ -167,6 +366,7 @@
         make("strong", {}, "Menu"),
         close,
       ),
+      account,
       make("nav", { ariaLabel: "All pages" }, list),
       make(
         "div",
@@ -197,7 +397,7 @@
       if (event.target === menu || event.target.closest("a")) menu.close();
     });
 
-    header.append(open);
+    header.prepend(open);
     document.body.append(menu);
   }
 
