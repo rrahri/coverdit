@@ -205,9 +205,9 @@ export default function Home() {
             onPress={() => router.push(hasBusiness ? "/manage" : "/business")}
           />
         )}
-        {account && config.settings.business.suggestionsEnabled ? (
+        {config.settings.business.suggestionsEnabled ? (
           <Row
-            title="Recommend a business"
+            title="Invite a business"
             picture="heart"
             onPress={() => router.push("/suggest")}
           />

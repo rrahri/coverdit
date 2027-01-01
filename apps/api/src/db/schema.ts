@@ -482,6 +482,16 @@ export const businessSuggestions = pgTable(
     // Anything the person knows: an email, a phone number, who to ask for.
     contact: text("contact").notNull().default(""),
     note: text("note").notNull().default(""),
+    // Where the business is, as the person typed it.
+    address: text("address").notNull().default(""),
+    // The address someone at the business gave to be sent the sign-up link,
+    // and when it was sent. One such email for a suggestion.
+    inviteEmail: text("invite_email"),
+    inviteSentAt: timestamp("invite_sent_at", { withTimezone: true }),
+    // The sign-up that came from this suggestion's link, when one has.
+    signupId: uuid("signup_id").references(() => signups.id, {
+      onDelete: "set null",
+    }),
     prospectId: uuid("prospect_id").references(() => prospects.id, {
       onDelete: "set null",
     }),

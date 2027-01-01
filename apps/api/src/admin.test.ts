@@ -1867,6 +1867,162 @@ describe("prospects and invitations", () => {
     await business({ suggestionsEnabled: false });
     expect((await suggest({ businessName: "Late" }, kim)).status).toBe(404);
   });
+  it("gives a person a link for a business, emails it once, and keeps who brought the business in", async () => {
+    const settings = async (business: object, outreach: object) => {
+      const value = {
+        ...DEFAULT_APP_SETTINGS,
+        business: { ...DEFAULT_APP_SETTINGS.business, ...business },
+        outreach: { ...DEFAULT_APP_SETTINGS.outreach, ...outreach },
+      };
+      await db
+        .insert(schema.settings)
+        .values({ key: "app", value })
+        .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    };
+    const signedIn = async (email: string) => {
+      const [user] = await db
+        .insert(schema.users)
+        .values({ email, name: "Pat Doe" })
+        .returning({ id: schema.users.id });
+      await db.insert(schema.userSessions).values({
+        userId: user?.id ?? "",
+        tokenHash: await sha256Hex(`token-${email}`),
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      return { authorization: `Bearer token-${email}` };
+    };
+    const pat = await signedIn("pat@example.org");
+    const lee = await signedIn("lee@example.org");
+    mail.length = 0;
+    await settings({ inviteEmailsPerDay: 2 }, {});
+
+    type Made = { id: string; link: string; canEmail: boolean };
+    const add = async (businessName: string, headers = pat) =>
+      (await (
+        await call(
+          "/suggestions",
+          { body: { businessName, address: "9 Oak St, Macon, GA" }, headers },
+          { EMAIL },
+        )
+      ).json()) as Made;
+    const email = (id: string, to: unknown, headers?: Record<string, string>) =>
+      call(
+        `/suggestions/${id}/email`,
+        { body: { email: to }, headers },
+        { EMAIL },
+      );
+
+    const deli = await add("Oak <i>Deli</i>");
+    expect(deli.link).toBe(`https://coverdit.org/signup?ref=${deli.id}`);
+    expect(deli.canEmail).toBe(true);
+    // The code a person holds up holds our sign-up link and nothing else.
+    const qr = await call(`/qr/invite/${deli.id}`);
+    expect(qr.status).toBe(200);
+    expect(qr.headers.get("content-type")).toBe("image/svg+xml");
+    expect((await call("/qr/invite/https%3A%2F%2Fevil.example")).status).toBe(
+      404,
+    );
+
+    // Nothing goes out with no postal address to print on it.
+    expect((await email(deli.id, "owner@oakdeli.example", pat)).status).toBe(
+      503,
+    );
+    await settings(
+      { inviteEmailsPerDay: 2 },
+      { postalAddress: "1 Main St, Atlanta, GA" },
+    );
+    // Only the person who added it, signed in, and only a real address.
+    expect((await email(deli.id, "owner@oakdeli.example")).status).toBe(401);
+    expect((await email(deli.id, "owner@oakdeli.example", lee)).status).toBe(
+      404,
+    );
+    expect((await email(deli.id, "owner@oakdeli.con", pat)).status).toBe(400);
+    expect(mail).toHaveLength(0);
+
+    expect((await email(deli.id, "Owner@OakDeli.example", pat)).status).toBe(
+      200,
+    );
+    expect(mail).toHaveLength(1);
+    const sent = mail[0];
+    expect(sent?.to).toBe("owner@oakdeli.example");
+    expect(sent?.text).toContain(deli.link);
+    expect(sent?.text).toContain("Coverdit, 1 Main St, Atlanta, GA");
+    // What the person typed is escaped, and they are never named.
+    expect(sent?.html).toContain("Oak &lt;i&gt;Deli&lt;/i&gt;");
+    expect(sent?.html).not.toContain("<i>Deli");
+    expect(`${sent?.text}${sent?.html}`).not.toContain("Pat");
+    expect(`${sent?.text}${sent?.html}`).not.toContain("pat@example.org");
+
+    // Once for a suggestion, and never twice to an address, whoever asks.
+    const again = await email(deli.id, "other@oakdeli.example", pat);
+    expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({ error: "already_sent" });
+    const leeDeli = await add("Oak Deli", lee);
+    const same = await email(leeDeli.id, "owner@oakdeli.example", lee);
+    expect(same.status).toBe(409);
+    expect(await same.json()).toEqual({ error: "cannot_email" });
+
+    // The link in the email stops any more, for this and for an admin's.
+    const token = /unsubscribe\?t=([\w-]+)/.exec(sent?.text ?? "")?.[1];
+    expect(
+      (await call("/outreach/unsubscribe", { body: { token } })).status,
+    ).toBe(200);
+    const [stopped] = await db
+      .select()
+      .from(schema.outreachOptOuts)
+      .where(eq(schema.outreachOptOuts.email, "owner@oakdeli.example"));
+    expect(stopped).toBeTruthy();
+
+    // A few a day from one person.
+    const two = await add("Second Place");
+    expect((await email(two.id, "hi@second.example", pat)).status).toBe(200);
+    const three = await add("Third Place");
+    expect((await email(three.id, "hi@third.example", pat)).status).toBe(429);
+    expect(mail).toHaveLength(2);
+
+    // The business signs up from the link: the admin sees who brought it in.
+    const signup = await call("/signups", {
+      body: {
+        kind: "organization",
+        email: "owner@oakdeli.example",
+        organizationName: "Oak Deli",
+        organizationType: "one_location",
+        contactName: "Sam",
+        ...PLACE,
+        ref: deli.id,
+      },
+    });
+    expect(signup.status).toBe(200);
+    const listed = (
+      (await (await call("/admin/api/suggestions", { cookie })).json()) as {
+        suggestions: {
+          id: string;
+          address: string;
+          inviteEmail: string | null;
+          signedUp: boolean;
+          referrerEmail: string | null;
+        }[];
+      }
+    ).suggestions;
+    expect(listed.find((one) => one.id === deli.id)).toMatchObject({
+      address: "9 Oak St, Macon, GA",
+      inviteEmail: "owner@oakdeli.example",
+      signedUp: true,
+      referrerEmail: "pat@example.org",
+    });
+    expect(listed.find((one) => one.id === three.id)).toMatchObject({
+      inviteEmail: null,
+      signedUp: false,
+    });
+
+    // The admin's switch.
+    await settings(
+      { inviteEmailEnabled: false },
+      { postalAddress: "1 Main St, Atlanta, GA" },
+    );
+    expect((await add("Fourth Place")).canEmail).toBe(false);
+    expect((await email(three.id, "hi@third.example", pat)).status).toBe(503);
+  });
 });
 
 describe("Apple's domain file for Apple Pay on the website", () => {

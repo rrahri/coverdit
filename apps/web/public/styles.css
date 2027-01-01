@@ -2430,3 +2430,36 @@ button.give-place:focus-visible {
   gap: 10px;
   align-items: center;
 }
+
+/* Inviting a business: the form, and the card to show its staff. */
+.rec-form {
+  max-width: 34rem;
+  margin: 1.25rem 0;
+}
+.rec-card {
+  max-width: 26rem;
+  margin: 1rem 0;
+  padding: 1.25rem;
+  border: 2px solid var(--navy);
+  border-radius: 14px;
+  background: #fff;
+}
+.rec-card h2 {
+  margin: 0.75rem 0;
+}
+.rec-card ul {
+  margin: 0 0 1rem;
+  padding-left: 1.2rem;
+}
+.rec-card li {
+  margin: 0.35rem 0;
+}
+.rec-card p {
+  margin: 0.5rem 0 0;
+  text-align: center;
+}
+.rec-qr {
+  display: block;
+  margin: 0 auto;
+  border-radius: 12px;
+}

@@ -29,6 +29,7 @@ import {
   StaffAddResponseSchema,
   StaffResponseSchema,
   type SuggestBusinessRequest,
+  SuggestBusinessResponseSchema,
   type ThanksInput,
   TicketSchema,
   TicketsResponseSchema,
@@ -169,7 +170,12 @@ const live = {
     request<void>(null, `/give/wanted/${id}`, { method: "DELETE" }),
   // Tells the Coverdit team about a business that should be on Coverdit.
   suggestBusiness: (body: SuggestBusinessRequest) =>
-    request<void>(null, "/suggestions", { body }),
+    request(SuggestBusinessResponseSchema, "/suggestions", { body }),
+  // Sends the sign-up link, once, to an address the business gave.
+  emailInvite: (suggestionId: string, email: string) =>
+    request<void>(null, `/suggestions/${suggestionId}/email`, {
+      body: { email },
+    }),
   suggestAddress: (query: string) =>
     request(
       AddressSuggestResponseSchema,
