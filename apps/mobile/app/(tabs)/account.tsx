@@ -165,7 +165,7 @@ export default function AccountScreen() {
         accessibilityRole="link"
         style={styles.outline}
       >
-        <Txt kind="strong">Sign up your business</Txt>
+        <Txt kind="strong">Add your business</Txt>
       </PressScale>
       <PressScale onPress={() => void signOut()} style={styles.outline}>
         <Txt kind="strong">Sign out</Txt>

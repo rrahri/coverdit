@@ -1867,6 +1867,7 @@ async function loadApp() {
   $("app-team-on").checked = business.teamEnabled;
   $("app-employee-stock").checked = business.employeesCanChangeStock;
   $("app-claimer-details").checked = business.claimerDetailsShown;
+  $("app-giver-details").checked = business.giverDetailsShown;
   $("app-employee-pickup").checked = business.employeesCanChangePickup;
   $("app-business-money").checked = business.paymentsEnabled;
   $("app-payouts-on").checked = business.payoutsEnabled;
@@ -1977,6 +1978,7 @@ $("app-form").addEventListener("submit", async (event) => {
       teamEnabled: $("app-team-on").checked,
       employeesCanChangeStock: $("app-employee-stock").checked,
       claimerDetailsShown: $("app-claimer-details").checked,
+      giverDetailsShown: $("app-giver-details").checked,
       employeesCanChangePickup: $("app-employee-pickup").checked,
       paymentsEnabled: $("app-business-money").checked,
       payoutsEnabled: $("app-payouts-on").checked,

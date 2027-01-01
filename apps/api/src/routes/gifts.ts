@@ -4,8 +4,10 @@ import {
   type Gift,
   type GiftsResponse,
   areaText,
+  coverdIt,
   giftFee,
   giftTotals,
+  shortName,
 } from "@coverdit/shared";
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -380,10 +382,20 @@ export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
       );
     }
   }
-  // Tell the business, so it knows something is waiting to be handed over.
+  // Tell the business, so it knows something is waiting to be handed over,
+  // and who covered it while Coverdit lets a business see that.
   if (!item) return;
+  const { business } = await readAppSettings(env.DATABASE_URL);
+  const [who] =
+    business.giverDetailsShown && row.user_id
+      ? await db
+          .select({ name: users.name })
+          .from(users)
+          .where(eq(users.id, row.user_id))
+          .limit(1)
+      : [];
   await pushToManagers(env, "coveredToBusiness", item.signupId, {
-    title: "A neighbor covered something",
+    title: coverdIt(shortName(who?.name)),
     body: `${row.quantity ?? 1} × ${item.name} is now waiting on your wall.`,
     url: "/manage",
   });

@@ -102,7 +102,7 @@
 
     byId("city-title").textContent = city.first
       ? `Opening first in ${city.name}`
-      : `Coverdit in ${city.name}`;
+      : `${city.name} CoverdIt`;
 
     const here = (partners ?? []).filter(
       (m) => milesBetween(city, m) <= REACH_MILES,

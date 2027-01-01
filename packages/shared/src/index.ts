@@ -748,6 +748,9 @@ export const BusinessSettingsSchema = z.object({
   teamEnabled: z.boolean().default(true),
   // What an employee may do beyond handing over tickets and seeing the times.
   employeesCanChangeStock: z.boolean().default(true),
+  // Tell a business who covered an item: the giver's short name, how long
+  // they have been giving, and where. Off, it is only ever "a neighbor".
+  giverDetailsShown: z.boolean().default(true),
   // Show a business who claimed an item, when that person was signed in: the
   // name and email on their account. A guest is only ever "a guest".
   claimerDetailsShown: z.boolean().default(true),
@@ -1533,6 +1536,35 @@ export const StaffRoleInputSchema = z.object({ role: BusinessRoleSchema });
 
 // The money side of a wall. Amounts are the menu price of each item a neighbor
 // paid for; items the business put up itself are not money and are left out.
+// How a person is named to people who do not know them: the first name and
+// the first letter of the last, such as "Rosa D.". Never the email.
+export function shortName(name: string | null | undefined): string | null {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  const first = parts[0];
+  if (!first) return null;
+  const last = parts.length > 1 ? parts[parts.length - 1] : undefined;
+  const given = first.charAt(0).toUpperCase() + first.slice(1);
+  return last ? `${given} ${last.charAt(0).toUpperCase()}.` : given;
+}
+
+// The line said of anyone who covers something: "Rosa D. CoverdIt". The same
+// shape is used for a place: "Atlanta CoverdIt".
+export const coverdIt = (who: string | null | undefined) =>
+  `${who || "A neighbor"} CoverdIt`;
+
+// What a business is told about the giver who covered an item, so it can see
+// the gift is from a real person who gives: never an email or a full name.
+export const GiverSchema = z.object({
+  name: z.string().nullable(),
+  // When their account was made.
+  since: z.string(),
+  // Paid gifts so far, and the businesses they have covered items at.
+  gifts: z.number().int().min(0),
+  places: z.array(z.string()),
+  placeCount: z.number().int().min(0),
+});
+export type Giver = z.infer<typeof GiverSchema>;
+
 export const WallPaymentSchema = z.object({
   id: z.string().uuid(),
   itemName: z.string(),
@@ -1542,6 +1574,9 @@ export const WallPaymentSchema = z.object({
   status: z.enum(["waiting", "held", "handed_over", "paid_out"]),
   // When it was paid for, or handed over once it has been.
   at: z.string(),
+  // Who covered it, while Coverdit lets a business see that. Null for a giver
+  // whose account is gone.
+  giver: GiverSchema.nullable().default(null),
 });
 export type WallPayment = z.infer<typeof WallPaymentSchema>;
 export const PayoutAccountSchema = z.object({

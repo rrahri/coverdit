@@ -422,6 +422,13 @@ export const demoApi = {
         amountCents: 850,
         status: "handed_over" as const,
         at: soon(-90),
+        giver: {
+          name: "Rosa D.",
+          since: soon(-60 * 24 * 200),
+          gifts: 12,
+          places: ["Corner Cafe", "Sweet Bakery"],
+          placeCount: 2,
+        },
       },
       {
         id: id(861),
@@ -429,6 +436,7 @@ export const demoApi = {
         amountCents: 850,
         status: "held" as const,
         at: soon(-200),
+        giver: null,
       },
       {
         id: id(862),
@@ -436,6 +444,7 @@ export const demoApi = {
         amountCents: 300,
         status: "waiting" as const,
         at: soon(-60 * 20),
+        giver: null,
       },
     ],
   }),

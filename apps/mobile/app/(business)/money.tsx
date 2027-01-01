@@ -1,4 +1,9 @@
-import type { WallPayment, WallPaymentsResponse } from "@coverdit/shared";
+import {
+  type Giver,
+  type WallPayment,
+  type WallPaymentsResponse,
+  coverdIt,
+} from "@coverdit/shared";
 import { PressScale, SkeletonHandoff } from "@coverdit/ui";
 import { useFocusEffect } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -9,6 +14,21 @@ import { Txt } from "../../components/Txt";
 import { ApiError, api } from "../../lib/api";
 import { usd } from "../../lib/format";
 import { shared } from "../../lib/styles";
+
+// What a business is told about a giver, so it can see a real person who
+// gives: how long they have been here, and where else they have covered.
+function giverLine(giver: Giver) {
+  const since = new Date(giver.since).toLocaleDateString(undefined, {
+    month: "short",
+    year: "numeric",
+  });
+  const gifts = giver.gifts === 1 ? "1 gift" : `${giver.gifts} gifts`;
+  const more = giver.placeCount - giver.places.length;
+  const where = giver.places.length
+    ? ` at ${giver.places.join(", ")}${more > 0 ? ` and ${more} more` : ""}`
+    : "";
+  return `On Coverdit since ${since}. ${gifts}${where}.`;
+}
 
 const STATUS: Record<WallPayment["status"], string> = {
   waiting: "Waiting on the wall",
@@ -208,11 +228,14 @@ function Payments({ wallId }: { wallId: string }) {
                 style={[shared.row, { minHeight: 56 }]}
               >
                 <View style={shared.grow}>
-                  <Txt kind="strong">{row.itemName}</Txt>
+                  <Txt kind="strong">{coverdIt(row.giver?.name)}</Txt>
                   <Txt kind="soft">
-                    {STATUS[row.status]},{" "}
+                    {row.itemName}. {STATUS[row.status]},{" "}
                     {new Date(row.at).toLocaleDateString()}
                   </Txt>
+                  {row.giver ? (
+                    <Txt kind="soft">{giverLine(row.giver)}</Txt>
+                  ) : null}
                 </View>
                 <Txt kind="strong">{usd(row.amountCents)}</Txt>
               </View>

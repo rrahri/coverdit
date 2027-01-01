@@ -166,7 +166,7 @@ export default function Home() {
             hasBusiness
               ? "Your business"
               : account
-                ? "Sign up your business"
+                ? "Add your business"
                 : "I run a business or group"
           }
           picture="shop"
