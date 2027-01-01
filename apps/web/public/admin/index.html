@@ -404,6 +404,17 @@
                 The people shown on the Team page, in this order. With nobody
                 here, the Team page is left out of the menu.
               </p>
+              <div class="field">
+                <label for="team-intro">One line under the heading (leave empty for none)</label>
+                <input id="team-intro" type="text" maxlength="200" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="team-videos">A person's video plays</label>
+                <select id="team-videos">
+                  <option value="touch">Only while their card is pointed at or tapped</option>
+                  <option value="always">All the time</option>
+                </select>
+              </div>
               <div id="team-fields" class="trust-fields"></div>
               <button id="team-add" class="btn btn-outline" type="button">Add a person</button>
 

@@ -801,6 +801,13 @@
       }
 
       const teamList = document.getElementById("team-list");
+      const teamIntro = document.getElementById("team-intro");
+      if (teamIntro && team.length > 0 && site.teamIntro) {
+        teamIntro.textContent = site.teamIntro;
+        teamIntro.hidden = false;
+      }
+      const SVG = "http://www.w3.org/2000/svg";
+      const hover = [];
       if (teamList && team.length > 0) {
         document.getElementById("team-empty").hidden = true;
         teamList.replaceChildren(
@@ -832,22 +839,73 @@
                 className: "team-picture",
                 src,
               });
+              // A gold ring draws itself round the picture as the card arrives.
+              const ring = document.createElementNS(SVG, "svg");
+              ring.setAttribute("viewBox", "0 0 100 100");
+              ring.setAttribute("class", "team-ring");
+              ring.setAttribute("aria-hidden", "true");
+              const circle = document.createElementNS(SVG, "circle");
+              circle.setAttribute("cx", "50");
+              circle.setAttribute("cy", "50");
+              circle.setAttribute("r", "48.5");
+              circle.setAttribute("pathLength", "100");
+              ring.append(circle);
+              const face = make(video ? "button" : "div", {
+                className: "team-face",
+              });
+              face.append(shown, ring);
               if (video) {
-                // Loops silently, and only plays while movement is allowed.
+                // Silent and looping. It plays all the time only when the
+                // admin chose that and movement is allowed; otherwise while
+                // the card is pointed at, or when the picture is pressed.
                 shown.muted = true;
                 shown.loop = true;
                 shown.playsInline = true;
                 shown.preload = "metadata";
-                shown.autoplay = mayMove();
-                shown.setAttribute("aria-label", `Video of ${person.name}`);
+                shown.tabIndex = -1;
+                face.type = "button";
+                face.classList.add("is-video");
+                const always = site.teamVideos === "always" && mayMove();
+                const say = () => {
+                  const playing = !shown.paused;
+                  face.classList.toggle("is-playing", playing);
+                  face.setAttribute(
+                    "aria-label",
+                    `${playing ? "Pause" : "Play"} the video of ${person.name}`,
+                  );
+                };
+                // It plays while the card is pointed at, or once its picture
+                // is pressed, until that is pressed again.
+                let pinned = false;
+                let pointed = false;
+                const update = () => {
+                  if (pinned || pointed) shown.play().catch(() => {});
+                  else shown.pause();
+                };
+                shown.addEventListener("play", say);
+                shown.addEventListener("pause", say);
+                face.addEventListener("click", () => {
+                  pinned = always ? shown.paused : !pinned;
+                  update();
+                });
+                if (always) {
+                  shown.autoplay = true;
+                  pinned = true;
+                } else if (mayMove() && matchMedia("(hover: hover)").matches) {
+                  hover.push((on) => {
+                    pointed = on;
+                    update();
+                  });
+                }
+                say();
               } else {
                 shown.alt = `Photo of ${person.name}`;
                 shown.loading = "lazy";
               }
               shown.addEventListener("error", () =>
-                shown.replaceWith(initialsMark()),
+                face.replaceWith(initialsMark()),
               );
-              mark = shown;
+              mark = face;
             }
             const body = make(
               "div",
@@ -859,7 +917,13 @@
               body.append(make("div", { className: "team-role" }, person.role));
             }
             if (person.bio) body.append(make("p", {}, person.bio));
-            return make("li", { className: "team-card" }, awning, body);
+            const card = make("li", { className: "team-card" }, awning, body);
+            // Pointing at the card plays its video; leaving stops it.
+            for (const point of hover.splice(0)) {
+              card.addEventListener("pointerenter", () => point(true));
+              card.addEventListener("pointerleave", () => point(false));
+            }
+            return card;
           }),
         );
       }
