@@ -62,11 +62,13 @@ export async function withPersona(
 export function permissionsFor(
   role: BusinessRole,
   business: BusinessSettings,
+  // Whether a business may put items on its own wall at all.
+  ownStock: boolean,
 ): WallPermissions {
   const admin = role === "admin";
   return {
     items: admin,
-    stock: admin || business.employeesCanChangeStock,
+    stock: ownStock && (admin || business.employeesCanChangeStock),
     pickup: admin || business.employeesCanChangePickup,
     logo: admin,
     team: admin && business.teamEnabled,

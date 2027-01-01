@@ -267,7 +267,22 @@ const managed = (): ManagedWall[] => {
         redeemed: 14 - n * 4,
       })),
       holds: [
-        { id: id(850), itemName: "Breakfast plate", expiresAt: soon(38) },
+        {
+          id: id(850),
+          itemName: "Breakfast plate",
+          expiresAt: soon(38),
+          claimedAt: soon(-22),
+          claimer: { name: "Jordan Lee", email: "jordan@example.org" },
+        },
+      ],
+      handedOver: [
+        {
+          id: id(851),
+          itemName: "Coffee",
+          claimedAt: soon(-95),
+          handedAt: soon(-80),
+          claimer: null,
+        },
       ],
     },
   ];

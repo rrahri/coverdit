@@ -1,6 +1,7 @@
 import {
   COVER_LIMIT_MAX,
   type ChecklistStep,
+  type Claimer,
   type ManagedItem,
   type ManagedWall,
   type PendingBusiness,
@@ -19,7 +20,7 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { useRef, useState } from "react";
-import { TextInput, View } from "react-native";
+import { StyleSheet, TextInput, View } from "react-native";
 import { ApiError, api, privateImage } from "../lib/api";
 import { useConfig } from "../lib/config";
 import { centsFromText, usdShort } from "../lib/format";
@@ -693,16 +694,59 @@ export function Counter({
         </PressScale>
       </View>
       <Note note={note} />
+      <Txt kind="strong">Claimed, waiting to be picked up</Txt>
       {wall.holds.length ? (
-        <Txt kind="soft">
-          Being held now: {wall.holds.map((hold) => hold.itemName).join(", ")}.
-        </Txt>
+        wall.holds.map((hold) => (
+          <View key={hold.id} style={claims.row}>
+            <Txt kind="strong">{hold.itemName}</Txt>
+            <Txt kind="soft">
+              {hold.claimedAt ? `Claimed ${clock(hold.claimedAt)}. ` : ""}
+              Pick up by {clock(hold.expiresAt)}.
+            </Txt>
+            <Txt kind="soft">{claimerLine(hold.claimer)}</Txt>
+          </View>
+        ))
       ) : (
         <Txt kind="soft">Nothing is being held right now.</Txt>
       )}
+      {wall.handedOver.length ? (
+        <>
+          <Txt kind="strong">Handed over lately</Txt>
+          {wall.handedOver.map((one) => (
+            <View key={one.id} style={claims.row}>
+              <Txt kind="strong">{one.itemName}</Txt>
+              <Txt kind="soft">Handed over {clock(one.handedAt)}.</Txt>
+              <Txt kind="soft">{claimerLine(one.claimer)}</Txt>
+            </View>
+          ))}
+        </>
+      ) : null}
     </View>
   );
 }
+
+// A day and time a counter can read at a glance.
+const clock = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+// Who claimed, when the business is shown that. They still need the code.
+const claimerLine = (claimer: Claimer | null) =>
+  claimer
+    ? `For ${[claimer.name, claimer.email].filter(Boolean).join(", ")}.`
+    : "For a guest, or someone whose details are not shown.";
+
+const claims = StyleSheet.create({
+  row: {
+    gap: 2,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
+});
 
 // The items on the wall. An admin adds, changes, pauses and removes them; an
 // employee sees them and, where allowed, puts the business's own up.

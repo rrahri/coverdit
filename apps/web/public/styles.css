@@ -2276,3 +2276,19 @@ button.give-place:focus-visible {
 .give-gifts strong {
   color: var(--navy);
 }
+
+/* What has been claimed and handed over, on a business's own page. */
+.manage-claims {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.manage-claims li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}

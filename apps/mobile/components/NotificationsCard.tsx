@@ -1,4 +1,4 @@
-import { PressScale } from "@coverdit/ui";
+import { PressScale, ToggleSquash } from "@coverdit/ui";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { AppState, Linking, View } from "react-native";
@@ -61,20 +61,24 @@ export function NotificationsCard({
 
   return (
     <View style={[shared.card, { gap: 10 }]}>
-      <Txt kind="strong">Notifications</Txt>
-      {state === "on" ? (
-        <>
-          <Txt kind="soft" accessibilityLiveRegion="polite">
-            On for this phone. {about}
-          </Txt>
-          <PressScale
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <Txt kind="strong" style={shared.grow}>
+          Notifications
+        </Txt>
+        {/* The phone's own Settings decide while it is blocked there. */}
+        {state === "blocked" ? null : (
+          <ToggleSquash
+            label="Notifications"
+            value={state === "on"}
             disabled={busy}
-            onPress={() => void change(turnOffPush)}
-            style={[shared.outline, busy && shared.off]}
-          >
-            <Txt kind="strong">Turn off notifications</Txt>
-          </PressScale>
-        </>
+            onChange={(on) => void change(on ? turnOnPush : turnOffPush)}
+          />
+        )}
+      </View>
+      {state === "on" ? (
+        <Txt kind="soft" accessibilityLiveRegion="polite">
+          On for this phone. {about}
+        </Txt>
       ) : state === "blocked" ? (
         <>
           <Txt kind="soft">
@@ -89,18 +93,9 @@ export function NotificationsCard({
           </PressScale>
         </>
       ) : (
-        <>
-          <Txt kind="soft">{about}</Txt>
-          <PressScale
-            disabled={busy}
-            onPress={() => void change(turnOnPush)}
-            style={[shared.solid, busy && shared.off]}
-          >
-            <Txt kind="strong" style={shared.white}>
-              Turn on notifications
-            </Txt>
-          </PressScale>
-        </>
+        <Txt kind="soft" accessibilityLiveRegion="polite">
+          Off. {about}
+        </Txt>
       )}
     </View>
   );

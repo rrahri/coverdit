@@ -17,6 +17,7 @@ import { NotificationsCard } from "../../components/NotificationsCard";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
 import { api } from "../../lib/api";
+import { useConfig } from "../../lib/config";
 import { giftLine } from "../../lib/format";
 import { useSession } from "../../lib/session";
 
@@ -28,6 +29,27 @@ export default function AccountScreen() {
   // Someone who works at a business, here only because Coverdit lets them use
   // both sides of the app.
   const manages = account?.persona === "business";
+  const { giverFocus } = useConfig().config.settings.wall;
+  // Someone who has given. Tickets are for claiming, so theirs show only when
+  // they hold one.
+  const giver =
+    giverFocus && Boolean(gifts?.some((gift) => gift.status === "paid"));
+  const [holdsTicket, setHoldsTicket] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!account || !giver) return;
+      let current = true;
+      api
+        .tickets()
+        .then((body) => {
+          if (current) setHoldsTicket(body.tickets.length > 0);
+        })
+        .catch(() => {});
+      return () => {
+        current = false;
+      };
+    }, [account, giver]),
+  );
 
   // Each visit, so a gift just made shows up once Stripe confirms it.
   useFocusEffect(
@@ -93,13 +115,24 @@ export default function AccountScreen() {
           </Txt>
         </PressScale>
       ) : null}
-      <PressScale
-        onPress={() => router.push("/tickets")}
-        accessibilityRole="link"
-        style={styles.outline}
-      >
-        <Txt kind="strong">Your tickets</Txt>
-      </PressScale>
+      {giver ? (
+        <PressScale
+          onPress={() => router.navigate("/map")}
+          accessibilityRole="link"
+          style={styles.outline}
+        >
+          <Txt kind="strong">I need something</Txt>
+        </PressScale>
+      ) : null}
+      {!giver || holdsTicket ? (
+        <PressScale
+          onPress={() => router.push("/tickets")}
+          accessibilityRole="link"
+          style={styles.outline}
+        >
+          <Txt kind="strong">Your tickets</Txt>
+        </PressScale>
+      ) : null}
 
       <NotificationsCard business={manages} />
 
