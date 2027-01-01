@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import { getDb } from "../db/client";
 import { gifts, signups, users, wallItems } from "../db/schema";
 import type { Env } from "../env";
+import { avatarOf } from "../lib/avatar";
 import { currentUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 
@@ -45,6 +46,8 @@ feedRoutes.get("/latest", async (c) => {
       at: sql<Date>`coalesce(${gifts.paidAt}, ${gifts.createdAt})`,
       name: users.name,
       shown: users.showInFeed,
+      avatarKey: users.avatarKey,
+      avatarType: users.avatarType,
     })
     .from(gifts)
     .leftJoin(users, eq(users.id, gifts.userId))
@@ -76,6 +79,8 @@ feedRoutes.get("/latest", async (c) => {
       id: row.id,
       name,
       initials: name ? initialsOf(name) : null,
+      // A picture goes only with a name the giver chose to show.
+      avatar: name ? avatarOf(row.avatarKey, row.avatarType) : null,
       item: row.placeId
         ? `${row.quantity} × ${row.itemName ?? row.itemNow ?? "an item"}`
         : null,

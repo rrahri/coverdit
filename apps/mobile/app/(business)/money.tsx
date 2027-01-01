@@ -3,12 +3,14 @@ import {
   type WallPayment,
   type WallPaymentsResponse,
   coverdIt,
+  initialsOf,
 } from "@coverdit/shared";
 import { PressScale, SkeletonHandoff } from "@coverdit/ui";
 import { useFocusEffect } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useState } from "react";
 import { Alert, View } from "react-native";
+import { Avatar } from "../../components/Avatar";
 import { BusinessScreen } from "../../components/BusinessScreen";
 import { Txt } from "../../components/Txt";
 import { ApiError, api } from "../../lib/api";
@@ -227,6 +229,10 @@ function Payments({ wallId }: { wallId: string }) {
                 accessible
                 style={[shared.row, { minHeight: 56 }]}
               >
+                <Avatar
+                  avatar={row.giver?.avatar}
+                  initials={row.giver?.name ? initialsOf(row.giver.name) : null}
+                />
                 <View style={shared.grow}>
                   <Txt kind="strong">{coverdIt(row.giver?.name)}</Txt>
                   <Txt kind="soft">

@@ -2418,6 +2418,132 @@ describe("a business's logo", () => {
   });
 });
 
+describe("a person's picture", () => {
+  const JPEG = new Uint8Array([
+    0xff,
+    0xd8,
+    0xff,
+    0xe0,
+    ...new Array(60).fill(7),
+  ]);
+  const MP4 = new Uint8Array([
+    0,
+    0,
+    0,
+    24,
+    0x66,
+    0x74,
+    0x79,
+    0x70,
+    ...new Array(92).fill(9),
+  ]);
+  const send = (token: string | undefined, bytes: Uint8Array, type: string) =>
+    app.request(
+      "/auth/me/avatar",
+      {
+        method: "PUT",
+        headers: {
+          "content-type": type,
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: new Blob([bytes as BlobPart]),
+      },
+      env,
+    );
+  type Me = { avatar: { kind: string; url: string } | null };
+
+  it("takes a photo or a short video, checks what it really is, and serves it", async () => {
+    const rosa = await person("rosa@example.org");
+    expect((await send(undefined, JPEG, "image/jpeg")).status).toBe(401);
+    // A video called a photo, and a file that is neither.
+    expect((await send(rosa.token, MP4, "image/jpeg")).status).toBe(415);
+    expect((await send(rosa.token, JPEG, "image/gif")).status).toBe(415);
+
+    const photo = (await (
+      await send(rosa.token, JPEG, "image/jpeg")
+    ).json()) as Me;
+    expect(photo.avatar).toMatchObject({ kind: "photo" });
+    const first = photo.avatar?.url ?? "";
+    const got = await call(first);
+    expect(got.status).toBe(200);
+    expect(got.headers.get("content-type")).toBe("image/jpeg");
+    expect(new Uint8Array(await got.arrayBuffer())).toEqual(JPEG);
+
+    // A video replaces it; the old file and its address are gone.
+    const video = (await (
+      await send(rosa.token, MP4, "video/mp4")
+    ).json()) as Me;
+    expect(video.avatar).toMatchObject({ kind: "video" });
+    expect((await call(first)).status).toBe(404);
+    expect(files.size).toBe(1);
+    expect(
+      (await json<Me>(call("/auth/me", { token: rosa.token }))).avatar,
+    ).toEqual(video.avatar);
+
+    // Too big for an admin's limit.
+    await saveSettings({ avatarMaxVideoMb: 1 });
+    const big = new Uint8Array(1024 * 1024 + 1);
+    big.set(MP4);
+    expect((await send(rosa.token, big, "video/mp4")).status).toBe(413);
+    // A hidden account's picture is not served.
+    await db
+      .update(schema.users)
+      .set({ hiddenAt: new Date() })
+      .where(eq(schema.users.id, rosa.id));
+    expect((await call(video.avatar?.url ?? "")).status).toBe(404);
+    await db
+      .update(schema.users)
+      .set({ hiddenAt: null })
+      .where(eq(schema.users.id, rosa.id));
+
+    // The person can take it down, and an admin can switch pictures off.
+    const gone = await call("/auth/me/avatar", {
+      method: "DELETE",
+      token: rosa.token,
+    });
+    expect(((await gone.json()) as Me).avatar).toBeNull();
+    expect(files.size).toBe(0);
+    await saveSettings({ avatarsEnabled: false });
+    expect((await send(rosa.token, JPEG, "image/jpeg")).status).toBe(503);
+  });
+
+  it("shows a picture in the feed only with a name the giver chose to show", async () => {
+    const rosa = await person("rosa@example.org");
+    await db
+      .update(schema.users)
+      .set({ name: "Rosa Diaz" })
+      .where(eq(schema.users.id, rosa.id));
+    await send(rosa.token, JPEG, "image/jpeg");
+    await db.insert(schema.gifts).values({
+      requestId: crypto.randomUUID(),
+      userId: rosa.id,
+      giftCents: 500,
+      tipCents: 0,
+      feeCents: 0,
+      status: "paid",
+      paidAt: new Date(),
+    });
+    type Feed = { entries: { name: string | null; avatar: object | null }[] };
+    const feed = () => json<Feed>(call("/feed/latest"));
+    expect((await feed()).entries[0]).toMatchObject({
+      name: null,
+      avatar: null,
+    });
+    await call("/auth/me", {
+      method: "PUT",
+      token: rosa.token,
+      body: { showInFeed: true },
+    });
+    expect((await feed()).entries[0]).toMatchObject({
+      name: "Rosa D.",
+      avatar: { kind: "photo" },
+    });
+    // Deleting the account takes the file with it.
+    await call("/auth/me", { method: "DELETE", token: rosa.token });
+    expect(files.size).toBe(0);
+  });
+});
+
 describe("the feed", () => {
   it("shows who covered what, naming only a giver who chose that", async () => {
     const { wallId, addItem } = await managedWall();

@@ -186,6 +186,11 @@ const live = {
   // The person's own choices, such as being named on their gifts in the feed.
   setChoices: (body: AccountChoices) =>
     request(AccountSchema, "/auth/me", { method: "PUT", body }),
+  // The person's picture: a photo, or a short video that loops silently.
+  setAvatar: (uri: string, type: string) =>
+    upload("/auth/me/avatar", uri, type),
+  removeAvatar: () =>
+    request(AccountSchema, "/auth/me/avatar", { method: "DELETE" }),
   // Who covered what and where, newest first, for one city or everywhere.
   feed: (area: string | null) =>
     request(

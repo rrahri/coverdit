@@ -253,6 +253,13 @@
       "when": 1798762390775,
       "tag": "0035_past_leo",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798763228066,
+      "tag": "0036_legal_medusa",
+      "breakpoints": true
     }
   ]
 }

@@ -58,6 +58,7 @@ import {
   sameOriginOnly,
   startSession,
 } from "../lib/adminAuth";
+import { avatarOf } from "../lib/avatar";
 import { sendEmail } from "../lib/email";
 import { businessApproved } from "../lib/emails/businessApproved";
 import { signupConfirmation } from "../lib/emails/signupConfirmation";
@@ -69,6 +70,7 @@ import { hashPassword, sameText, verifyPassword } from "../lib/passwords";
 import { roleFrom } from "../lib/persona";
 import { APP_SETTINGS_KEY, readAppSettings } from "./appConfig";
 import { brandAdmin } from "./brand";
+import { forgetFile } from "./business";
 import { outreachAdmin } from "./outreach";
 import { SITE_SETTINGS_KEY, readSiteSettings } from "./siteSettings";
 
@@ -1404,6 +1406,8 @@ admin.get("/users", requireAdmin, async (c) => {
         name: users.name,
         hiddenAt: users.hiddenAt,
         createdAt: users.createdAt,
+        avatarKey: users.avatarKey,
+        avatarType: users.avatarType,
       })
       .from(users)
       .orderBy(desc(users.createdAt))
@@ -1429,8 +1433,9 @@ admin.get("/users", requireAdmin, async (c) => {
   const counts = new Map(giftCounts.map((row) => [row.userId, row.count]));
 
   const body: { users: AdminUser[] } = {
-    users: rows.map((row) => ({
+    users: rows.map(({ avatarKey, avatarType, ...row }) => ({
       ...row,
+      avatar: avatarOf(avatarKey, avatarType),
       signInWith: [...(ways.get(row.id) ?? [])].sort(),
       gifts: counts.get(row.id) ?? 0,
       hiddenAt: row.hiddenAt?.toISOString() ?? null,
@@ -1442,14 +1447,40 @@ admin.get("/users", requireAdmin, async (c) => {
 
 // Removes the person, every way they sign in and every phone they are signed in on.
 // Their gifts stay for the books, with no link to them. Cannot be undone.
+// Takes down a person's picture, for one that should not be shown.
+admin.delete("/users/:id/avatar", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const db = getDb(c.env.DATABASE_URL);
+  const [before] = await db
+    .select({ email: users.email, key: users.avatarKey })
+    .from(users)
+    .where(eq(users.id, id));
+  if (!before?.key) return c.json({ error: "not_found" }, 404);
+  await db
+    .update(users)
+    .set({ avatarKey: null, avatarType: null })
+    .where(eq(users.id, id));
+  await forgetFile(c.env.MEDIA, before.key);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    "user_avatar_removed",
+    id,
+    before.email,
+  );
+  return c.json({ ok: true });
+});
+
 admin.delete("/users/:id", requireAdmin, async (c) => {
   const id = c.req.param("id");
   if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
   const [row] = await getDb(c.env.DATABASE_URL)
     .delete(users)
     .where(eq(users.id, id))
-    .returning({ email: users.email });
+    .returning({ email: users.email, avatarKey: users.avatarKey });
   if (!row) return c.json({ error: "not_found" }, 404);
+  await forgetFile(c.env.MEDIA, row.avatarKey);
   await recordAudit(c, c.var.admin.email, "user_deleted", id, row.email);
   return c.json({ ok: true });
 });

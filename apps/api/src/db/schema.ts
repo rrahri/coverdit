@@ -24,6 +24,10 @@ export const users = pgTable("users", {
   // The person's own choice: show their first name, last initial and initials
   // on their gifts in the feed. Off, only the business they covered at is told.
   showInFeed: boolean("show_in_feed").notNull().default(false),
+  // Their picture: a photo or a short looping video in the MEDIA bucket. Each
+  // upload gets a new key.
+  avatarKey: text("avatar_key"),
+  avatarType: text("avatar_type"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

@@ -1558,6 +1558,7 @@ function personRow(person) {
       person.name ? el("span", {}, person.email) : "",
       el("span", {}, `Joined ${dateText(person.createdAt)}`),
       tags,
+      person.avatar ? avatarControls(person) : null,
     ),
     deleteButton(
       "Delete account",
@@ -1583,6 +1584,42 @@ function personRow(person) {
         ),
       ],
     ),
+  );
+}
+
+// A person's picture, to look at, and the way to take it down.
+function avatarControls(person) {
+  const remove = el(
+    "button",
+    { type: "button", className: "link-button" },
+    "Remove picture",
+  );
+  remove.addEventListener("click", async () => {
+    const sure = await ask(
+      "Remove this picture?",
+      `${person.email} goes back to initials. They can add another.`,
+      "Remove it",
+    );
+    if (!sure) return;
+    const result = await api(`/users/${person.id}/avatar`, {
+      method: "DELETE",
+    });
+    notify(
+      result.ok ? "The picture is removed." : "That did not work. Try again.",
+      !result.ok,
+    );
+    loadPeople();
+  });
+  return el(
+    "span",
+    {},
+    el(
+      "a",
+      { href: person.avatar.url, target: "_blank", rel: "noopener" },
+      person.avatar.kind === "video" ? "See their video" : "See their picture",
+    ),
+    " · ",
+    remove,
   );
 }
 
@@ -1893,6 +1930,9 @@ async function loadApp() {
   $("app-cover-limits").checked = wall.coverLimitsEnabled;
   $("app-own-stock").checked = wall.ownStockEnabled;
   $("app-feed-on").checked = wall.feedEnabled;
+  $("app-avatars-on").checked = wall.avatarsEnabled;
+  $("app-avatar-mb").value = wall.avatarMaxVideoMb;
+  $("app-avatar-seconds").value = wall.avatarMaxVideoSeconds;
   $("app-feed-audience").value = wall.feedAudience;
   $("app-giver-focus").checked = wall.giverFocus;
   $("app-cover-hold").value = wall.coverHoldMinutes;
@@ -1962,6 +2002,9 @@ $("app-form").addEventListener("submit", async (event) => {
       coverLimitsEnabled: $("app-cover-limits").checked,
       ownStockEnabled: $("app-own-stock").checked,
       feedEnabled: $("app-feed-on").checked,
+      avatarsEnabled: $("app-avatars-on").checked,
+      avatarMaxVideoMb: number($("app-avatar-mb").value),
+      avatarMaxVideoSeconds: number($("app-avatar-seconds").value),
       feedAudience: $("app-feed-audience").value,
       giverFocus: $("app-giver-focus").checked,
       coverHoldMinutes: number($("app-cover-hold").value),
@@ -2063,6 +2106,7 @@ const ACTIONS = {
   map_pin_found: ["Looked up the address of", "change"],
   signup_deleted: ["Deleted the sign-up from", "remove"],
   user_deleted: ["Deleted the app account of", "remove"],
+  user_avatar_removed: ["Removed the picture of", "remove"],
   signup_hidden: ["Hid the sign-up from", "remove"],
   signup_shown: ["Brought back the sign-up from", "add"],
   user_hidden: ["Hid the app account of", "remove"],

@@ -8,6 +8,7 @@ import {
 import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { signups, users, wallManagers } from "../db/schema";
+import { avatarOf } from "./avatar";
 
 // What a session knows about its person without asking what they are.
 export type SessionUser = Pick<Account, "id" | "email" | "name">;
@@ -25,7 +26,11 @@ export async function withPersona(
   const db = getDb(databaseUrl);
   const [choices, roles, waiting] = await Promise.all([
     db
-      .select({ showInFeed: users.showInFeed })
+      .select({
+        showInFeed: users.showInFeed,
+        avatarKey: users.avatarKey,
+        avatarType: users.avatarType,
+      })
       .from(users)
       .where(eq(users.id, user.id))
       .limit(1),
@@ -59,6 +64,10 @@ export async function withPersona(
     persona: businessRole ? "business" : "neighbor",
     businessRole,
     showInFeed: choices[0]?.showInFeed ?? false,
+    avatar: avatarOf(
+      choices[0]?.avatarKey ?? null,
+      choices[0]?.avatarType ?? null,
+    ),
   };
 }
 

@@ -169,6 +169,7 @@ const account: Account = {
   name: "Ava",
   persona: "neighbor",
   showInFeed: true,
+  avatar: null,
   businessRole: null,
 };
 const staff = {
@@ -355,6 +356,8 @@ export const demoApi = {
   signIn: async () => ({ token: "demo", account }),
   redeemInvite: async () => ({ token: "demo", account }),
   me: async () => account,
+  setAvatar: nothing,
+  removeAvatar: async () => account,
   setChoices: async (body: { showInFeed: boolean }) => ({
     ...account,
     ...body,
@@ -366,6 +369,7 @@ export const demoApi = {
         id: id(870),
         name: "Ava",
         initials: "A",
+        avatar: null,
         item: "2 × Breakfast plate",
         placeId: id(1),
         placeName: "Corner Cafe",
@@ -376,6 +380,7 @@ export const demoApi = {
         id: id(871),
         name: null,
         initials: null,
+        avatar: null,
         item: null,
         placeId: null,
         placeName: null,
@@ -386,6 +391,7 @@ export const demoApi = {
         id: id(872),
         name: "Rosa D.",
         initials: "RD",
+        avatar: null,
         item: "1 × Grocery bag",
         placeId: id(5),
         placeName: "Fresh Market",
@@ -464,6 +470,7 @@ export const demoApi = {
         at: soon(-90),
         giver: {
           name: "Rosa D.",
+          avatar: null,
           since: soon(-60 * 24 * 200),
           gifts: 12,
           places: ["Corner Cafe", "Sweet Bakery"],
