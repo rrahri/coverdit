@@ -944,6 +944,13 @@ export const AppSettingsSchema = z.object({
       // On the website, "Create my account" fills while it is held and acts once
       // full, like the app's delete button. Off, one click is enough.
       holdToCreate: z.boolean().default(true),
+      // The app's moments, each with its own switch. A heart fills when a gift
+      // is paid or a thank-you is sent.
+      heart: z.boolean().default(true),
+      // A ticket swells once after a claim, and a pickup time when it is chosen.
+      pulse: z.boolean().default(true),
+      // A place's page grows into view from the row that opened it.
+      grow: z.boolean().default(true),
     })
     .default({}),
 });

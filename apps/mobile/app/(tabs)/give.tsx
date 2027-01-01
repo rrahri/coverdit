@@ -13,6 +13,7 @@ import {
 import {
   AmountRoll,
   ButtonProgress,
+  FillUp,
   PressScale,
   RiseIn,
   TapPillGlide,
@@ -408,7 +409,16 @@ function GiveForm({ publishableKey }: { publishableKey: string }) {
       ) : null}
       {thanks !== null ? (
         <RiseIn style={styles.notice}>
-          <Art name="heart" size={48} />
+          <FillUp
+            size={48}
+            play
+            empty={
+              <View style={styles.faint}>
+                <Art name="heart" size={48} />
+              </View>
+            }
+            full={<Art name="heart" size={48} />}
+          />
           <Txt style={styles.grow} accessibilityLiveRegion="polite">
             {thanks}
           </Txt>
@@ -762,6 +772,7 @@ function message(err: unknown): string {
 }
 
 const styles = StyleSheet.create({
+  faint: { opacity: 0.25 },
   fee: { flexDirection: "row", alignItems: "center", gap: 12 },
   logo: {
     width: 44,

@@ -1,5 +1,11 @@
 import { type PickedUp, type Ticket, storeLabel } from "@coverdit/shared";
-import { PressScale, RiseIn, SkeletonHandoff, colors } from "@coverdit/ui";
+import {
+  PressScale,
+  PulseConfirm,
+  RiseIn,
+  SkeletonHandoff,
+  colors,
+} from "@coverdit/ui";
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -11,6 +17,7 @@ import { Txt } from "../components/Txt";
 import { api, mediaUrl } from "../lib/api";
 import { useConfig } from "../lib/config";
 import { heldFor as timeLeft } from "../lib/format";
+import { takeClaimed } from "../lib/justClaimed";
 import { openDirections } from "../lib/places";
 import { useSession } from "../lib/session";
 import { shared } from "../lib/styles";
@@ -32,6 +39,16 @@ export function TicketsScreen({ tab = false }: { tab?: boolean }) {
   const rules = useConfig().config.settings.wall;
 
   const [pickedUp, setPickedUp] = useState<PickedUp[]>([]);
+  // Arriving straight from a claim, the tickets swell once to mark it.
+  const [claimed, setClaimed] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!takeClaimed()) return;
+      setClaimed(true);
+      const after = setTimeout(() => setClaimed(false), 1500);
+      return () => clearTimeout(after);
+    }, []),
+  );
   const signedIn = Boolean(account);
   const loadPickedUp = useCallback(() => {
     if (!signedIn || !rules.thanksEnabled) return setPickedUp([]);
@@ -99,7 +116,7 @@ export function TicketsScreen({ tab = false }: { tab?: boolean }) {
       ) : (
         <SkeletonHandoff loading={tickets === null} rows={1} rowHeight={220}>
           {tickets?.length ? (
-            <View style={{ gap: 14 }}>
+            <PulseConfirm on={claimed} atStart style={{ gap: 14 }}>
               {tickets.map((ticket, i) => (
                 <RiseIn key={ticket.id} order={i} style={shared.card}>
                   <View style={styles.place}>
@@ -166,7 +183,7 @@ export function TicketsScreen({ tab = false }: { tab?: boolean }) {
                   </View>
                 </RiseIn>
               ))}
-            </View>
+            </PulseConfirm>
           ) : (
             <>
               <Txt>

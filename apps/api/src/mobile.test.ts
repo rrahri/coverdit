@@ -178,6 +178,9 @@ describe("app config", () => {
       webEnabled: true,
       style: "standard",
       holdToCreate: true,
+      heart: true,
+      pulse: true,
+      grow: true,
     });
     expect(body.settings.payments).toEqual(DEFAULT_APP_SETTINGS.payments);
   });
