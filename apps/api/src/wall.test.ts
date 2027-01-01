@@ -4119,3 +4119,254 @@ describe("an admin putting gifts of money to work", () => {
     expect((await move(anywhere, atlanta)).status).toBe(409);
   });
 });
+
+describe("a business that confirms each pickup itself", () => {
+  type Held = Ticket & {
+    approval: string;
+    offer: { pickupAt: string | null; itemName: string | null } | null;
+    insteadOf: string | null;
+  };
+  // One person claims several times in these tests.
+  const roomy = {
+    ownStockEnabled: true,
+    maxActiveTickets: 5,
+    maxClaimsPerDay: 5,
+  };
+  const setUp = async (wall: object = {}) => {
+    await saveSettings({ ...roomy, ...wall });
+    const made = await managedWall();
+    const coffee = await made.addItem({ name: "Coffee", priceCents: 300 });
+    const tea = await made.addItem({ name: "Tea", priceCents: 300 });
+    await made.stock(coffee, 3);
+    const ana = await person("ana@example.org");
+    const claim = () =>
+      json<Held>(
+        call(`/wall/items/${coffee}/claim`, {
+          method: "POST",
+          token: ana.token,
+        }),
+      );
+    const mine = async () =>
+      (await json<{ tickets: Held[] }>(call("/tickets", { token: ana.token })))
+        .tickets;
+    const answer = (unitId: string, body: object, token = made.owner.token) =>
+      call(`/business/walls/${made.wallId}/holds/${unitId}`, { token, body });
+    const mode = (value: string, token = made.owner.token) =>
+      call(`/business/walls/${made.wallId}/approval`, {
+        method: "PUT",
+        token,
+        body: { mode: value },
+      });
+    const walls = async () =>
+      (
+        await json<{
+          walls: {
+            approval: string;
+            approvalAllowed: boolean;
+            holds: {
+              id: string;
+              itemName: string;
+              approval: string;
+              offer: object | null;
+              insteadOf: string | null;
+              offerUntil: string | null;
+            }[];
+          }[];
+        }>(call("/business", { token: made.owner.token }))
+      ).walls[0];
+    return { ...made, coffee, tea, ana, claim, mine, answer, mode, walls };
+  };
+
+  it("confirms a claim at once unless the business chose to confirm each one", async () => {
+    const { claim, mode, walls, ana, wallId } = await setUp();
+    expect(await walls()).toMatchObject({
+      approval: "auto",
+      approvalAllowed: true,
+    });
+    expect((await claim()).approval).toBe("confirmed");
+    // Only someone who runs the business changes this.
+    const sam = await person("sam@example.org");
+    await db
+      .insert(schema.wallManagers)
+      .values({ signupId: wallId, userId: sam.id, role: "employee" });
+    expect((await mode("manual", sam.token)).status).toBe(403);
+    expect((await mode("manual", ana.token)).status).toBe(404);
+    expect((await mode("sometimes")).status).toBe(400);
+    expect((await mode("manual")).status).toBe(200);
+    expect((await walls())?.approval).toBe("manual");
+    sent.length = 0;
+    const waiting = await claim();
+    expect(waiting.approval).toBe("pending");
+    // The business is asked, and told how long until it confirms itself.
+    expect(sent.at(-1)?.text).toContain("It confirms itself in 15 minutes");
+    expect((await walls())?.holds.map((hold) => hold.approval).sort()).toEqual([
+      "confirmed",
+      "pending",
+    ]);
+  });
+
+  it("lets the business confirm, and confirms by itself when it does not answer", async () => {
+    const { claim, mode, mine, answer, ana } = await setUp();
+    await mode("manual");
+    const first = await claim();
+    // Not a neighbor, and not a ticket that is not there.
+    expect(
+      (await answer(first.id, { action: "approve" }, ana.token)).status,
+    ).toBe(404);
+    expect(
+      (await answer(crypto.randomUUID(), { action: "approve" })).status,
+    ).toBe(404);
+    expect((await answer(first.id, { action: "maybe" })).status).toBe(400);
+    expect((await answer(first.id, { action: "approve" })).status).toBe(200);
+    expect((await mine())[0]?.approval).toBe("confirmed");
+
+    const second = await claim();
+    expect(second.approval).toBe("pending");
+    await db
+      .update(schema.wallUnits)
+      .set({ approvalAt: new Date(Date.now() - 16 * 60_000) })
+      .where(eq(schema.wallUnits.id, second.id));
+    expect(
+      (await mine()).find((ticket) => ticket.id === second.id)?.approval,
+    ).toBe("confirmed");
+  });
+
+  it("lets the business suggest another time, which the person accepts or lets go", async () => {
+    const { claim, mode, mine, answer, walls, ana, coffee, wallId } =
+      await setUp();
+    await mode("manual");
+    const ticket = await claim();
+    const until = (await walls())?.holds[0]?.offerUntil ?? "";
+    expect(new Date(until).getTime()).toBeGreaterThan(Date.now());
+    // Not a time that has gone, and not one past the end.
+    expect(
+      (
+        await answer(ticket.id, {
+          action: "time",
+          pickupAt: new Date(Date.now() - 3_600_000).toISOString(),
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await answer(ticket.id, {
+          action: "time",
+          pickupAt: new Date(
+            new Date(until).getTime() + 3_600_000,
+          ).toISOString(),
+        })
+      ).status,
+    ).toBe(400);
+    const at = new Date(Date.now() + 90 * 60_000).toISOString();
+    expect(
+      (await answer(ticket.id, { action: "time", pickupAt: at })).status,
+    ).toBe(200);
+    const offered = (await mine())[0];
+    expect(offered).toMatchObject({
+      approval: "offer",
+      offer: { pickupAt: at, itemName: null },
+      pickupAt: null,
+    });
+    // Held through the suggested time while they decide.
+    expect(new Date(offered?.expiresAt ?? 0).getTime()).toBeGreaterThanOrEqual(
+      new Date(at).getTime(),
+    );
+    // Only whoever holds it says yes.
+    const ben = await person("ben@example.org");
+    const accept = (token: string) =>
+      call(`/tickets/${ticket.id}/offer`, { method: "POST", token });
+    expect((await accept(ben.token)).status).toBe(404);
+    const yes = await accept(ana.token);
+    expect(yes.status).toBe(200);
+    expect(await yes.json()).toMatchObject({
+      approval: "confirmed",
+      offer: null,
+      pickupAt: at,
+    });
+    expect((await accept(ana.token)).status).toBe(404);
+
+    // Turning a suggestion down is letting the item go: it is back on the wall.
+    const next = await claim();
+    await answer(next.id, { action: "time", pickupAt: at });
+    expect(
+      (
+        await call(`/tickets/${next.id}`, {
+          method: "DELETE",
+          token: ana.token,
+        })
+      ).status,
+    ).toBeLessThan(300);
+    expect(
+      (await wallOf(wallId)).items.find((item) => item.id === coffee)
+        ?.available,
+    ).toBe(2);
+  });
+
+  it("lets the business offer another item, handed over in its place", async () => {
+    const {
+      claim,
+      mode,
+      mine,
+      answer,
+      walls,
+      ana,
+      coffee,
+      tea,
+      wallId,
+      owner,
+    } = await setUp();
+    await mode("manual");
+    const ticket = await claim();
+    // Another item of its own, not the same one and not someone else's.
+    expect(
+      (await answer(ticket.id, { action: "item", itemId: coffee })).status,
+    ).toBe(404);
+    const other = await managedWall("Other Cafe");
+    const theirs = await other.addItem({ name: "Soup", priceCents: 500 });
+    expect(
+      (await answer(ticket.id, { action: "item", itemId: theirs })).status,
+    ).toBe(404);
+    expect(
+      (await answer(ticket.id, { action: "item", itemId: tea })).status,
+    ).toBe(200);
+    expect((await mine())[0]).toMatchObject({
+      itemName: "Coffee",
+      approval: "offer",
+      offer: { pickupAt: null, itemName: "Tea" },
+    });
+    const yes = await json<Held>(
+      call(`/tickets/${ticket.id}/offer`, { method: "POST", token: ana.token }),
+    );
+    expect(yes).toMatchObject({
+      itemName: "Tea",
+      insteadOf: "Coffee",
+      approval: "confirmed",
+    });
+    expect((await walls())?.holds[0]).toMatchObject({
+      itemName: "Tea",
+      insteadOf: "Coffee",
+    });
+    // The counter is told what to hand over.
+    const handed = await call(`/business/walls/${wallId}/redeem`, {
+      token: owner.token,
+      body: { code: ticket.code },
+    });
+    expect(await handed.json()).toEqual({ itemName: "Tea" });
+    // The next person to claim a coffee gets a coffee.
+    expect((await claim()).itemName).toBe("Coffee");
+  });
+
+  it("does none of it while an admin has switched it off", async () => {
+    const { claim, mode, answer, walls } = await setUp();
+    await mode("manual");
+    await saveSettings({ ...roomy, approvalEnabled: false });
+    expect(await walls()).toMatchObject({
+      approval: "auto",
+      approvalAllowed: false,
+    });
+    const ticket = await claim();
+    expect(ticket.approval).toBe("confirmed");
+    expect((await answer(ticket.id, { action: "approve" })).status).toBe(403);
+    expect((await mode("auto")).status).toBe(403);
+  });
+});

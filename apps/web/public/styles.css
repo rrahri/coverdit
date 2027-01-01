@@ -1945,6 +1945,39 @@ section {
   color: inherit;
 }
 
+.ticket-approval {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.ticket-approval p {
+  margin: 0 0 8px;
+}
+
+.hold-actions {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.hold-actions select {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.manage-approval {
+  margin: 16px 0 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line, #d9dfea);
+}
+
+.manage-approval legend {
+  font-weight: 700;
+  padding: 0;
+}
+
 .ticket .btn-link {
   color: var(--white);
 }

@@ -3,6 +3,7 @@ import {
   AccountSchema,
   AddressSuggestResponseSchema,
   AppConfigSchema,
+  type ApprovalMode,
   type BusinessRole,
   type CreateGiftRequest,
   CreateGiftResponseSchema,
@@ -11,6 +12,7 @@ import {
   GiftCitiesResponseSchema,
   GiftsResponseSchema,
   GivePlacesResponseSchema,
+  type HoldResponse,
   ManagedWallsResponseSchema,
   MerchantsResponseSchema,
   PayoutLinkResponseSchema,
@@ -225,6 +227,9 @@ const live = {
       method: "PUT",
       body: { pickupAt },
     }),
+  // Says yes to the change a business suggested: another time or item.
+  acceptOffer: (ticketId: string) =>
+    request(TicketSchema, `/tickets/${ticketId}/offer`, { method: "POST" }),
   // What they picked up lately, and a ready-made thank-you for one of them.
   pickedUp: () => request(PickedUpResponseSchema, "/tickets/picked-up"),
   sayThanks: (ticketId: string, body: ThanksInput) =>
@@ -308,6 +313,14 @@ const live = {
   disconnectPayouts: (wallId: string) =>
     request<void>(null, `/business/walls/${wallId}/payout-account`, {
       method: "DELETE",
+    }),
+  // A business's answer to a claim, and whether it confirms each one itself.
+  answerHold: (wallId: string, unitId: string, body: HoldResponse) =>
+    request<void>(null, `/business/walls/${wallId}/holds/${unitId}`, { body }),
+  setApproval: (wallId: string, mode: ApprovalMode) =>
+    request<void>(null, `/business/walls/${wallId}/approval`, {
+      method: "PUT",
+      body: { mode },
     }),
   handOver: (wallId: string, code: string) =>
     request(RedeemTicketResponseSchema, `/business/walls/${wallId}/redeem`, {

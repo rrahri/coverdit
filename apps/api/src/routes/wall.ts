@@ -1,7 +1,9 @@
 import {
+  type ApprovalState,
   GUEST_HEADER,
   type PickedUpResponse,
   type Pickup,
+  type PickupOffer,
   PickupSchema,
   PickupTimeInputSchema,
   TICKET_CODE_LENGTH,
@@ -253,6 +255,15 @@ const ticketColumns = {
   pickupAt: wallUnits.pickupAt,
   pickup: signups.pickup,
   itemName: wallItems.name,
+  approval: wallUnits.approval,
+  approvalAt: wallUnits.approvalAt,
+  offerPickupAt: wallUnits.offerPickupAt,
+  offerItem: sql<
+    string | null
+  >`(select name from wall_items where id = ${wallUnits.offerItemId})`,
+  substitute: sql<
+    string | null
+  >`(select name from wall_items where id = ${wallUnits.substituteItemId})`,
   merchantId: signups.id,
   merchantName: signups.organizationName,
   logoType: signups.logoType,
@@ -325,7 +336,7 @@ async function ticketsOf(
         : null,
     id: row.id,
     code: row.code ?? "",
-    itemName: row.itemName,
+    ...approvalOf(row, wall.approvalMinutes, now),
     merchantId: row.merchantId,
     merchantName: row.merchantName ?? "",
     address: row.address ?? "",
@@ -336,6 +347,47 @@ async function ticketsOf(
     logoUrl: row.logoType ? `/partners/${row.merchantId}/logo` : null,
     storeNumber: row.storeNumber || null,
   }));
+}
+
+// Where a pickup stands, what the business suggested, and the name to show:
+// the item the person agreed to take instead, when there is one. A claim the
+// business has not answered in time counts as confirmed; nothing sweeps them.
+export function approvalOf(
+  row: {
+    itemName: string;
+    approval: string | null;
+    approvalAt: Date | null;
+    offerPickupAt: Date | null;
+    offerItem: string | null;
+    substitute: string | null;
+  },
+  minutes: number,
+  now: Date,
+): {
+  itemName: string;
+  insteadOf: string | null;
+  approval: ApprovalState;
+  offer: PickupOffer | null;
+} {
+  const approval: ApprovalState =
+    row.approval === "offer" && (row.offerPickupAt || row.offerItem)
+      ? "offer"
+      : row.approval === "pending" &&
+          (row.approvalAt?.getTime() ?? 0) + minutes * 60_000 > now.getTime()
+        ? "pending"
+        : "confirmed";
+  return {
+    itemName: row.substitute ?? row.itemName,
+    insteadOf: row.substitute ? row.itemName : null,
+    approval,
+    offer:
+      approval === "offer"
+        ? {
+            pickupAt: row.offerPickupAt?.toISOString() ?? null,
+            itemName: row.offerItem,
+          }
+        : null,
+  };
 }
 
 // The latest moment someone may say they will collect an item: a limit counted
@@ -358,7 +410,10 @@ function latestPickup(
 
 // A time of day on the business's own clock, like "5:30 PM", or null when its
 // time zone is not known.
-function clockIn(timeZone: string | undefined, when: Date): string | null {
+export function clockIn(
+  timeZone: string | undefined,
+  when: Date,
+): string | null {
   if (!timeZone) return null;
   try {
     return new Intl.DateTimeFormat("en-US", {
@@ -381,6 +436,7 @@ async function claimEmail(
     collectBy: string | null;
     pickupTime: string | null;
     timeChosen: boolean;
+    confirmMinutes?: number | null;
   },
 ): Promise<void> {
   const { notifications } = await readAppSettings(env.DATABASE_URL).catch(
@@ -423,6 +479,7 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
       name: wallItems.name,
       signupId: wallItems.signupId,
       pickup: signups.pickup,
+      pickupApproval: signups.pickupApproval,
     })
     .from(wallItems)
     .innerJoin(signups, eq(signups.id, wallItems.signupId))
@@ -487,6 +544,9 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
       closes?.at.getTime() ?? Number.POSITIVE_INFINITY,
     ),
   );
+  // A business that confirms each pickup itself is asked; otherwise a claim
+  // inside its pickup times is confirmed at once.
+  const manual = wall.approvalEnabled && item.pickupApproval === "manual";
   // One statement, so two people tapping at once can never get the same unit.
   const [held] = await db
     .update(wallUnits)
@@ -499,6 +559,11 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
       code: ticketCode(),
       claimedAt: new Date(),
       pickupAt: null,
+      approval: manual ? "pending" : null,
+      approvalAt: manual ? new Date() : null,
+      offerPickupAt: null,
+      offerItemId: null,
+      substituteItemId: null,
     })
     .where(
       sql`${wallUnits.id} = (
@@ -519,8 +584,10 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
     c,
     Promise.all([
       pushToManagers(c.env, "claimToBusiness", item.signupId, {
-        title: "Someone claimed an item",
-        body: `${item.name}. They have ${Math.max(1, Math.round((heldUntil.getTime() - Date.now()) / 60_000))} minutes to pick it up.`,
+        title: manual ? "Confirm a pickup" : "Someone claimed an item",
+        body: manual
+          ? `${item.name}. Confirm it, or suggest another time or item. It confirms itself in ${wall.approvalMinutes} minutes.`
+          : `${item.name}. They have ${Math.max(1, Math.round((heldUntil.getTime() - Date.now()) / 60_000))} minutes to pick it up.`,
         url: "/manage",
       }),
       claimEmail(c.env, item.signupId, {
@@ -528,6 +595,7 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
         collectBy: clockIn(pickup?.timeZone, heldUntil),
         pickupTime: null,
         timeChosen: false,
+        confirmMinutes: manual ? wall.approvalMinutes : null,
       }),
     ]).then(() => undefined),
   );
@@ -559,6 +627,11 @@ ticketRoutes.delete("/:id", requireClaimer, async (c) => {
       heldUntil: null,
       code: null,
       pickupAt: null,
+      approval: null,
+      approvalAt: null,
+      offerPickupAt: null,
+      offerItemId: null,
+      substituteItemId: null,
     })
     .where(
       and(
@@ -604,10 +677,15 @@ ticketRoutes.put("/:id/pickup-time", requireClaimer, async (c) => {
   }
   const db = getDb(c.env.DATABASE_URL);
   const [place] = await db
-    .select({ pickup: signups.pickup })
+    .select({
+      pickup: signups.pickup,
+      pickupApproval: signups.pickupApproval,
+    })
     .from(signups)
     .where(eq(signups.id, ticket.merchantId))
     .limit(1);
+  // A new time is a new thing for such a business to confirm.
+  const manual = wall.approvalEnabled && place?.pickupApproval === "manual";
   const pickup = storedPickup(place?.pickup);
   const closes = wall.pickupTimesEnforced
     ? pickupClosesAt(pickup, new Date(now))
@@ -625,7 +703,14 @@ ticketRoutes.put("/:id/pickup-time", requireClaimer, async (c) => {
   );
   const [saved] = await db
     .update(wallUnits)
-    .set({ pickupAt: at, heldUntil })
+    .set({
+      pickupAt: at,
+      heldUntil,
+      approval: manual ? "pending" : null,
+      approvalAt: manual ? new Date() : null,
+      offerPickupAt: null,
+      offerItemId: null,
+    })
     .where(and(eq(wallUnits.id, id), heldByClaimer(claimer), unitIsHeld))
     .returning({ id: wallUnits.id });
   if (!saved) return c.json({ error: "not_found" }, 404);
@@ -651,6 +736,91 @@ ticketRoutes.put("/:id/pickup-time", requireClaimer, async (c) => {
   );
   const [after] = await ticketsOf(c.env.DATABASE_URL, claimer, id);
   return c.json(after ?? ticket);
+});
+
+// Accepts the change the business suggested: the new time, or the other item.
+// To turn it down the person lets the item go, as with any ticket.
+ticketRoutes.post("/:id/offer", requireClaimer, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const claimer = c.var.claimer;
+  const db = getDb(c.env.DATABASE_URL);
+  const { wall } = await readAppSettings(c.env.DATABASE_URL);
+  const [unit] = await db
+    .select({
+      heldUntil: wallUnits.heldUntil,
+      offerPickupAt: wallUnits.offerPickupAt,
+      offerItemId: wallUnits.offerItemId,
+      signupId: wallItems.signupId,
+      pickup: signups.pickup,
+    })
+    .from(wallUnits)
+    .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
+    .innerJoin(signups, eq(signups.id, wallItems.signupId))
+    .where(
+      and(
+        eq(wallUnits.id, id),
+        heldByClaimer(claimer),
+        unitIsHeld,
+        eq(wallUnits.approval, "offer"),
+      ),
+    )
+    .limit(1);
+  if (!unit || (!unit.offerPickupAt && !unit.offerItemId)) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const pickup = storedPickup(unit.pickup);
+  const closes = wall.pickupTimesEnforced
+    ? pickupClosesAt(pickup, new Date())
+    : null;
+  const at = unit.offerPickupAt;
+  const [saved] = await db
+    .update(wallUnits)
+    .set({
+      approval: "approved",
+      offerPickupAt: null,
+      offerItemId: null,
+      ...(at
+        ? {
+            pickupAt: at,
+            heldUntil: new Date(
+              Math.min(
+                Math.max(
+                  at.getTime() + wall.pickupTimeGraceMinutes * 60_000,
+                  unit.heldUntil?.getTime() ?? 0,
+                ),
+                closes?.at.getTime() ?? Number.POSITIVE_INFINITY,
+              ),
+            ),
+          }
+        : {}),
+      ...(unit.offerItemId ? { substituteItemId: unit.offerItemId } : {}),
+    })
+    .where(
+      and(
+        eq(wallUnits.id, id),
+        heldByClaimer(claimer),
+        unitIsHeld,
+        eq(wallUnits.approval, "offer"),
+      ),
+    )
+    .returning({ id: wallUnits.id });
+  if (!saved) return c.json({ error: "not_found" }, 404);
+  const [ticket] = await ticketsOf(c.env.DATABASE_URL, claimer, id);
+  if (!ticket) return c.json({ error: "not_found" }, 404);
+  const clock = at ? clockIn(pickup?.timeZone, at) : null;
+  // It never says who.
+  await afterResponse(
+    c,
+    pushToManagers(c.env, "claimToBusiness", unit.signupId, {
+      title: "They said yes",
+      body: at
+        ? `${ticket.itemName}: they will come${clock ? ` around ${clock}` : " at the time you suggested"}.`
+        : `They will take ${ticket.itemName}${ticket.insteadOf ? ` in place of ${ticket.insteadOf}` : ""}.`,
+      url: "/manage",
+    }),
+  );
+  return c.json(ticket);
 });
 
 // How long after a pickup someone may still say thank you, and how many of

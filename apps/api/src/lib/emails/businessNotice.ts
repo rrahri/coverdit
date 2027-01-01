@@ -93,6 +93,9 @@ export function businessClaimed(details: {
   pickupTime: string | null;
   // True when this is the later message that a time was chosen.
   timeChosen: boolean;
+  // Set when the business confirms each pickup itself: how long until this
+  // one confirms itself.
+  confirmMinutes?: number | null;
   contactEmail: string;
 }): Email {
   const business = named(details.organizationName);
@@ -123,6 +126,11 @@ export function businessClaimed(details: {
       : `Someone claimed ${strong(details.itemName)} at ${strong(business)} and is on their way.`,
     rows,
     steps: [
+      ...(details.confirmMinutes
+        ? [
+            `Open your business to confirm it, or to suggest another time or item. It confirms itself in ${details.confirmMinutes} minutes.`,
+          ]
+        : []),
       "They will show a code at the counter. Scan it or type it in to hand the item over.",
     ],
   });

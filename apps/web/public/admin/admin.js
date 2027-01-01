@@ -2095,6 +2095,10 @@ const APP_FIELDS = [
     "the latest a pickup time can be (15 to 720 minutes after the claim)",
   ],
   [
+    "wall.approvalMinutes",
+    "how long a business has to confirm a pickup (2 to 120 minutes)",
+  ],
+  [
     "wall.pickupTimeGraceMinutes",
     "how long an item is held after the chosen time (0 to 120 minutes)",
   ],
@@ -2141,6 +2145,9 @@ async function loadApp() {
   $("app-push-covered").checked = notifications.coveredToBusiness;
   $("app-push-picked").checked = notifications.pickedUpToGiver;
   $("app-push-thanks").checked = notifications.thanks;
+  $("app-push-pickup").checked = notifications.pickupToClaimer;
+  $("app-approval-on").checked = wall.approvalEnabled;
+  $("app-approval-minutes").value = wall.approvalMinutes;
   $("app-email-covered").checked = notifications.coveredEmailToBusiness;
   $("app-email-claim").checked = notifications.claimEmailToBusiness;
   const outreach = result.data.outreach;
@@ -2288,6 +2295,8 @@ $("app-form").addEventListener("submit", async (event) => {
       pickupTimeEnabled: $("app-pickup-time-on").checked,
       pickupTimeMaxMinutes: number($("app-pickup-time-max").value),
       pickupTimeGraceMinutes: number($("app-pickup-time-grace").value),
+      approvalEnabled: $("app-approval-on").checked,
+      approvalMinutes: number($("app-approval-minutes").value),
       thanksEnabled: $("app-thanks-on").checked,
       coverLimitsEnabled: $("app-cover-limits").checked,
       ownStockEnabled: $("app-own-stock").checked,
@@ -2344,6 +2353,7 @@ $("app-form").addEventListener("submit", async (event) => {
       coveredToBusiness: $("app-push-covered").checked,
       pickedUpToGiver: $("app-push-picked").checked,
       thanks: $("app-push-thanks").checked,
+      pickupToClaimer: $("app-push-pickup").checked,
       coveredEmailToBusiness: $("app-email-covered").checked,
       claimEmailToBusiness: $("app-email-claim").checked,
     },

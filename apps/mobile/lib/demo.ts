@@ -230,6 +230,9 @@ const ticketFor = (itemId: string): Ticket => {
     expiresAt: soon(52),
     pickupAt: null,
     pickupUntil: soon(180),
+    approval: "confirmed",
+    offer: null,
+    insteadOf: null,
   };
 };
 
@@ -300,8 +303,14 @@ const managed = (): ManagedWall[] => {
           claimedAt: soon(-22),
           pickupAt: soon(30),
           claimer: { name: "Jordan Lee", email: "jordan@example.org" },
+          approval: "confirmed",
+          offer: null,
+          insteadOf: null,
+          offerUntil: soon(240),
         },
       ],
+      approval: "auto",
+      approvalAllowed: true,
       handedOver: [
         {
           id: id(851),
@@ -467,6 +476,9 @@ export const demoApi = {
     tickets = tickets.map((ticket) => ({ ...ticket, pickupAt }));
     return tickets[0] as Ticket;
   },
+  acceptOffer: async () => tickets[0] as Ticket,
+  answerHold: nothing,
+  setApproval: nothing,
   pickedUp: async () => ({ pickedUp }),
   sayThanks: async (ticketId: string, body: ThanksInput) => {
     pickedUp = pickedUp.map((one) =>

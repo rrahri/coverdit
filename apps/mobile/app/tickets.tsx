@@ -10,6 +10,7 @@ import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { TicketApproval } from "../components/Approval";
 import { BackLink } from "../components/BackLink";
 import { LoadFailed } from "../components/LoadFailed";
 import { Screen } from "../components/Screen";
@@ -161,6 +162,7 @@ export function TicketsScreen({ tab = false }: { tab?: boolean }) {
                     <Txt style={styles.letters}>{ticket.code}</Txt>
                   </View>
                   <Txt kind="strong">{timeLeft(ticket.expiresAt, now)}</Txt>
+                  <TicketApproval ticket={ticket} onChanged={load} />
                   <PickupTime ticket={ticket} now={now} onSaved={load} />
                   <Txt kind="soft">
                     Show this at the counter. After the time is up it goes back

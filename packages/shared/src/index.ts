@@ -783,6 +783,11 @@ export const WallSettingsSchema = z.object({
   pickupTimeEnabled: z.boolean().default(true),
   pickupTimeMaxMinutes: z.number().int().min(15).max(720).default(240),
   pickupTimeGraceMinutes: z.number().int().min(0).max(120).default(15),
+  // Let a business confirm each pickup itself, suggest another time or offer
+  // another item. Off, every claim is confirmed at once, as is a claim the
+  // business has not answered after this many minutes.
+  approvalEnabled: z.boolean().default(true),
+  approvalMinutes: z.number().int().min(2).max(120).default(15),
   // Let someone who picked an item up send a ready-made thank-you to the
   // business and to the giver. It never says who they are.
   thanksEnabled: z.boolean().default(true),
@@ -888,6 +893,8 @@ export const NotificationSettingsSchema = z.object({
   thanks: z.boolean().default(true),
   // Emails to the people who run a business, whether or not they have the app.
   coveredEmailToBusiness: z.boolean().default(true),
+  // To whoever claimed, when the business confirms or suggests a change.
+  pickupToClaimer: z.boolean().default(true),
   claimEmailToBusiness: z.boolean().default(true),
 });
 export type NotificationSettings = z.infer<typeof NotificationSettingsSchema>;
@@ -1547,6 +1554,19 @@ export function ticketCodeFrom(scanned: string): string | null {
 // Someone claiming without an account sends a long random value they made up once
 // and keep on their phone or in their browser, in this header.
 export const GUEST_HEADER = "x-coverdit-guest";
+// Whether a business confirms each pickup itself ("manual") or every claim
+// inside its pickup times is confirmed at once ("auto").
+export const ApprovalModeSchema = z.enum(["auto", "manual"]);
+export type ApprovalMode = z.infer<typeof ApprovalModeSchema>;
+export const ApprovalStateSchema = z.enum(["confirmed", "pending", "offer"]);
+export type ApprovalState = z.infer<typeof ApprovalStateSchema>;
+// A change the business suggests: another time, or another item.
+export const PickupOfferSchema = z.object({
+  pickupAt: z.string().nullable(),
+  itemName: z.string().nullable(),
+});
+export type PickupOffer = z.infer<typeof PickupOfferSchema>;
+
 export const TicketSchema = z.object({
   id: z.string().uuid(),
   code: z.string(),
@@ -1566,8 +1586,25 @@ export const TicketSchema = z.object({
   // choose. `pickupUntil` is null when they cannot choose a time.
   pickupAt: z.string().nullable().default(null),
   pickupUntil: z.string().nullable().default(null),
+  // Where the pickup stands with a business that confirms each one itself:
+  // waiting for it, confirmed, or the business has suggested a change.
+  approval: ApprovalStateSchema.default("confirmed"),
+  offer: PickupOfferSchema.nullable().default(null),
+  // Set when the person accepted another item: what they first claimed.
+  insteadOf: z.string().nullable().default(null),
 });
 export type Ticket = z.infer<typeof TicketSchema>;
+// What a business answers a claim with.
+export const HoldResponseSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("approve") }),
+  z.object({
+    action: z.literal("time"),
+    pickupAt: z.string().datetime({ offset: true }),
+  }),
+  z.object({ action: z.literal("item"), itemId: z.string().uuid() }),
+]);
+export type HoldResponse = z.infer<typeof HoldResponseSchema>;
+export const ApprovalModeInputSchema = z.object({ mode: ApprovalModeSchema });
 export const PickupTimeInputSchema = z.object({
   pickupAt: z.string().datetime({ offset: true }),
 });
@@ -1748,8 +1785,16 @@ export const ManagedWallSchema = z.object({
       // When the person said they will collect it, when they said.
       pickupAt: z.string().nullable().default(null),
       claimer: ClaimerSchema.nullable().default(null),
+      approval: ApprovalStateSchema.default("confirmed"),
+      offer: PickupOfferSchema.nullable().default(null),
+      insteadOf: z.string().nullable().default(null),
+      // The latest time the business may suggest for this one.
+      offerUntil: z.string().nullable().default(null),
     }),
   ),
+  // Whether it confirms each pickup itself, and whether it may choose to.
+  approval: ApprovalModeSchema.default("auto"),
+  approvalAllowed: z.boolean().default(false),
   // The latest items handed over, newest first.
   handedOver: z
     .array(
