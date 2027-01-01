@@ -168,6 +168,7 @@ const account: Account = {
   email: "ava@example.org",
   name: "Ava",
   persona: "neighbor",
+  showInFeed: true,
   businessRole: null,
 };
 const staff = {
@@ -354,6 +355,45 @@ export const demoApi = {
   signIn: async () => ({ token: "demo", account }),
   redeemInvite: async () => ({ token: "demo", account }),
   me: async () => account,
+  setChoices: async (body: { showInFeed: boolean }) => ({
+    ...account,
+    ...body,
+  }),
+  feed: async () => ({
+    areas: ["Atlanta, GA"],
+    entries: [
+      {
+        id: id(870),
+        name: "Ava",
+        initials: "A",
+        item: "2 × Breakfast plate",
+        placeId: id(1),
+        placeName: "Corner Cafe",
+        area: "Atlanta, GA",
+        at: soon(-40),
+      },
+      {
+        id: id(871),
+        name: null,
+        initials: null,
+        item: null,
+        placeId: null,
+        placeName: null,
+        area: "Atlanta, GA",
+        at: soon(-60 * 5),
+      },
+      {
+        id: id(872),
+        name: "Rosa D.",
+        initials: "RD",
+        item: "1 × Grocery bag",
+        placeId: id(5),
+        placeName: "Fresh Market",
+        area: "Atlanta, GA",
+        at: soon(-60 * 26),
+      },
+    ],
+  }),
   signOut: nothing,
   deleteAccount: nothing,
   createGift: off,
@@ -422,6 +462,13 @@ export const demoApi = {
         amountCents: 850,
         status: "handed_over" as const,
         at: soon(-90),
+        giver: {
+          name: "Rosa D.",
+          since: soon(-60 * 24 * 200),
+          gifts: 12,
+          places: ["Corner Cafe", "Sweet Bakery"],
+          placeCount: 2,
+        },
       },
       {
         id: id(861),
@@ -429,6 +476,7 @@ export const demoApi = {
         amountCents: 850,
         status: "held" as const,
         at: soon(-200),
+        giver: null,
       },
       {
         id: id(862),
@@ -436,6 +484,7 @@ export const demoApi = {
         amountCents: 300,
         status: "waiting" as const,
         at: soon(-60 * 20),
+        giver: null,
       },
     ],
   }),

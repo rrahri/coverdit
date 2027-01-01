@@ -2418,6 +2418,108 @@ describe("a business's logo", () => {
   });
 });
 
+describe("the feed", () => {
+  it("shows who covered what, naming only a giver who chose that", async () => {
+    const { wallId, addItem } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 600 });
+    await db
+      .update(schema.signups)
+      .set({ city: "Atlanta", state: "GA" })
+      .where(eq(schema.signups.id, wallId));
+    const rosa = await person("rosa@example.org");
+    await db
+      .update(schema.users)
+      .set({ name: "Rosa Diaz" })
+      .where(eq(schema.users.id, rosa.id));
+    const gift = (values: object) =>
+      db.insert(schema.gifts).values({
+        requestId: crypto.randomUUID(),
+        userId: rosa.id,
+        giftCents: 1234,
+        tipCents: 0,
+        feeCents: 0,
+        status: "paid",
+        paidAt: new Date(),
+        ...values,
+      });
+    await gift({ itemId: soup, itemName: "Soup", quantity: 2 });
+    await gift({
+      city: "Macon",
+      state: "GA",
+      paidAt: new Date(Date.now() - 1000),
+    });
+    await gift({ paidAt: new Date(Date.now() - 2000) });
+    // Started and never paid, and one at a business not public: neither shows.
+    await gift({ itemId: soup, itemName: "Soup", status: "pending" });
+    const hidden = await managedWall("Hidden Place");
+    const bread = await hidden.addItem({ name: "Bread", priceCents: 300 });
+    await db
+      .update(schema.signups)
+      .set({ hiddenAt: new Date() })
+      .where(eq(schema.signups.id, hidden.wallId));
+    await gift({ itemId: bread, itemName: "Bread" });
+
+    type Feed = {
+      areas: string[];
+      entries: {
+        name: string | null;
+        initials: string | null;
+        item: string | null;
+        placeName: string | null;
+        area: string | null;
+      }[];
+    };
+    const feed = (query = "", token?: string) =>
+      call(`/feed/latest${query}`, { token });
+    const first = await json<Feed>(feed());
+    expect(first.areas).toEqual(["Atlanta, GA", "Macon, GA"]);
+    // Nobody is named until they choose to be.
+    expect(first.entries).toEqual([
+      expect.objectContaining({
+        name: null,
+        initials: null,
+        item: "2 × Soup",
+        placeName: "Corner Cafe",
+        area: "Atlanta, GA",
+      }),
+      expect.objectContaining({
+        item: null,
+        placeName: null,
+        area: "Macon, GA",
+      }),
+      expect.objectContaining({ item: null, area: null }),
+    ]);
+
+    // The giver's own choice, which only they can make.
+    expect(
+      (await call("/auth/me", { method: "PUT", body: { showInFeed: true } }))
+        .status,
+    ).toBe(401);
+    const chosen = await call("/auth/me", {
+      method: "PUT",
+      token: rosa.token,
+      body: { showInFeed: true },
+    });
+    expect(await chosen.json()).toMatchObject({ showInFeed: true });
+    const named = await json<Feed>(feed("?area=atlanta,%20ga"));
+    expect(named.entries).toEqual([
+      expect.objectContaining({ name: "Rosa D.", initials: "RD" }),
+    ]);
+    // Never an amount or an email.
+    const text = JSON.stringify(await json<Feed>(feed()));
+    expect(text).not.toContain("rosa@example.org");
+    expect(text).not.toContain("1234");
+    expect(text).not.toContain("Diaz");
+
+    // An admin can keep it for people who are signed in, or switch it off.
+    await saveSettings({ feedAudience: "signed_in" });
+    expect((await feed()).status).toBe(401);
+    expect((await feed("", rosa.token)).status).toBe(200);
+    await saveSettings({ feedEnabled: false });
+    expect((await feed("", rosa.token)).status).toBe(404);
+  });
+});
+
 describe("notifications", () => {
   // Stands in for Expo's service, and keeps what it was asked to send.
   type Pushed = {
@@ -2509,6 +2611,11 @@ describe("notifications", () => {
     await turnOn(owner.token, "owner");
     await turnOn(giver.token, "giver");
     await turnOn(ana.token, "ana");
+    // The business is told who covered it by a short name, never an email.
+    await db
+      .update(schema.users)
+      .set({ name: "Rosa Diaz" })
+      .where(eq(schema.users.id, giver.id));
 
     const { giftId } = await json<{ giftId: string }>(
       call("/gifts", {
@@ -2531,7 +2638,7 @@ describe("notifications", () => {
     expect(pushed).toMatchObject([
       {
         to: phone("owner"),
-        title: "A neighbor covered something",
+        title: "Rosa D. CoverdIt",
         body: "2 × Coffee is now waiting on your wall.",
         data: { url: "/manage" },
       },
@@ -2923,11 +3030,16 @@ describe("who someone is at a business", () => {
   it("pays a business for what it hands over, once its payout account is ready", async () => {
     const { wallId, owner, addItem } = await managedWall();
     const coffee = await addItem({ name: "Coffee", priceCents: 300 });
+    const [rosa] = await db
+      .insert(schema.users)
+      .values({ email: "rosa@example.org", name: "rosa maria diaz" })
+      .returning({ id: schema.users.id });
     // Paid for at 300 each; the menu price going up later changes nothing owed.
     const [gift] = await db
       .insert(schema.gifts)
       .values({
         requestId: crypto.randomUUID(),
+        userId: rosa?.id,
         giftCents: 900,
         tipCents: 90,
         feeCents: 10,
@@ -2958,7 +3070,17 @@ describe("who someone is at a business", () => {
       handedOverCents: number;
       waitingCents: number;
       paidOutCents: number;
-      recent: { itemName: string; amountCents: number; status: string }[];
+      recent: {
+        itemName: string;
+        amountCents: number;
+        status: string;
+        giver: {
+          name: string | null;
+          gifts: number;
+          places: string[];
+          placeCount: number;
+        } | null;
+      }[];
     };
     const payments = () =>
       json<Payments>(
@@ -2979,6 +3101,33 @@ describe("who someone is at a business", () => {
         .values({ key: "app", value })
         .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
     };
+
+    // The business sees who covered each one: a short name, how many gifts
+    // and where, and never the email. An admin can switch that off.
+    const shown = await payments();
+    expect(shown.recent[0]?.giver).toMatchObject({
+      name: "Rosa D.",
+      gifts: 1,
+      places: ["Corner Cafe"],
+      placeCount: 1,
+    });
+    expect(JSON.stringify(shown)).not.toContain("rosa@example.org");
+    await db.delete(schema.settings);
+    await db.insert(schema.settings).values({
+      key: "app",
+      value: {
+        ...DEFAULT_APP_SETTINGS,
+        business: {
+          ...DEFAULT_APP_SETTINGS.business,
+          giverDetailsShown: false,
+        },
+      },
+    });
+    expect((await payments()).recent.map((row) => row.giver)).toEqual([
+      null,
+      null,
+      null,
+    ]);
 
     // Switched off by an admin: nothing to set up, nothing sent.
     await payouts(false);

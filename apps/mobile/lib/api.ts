@@ -1,10 +1,12 @@
 import {
+  type AccountChoices,
   AccountSchema,
   AddressSuggestResponseSchema,
   AppConfigSchema,
   type BusinessRole,
   type CreateGiftRequest,
   CreateGiftResponseSchema,
+  FeedResponseSchema,
   GUEST_HEADER,
   GiftCitiesResponseSchema,
   GiftsResponseSchema,
@@ -181,6 +183,15 @@ const live = {
   redeemInvite: (body: RedeemInviteRequest) =>
     request(SignInResponseSchema, "/auth/invite", { body }),
   me: () => request(AccountSchema, "/auth/me"),
+  // The person's own choices, such as being named on their gifts in the feed.
+  setChoices: (body: AccountChoices) =>
+    request(AccountSchema, "/auth/me", { method: "PUT", body }),
+  // Who covered what and where, newest first, for one city or everywhere.
+  feed: (area: string | null) =>
+    request(
+      FeedResponseSchema,
+      area ? `/feed/latest?area=${encodeURIComponent(area)}` : "/feed/latest",
+    ),
   signOut: () => request<void>(null, "/auth/sign-out", { method: "POST" }),
   deleteAccount: () => request<void>(null, "/auth/me", { method: "DELETE" }),
   createGift: (body: CreateGiftRequest) =>

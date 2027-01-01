@@ -1,6 +1,7 @@
 import {
   type BusinessRole,
   type ChecklistStep,
+  type Giver,
   LogoTypeSchema,
   type ManagedWallsResponse,
   OrganizationTypeSchema,
@@ -17,6 +18,7 @@ import {
   type WallPaymentsResponse,
   type WallPermissions,
   WallStockInputSchema,
+  shortName,
 } from "@coverdit/shared";
 import {
   and,
@@ -169,6 +171,60 @@ const requireItem: MiddlewareHandler<ItemEnv> = async (c, next) => {
   c.set("item", item);
   await next();
 };
+
+// How many of a giver's places a business is shown by name.
+const GIVER_PLACES = 5;
+
+// What a business may know of each giver: a short name, how long they have
+// had an account, how many gifts they have paid for and where. Enough to see
+// a real person who gives, and never an email.
+async function giversById(
+  db: ReturnType<typeof getDb>,
+  ids: string[],
+): Promise<Map<string, Giver>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  const [people, counts, places] = await Promise.all([
+    db
+      .select({ id: users.id, name: users.name, createdAt: users.createdAt })
+      .from(users)
+      .where(inArray(users.id, unique)),
+    db
+      .select({ id: gifts.userId, n: sql<number>`count(*)::int` })
+      .from(gifts)
+      .where(and(inArray(gifts.userId, unique), eq(gifts.status, "paid")))
+      .groupBy(gifts.userId),
+    db
+      .select({
+        id: gifts.userId,
+        place: signups.organizationName,
+        n: sql<number>`count(*)::int`,
+      })
+      .from(gifts)
+      .innerJoin(wallItems, eq(wallItems.id, gifts.itemId))
+      .innerJoin(signups, eq(signups.id, wallItems.signupId))
+      .where(and(inArray(gifts.userId, unique), eq(gifts.status, "paid")))
+      .groupBy(gifts.userId, signups.id, signups.organizationName)
+      .orderBy(desc(sql`count(*)`), asc(signups.organizationName)),
+  ]);
+  return new Map(
+    people.map((person) => {
+      const theirs = places.filter((row) => row.id === person.id);
+      return [
+        person.id,
+        {
+          name: shortName(person.name),
+          since: person.createdAt.toISOString(),
+          gifts: counts.find((row) => row.id === person.id)?.n ?? 0,
+          places: theirs
+            .slice(0, GIVER_PLACES)
+            .flatMap((row) => (row.place ? [row.place] : [])),
+          placeCount: theirs.length,
+        },
+      ];
+    }),
+  );
+}
 
 // How many of the latest hand-overs a business is shown, and how far back.
 const HANDED_SHOWN = 20;
@@ -1071,6 +1127,7 @@ businessRoutes.get(
           amountCents: each,
           status: wallUnits.status,
           transferId: wallUnits.transferId,
+          giverId: gifts.userId,
           held: sql<boolean>`${unitIsHeld}`,
           at: sql<string>`to_char(${when} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
         })
@@ -1081,6 +1138,12 @@ businessRoutes.get(
         .orderBy(desc(when))
         .limit(50),
     ]);
+    const giverOf = business.giverDetailsShown
+      ? await giversById(
+          db,
+          rows.flatMap((row) => (row.giverId ? [row.giverId] : [])),
+        )
+      : new Map<string, Giver>();
     const body: WallPaymentsResponse = {
       account,
       handedOverCents: totals?.handedOver ?? 0,
@@ -1098,6 +1161,7 @@ businessRoutes.get(
               ? "held"
               : "waiting",
         at: row.at,
+        giver: (row.giverId && giverOf.get(row.giverId)) || null,
       })),
     };
     return c.json(body);

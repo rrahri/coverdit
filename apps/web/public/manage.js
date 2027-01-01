@@ -932,6 +932,21 @@
     );
   }
 
+  // What a business is told about a giver: how long they have been here, and
+  // where else they have covered. The same words as the app's Money screen.
+  const giverLine = (giver) => {
+    const since = new Date(giver.since).toLocaleDateString(undefined, {
+      month: "short",
+      year: "numeric",
+    });
+    const gifts = giver.gifts === 1 ? "1 gift" : `${giver.gifts} gifts`;
+    const more = giver.placeCount - giver.places.length;
+    const where = giver.places.length
+      ? ` at ${giver.places.join(", ")}${more > 0 ? ` and ${more} more` : ""}`
+      : "";
+    return `On Coverdit since ${since}. ${gifts}${where}.`;
+  };
+
   // A day and time a counter can read at a glance.
   const whenText = (iso) =>
     new Date(iso).toLocaleString(undefined, {
@@ -1083,8 +1098,19 @@
                     el(
                       "span",
                       {},
-                      el("strong", {}, row.itemName),
-                      ` · ${PAID[row.status] ?? ""}, ${new Date(row.at).toLocaleDateString()}`,
+                      el(
+                        "strong",
+                        {},
+                        `${row.giver?.name || "A neighbor"} CoverdIt`,
+                      ),
+                      ` · ${row.itemName}. ${PAID[row.status] ?? ""}, ${new Date(row.at).toLocaleDateString()}`,
+                      row.giver
+                        ? el(
+                            "span",
+                            { className: "note manage-giver" },
+                            giverLine(row.giver),
+                          )
+                        : null,
                     ),
                     el("strong", {}, money(row.amountCents)),
                   ),

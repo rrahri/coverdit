@@ -686,6 +686,10 @@ export const WallSettingsSchema = z.object({
   // For someone who has given: the home screen is about giving, finding help
   // moves to their You page, and tickets show only when they hold one.
   giverFocus: z.boolean().default(true),
+  // The feed of who covered what, in the app and on the website, and who may
+  // see it: anyone, or only people who are signed in.
+  feedEnabled: z.boolean().default(true),
+  feedAudience: z.enum(["public", "signed_in"]).default("public"),
   // A picture or short video of each item, so nobody has to read to know what it is.
   mediaEnabled: z.boolean().default(true),
   maxPhotoMb: z.number().int().min(1).max(20).default(10),
@@ -748,6 +752,9 @@ export const BusinessSettingsSchema = z.object({
   teamEnabled: z.boolean().default(true),
   // What an employee may do beyond handing over tickets and seeing the times.
   employeesCanChangeStock: z.boolean().default(true),
+  // Tell a business who covered an item: the giver's short name, how long
+  // they have been giving, and where. Off, it is only ever "a neighbor".
+  giverDetailsShown: z.boolean().default(true),
   // Show a business who claimed an item, when that person was signed in: the
   // name and email on their account. A guest is only ever "a guest".
   claimerDetailsShown: z.boolean().default(true),
@@ -942,8 +949,14 @@ export const AccountSchema = z.object({
   persona: PersonaSchema.default("neighbor"),
   // The most this person may do at any business: admin if they are one anywhere.
   businessRole: BusinessRoleSchema.nullable().default(null),
+  // Their own choice to be named on their gifts in the feed.
+  showInFeed: z.boolean().default(false),
 });
 export type Account = z.infer<typeof AccountSchema>;
+
+// A person changing their own choices.
+export const AccountChoicesSchema = z.object({ showInFeed: z.boolean() });
+export type AccountChoices = z.infer<typeof AccountChoicesSchema>;
 
 export const SignInResponseSchema = z.object({
   token: z.string(),
@@ -1533,6 +1546,77 @@ export const StaffRoleInputSchema = z.object({ role: BusinessRoleSchema });
 
 // The money side of a wall. Amounts are the menu price of each item a neighbor
 // paid for; items the business put up itself are not money and are left out.
+// How a person is named to people who do not know them: the first name and
+// the first letter of the last, such as "Rosa D.". Never the email.
+export function shortName(name: string | null | undefined): string | null {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  const first = parts[0];
+  if (!first) return null;
+  const last = parts.length > 1 ? parts[parts.length - 1] : undefined;
+  const given = first.charAt(0).toUpperCase() + first.slice(1);
+  return last ? `${given} ${last.charAt(0).toUpperCase()}.` : given;
+}
+
+// The line said of anyone who covers something: "Rosa D. CoverdIt". The same
+// shape is used for a place: "Atlanta CoverdIt".
+export const coverdIt = (who: string | null | undefined) =>
+  `${who || "A neighbor"} CoverdIt`;
+
+// The letters in a person's round picture, from a short name: "Rosa D." is
+// "RD".
+export const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .map((part) => part.charAt(0).toUpperCase())
+    .filter((letter) => /[A-Z0-9]/.test(letter))
+    .slice(0, 2)
+    .join("");
+
+// The feed: who covered what and where, newest first. Never an amount or an
+// email. A giver who did not choose to be named is null: "a neighbor".
+export const FeedEntrySchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().nullable(),
+  initials: z.string().nullable(),
+  // "2 × Soup" for a covered item; null for a gift of money.
+  item: z.string().nullable(),
+  placeId: z.string().uuid().nullable(),
+  placeName: z.string().nullable(),
+  // "City, ST", or null for a gift of money for anywhere.
+  area: z.string().nullable(),
+  at: z.string(),
+});
+export type FeedEntry = z.infer<typeof FeedEntrySchema>;
+export const FeedResponseSchema = z.object({
+  // The cities with something in the feed, to filter by.
+  areas: z.array(z.string()),
+  entries: z.array(FeedEntrySchema),
+});
+export type FeedResponse = z.infer<typeof FeedResponseSchema>;
+
+// The words for one line of the feed, after the "Name CoverdIt" heading.
+export function feedLine(entry: FeedEntry): string {
+  if (entry.item && entry.placeName) {
+    return `${entry.item} at ${entry.placeName}${entry.area ? `, ${entry.area}` : ""}`;
+  }
+  return entry.area
+    ? `A gift to help someone in ${entry.area}`
+    : "A gift to help someone, anywhere";
+}
+
+// What a business is told about the giver who covered an item, so it can see
+// the gift is from a real person who gives: never an email or a full name.
+export const GiverSchema = z.object({
+  name: z.string().nullable(),
+  // When their account was made.
+  since: z.string(),
+  // Paid gifts so far, and the businesses they have covered items at.
+  gifts: z.number().int().min(0),
+  places: z.array(z.string()),
+  placeCount: z.number().int().min(0),
+});
+export type Giver = z.infer<typeof GiverSchema>;
+
 export const WallPaymentSchema = z.object({
   id: z.string().uuid(),
   itemName: z.string(),
@@ -1542,6 +1626,9 @@ export const WallPaymentSchema = z.object({
   status: z.enum(["waiting", "held", "handed_over", "paid_out"]),
   // When it was paid for, or handed over once it has been.
   at: z.string(),
+  // Who covered it, while Coverdit lets a business see that. Null for a giver
+  // whose account is gone.
+  giver: GiverSchema.nullable().default(null),
 });
 export type WallPayment = z.infer<typeof WallPaymentSchema>;
 export const PayoutAccountSchema = z.object({

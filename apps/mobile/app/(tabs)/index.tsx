@@ -5,6 +5,7 @@ import { useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Art } from "../../components/Art";
 import { Brand } from "../../components/Brand";
+import { Feed } from "../../components/Feed";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
 import { api } from "../../lib/api";
@@ -160,13 +161,16 @@ export default function Home() {
           <YourGiving gifts={gifts} />
         </RiseIn>
       ) : null}
-      <RiseIn order={3} style={styles.rows}>
+      <RiseIn order={3}>
+        <Feed />
+      </RiseIn>
+      <RiseIn order={4} style={styles.rows}>
         <Row
           title={
             hasBusiness
               ? "Your business"
               : account
-                ? "Sign up your business"
+                ? "Add your business"
                 : "I run a business or group"
           }
           picture="shop"

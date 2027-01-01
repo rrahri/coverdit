@@ -1,9 +1,10 @@
-import type { Gift } from "@coverdit/shared";
+import { type Gift, coverdIt, shortName } from "@coverdit/shared";
 import {
   HoldToConfirm,
   PressScale,
   RiseIn,
   SkeletonHandoff,
+  ToggleSquash,
   colors,
   radius,
 } from "@coverdit/ui";
@@ -20,16 +21,19 @@ import { api } from "../../lib/api";
 import { useConfig } from "../../lib/config";
 import { giftLine } from "../../lib/format";
 import { useSession } from "../../lib/session";
+import { shared } from "../../lib/styles";
 
 export default function AccountScreen() {
-  const { account, signOut, deleteAccount } = useSession();
+  const { account, signOut, deleteAccount, refresh } = useSession();
   const [gifts, setGifts] = useState<Gift[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // Someone who works at a business, here only because Coverdit lets them use
   // both sides of the app.
   const manages = account?.persona === "business";
-  const { giverFocus } = useConfig().config.settings.wall;
+  const { wall } = useConfig().config.settings;
+  const { giverFocus } = wall;
+  const [saving, setSaving] = useState(false);
   // Someone who has given. Tickets are for claiming, so theirs show only when
   // they hold one.
   const giver =
@@ -136,6 +140,36 @@ export default function AccountScreen() {
 
       <NotificationsCard business={manages} />
 
+      {wall.feedEnabled ? (
+        <View style={[shared.card, { gap: 10 }]}>
+          <View style={shared.row}>
+            <Txt kind="strong" style={shared.grow}>
+              Show my name on my gifts
+            </Txt>
+            <ToggleSquash
+              label="Show my name on my gifts in the feed"
+              value={account.showInFeed}
+              disabled={saving}
+              onChange={(showInFeed) => {
+                setSaving(true);
+                api
+                  .setChoices({ showInFeed })
+                  .then(() => refresh())
+                  .catch(() =>
+                    setProblem("That did not save. Check your connection."),
+                  )
+                  .finally(() => setSaving(false));
+              }}
+            />
+          </View>
+          <Txt kind="soft" accessibilityLiveRegion="polite">
+            {account.showInFeed
+              ? `On. The feed shows your gifts as "${coverdIt(shortName(account.name))}", with no amount.`
+              : 'Off. The feed shows your gifts as "A neighbor CoverdIt". Only a business you cover something at is told your first name and last initial.'}
+          </Txt>
+        </View>
+      ) : null}
+
       <Txt kind="h2">Your gifts</Txt>
       {failed && !gifts ? (
         <Txt>We couldn't load your gifts. Check your connection.</Txt>
@@ -165,7 +199,7 @@ export default function AccountScreen() {
         accessibilityRole="link"
         style={styles.outline}
       >
-        <Txt kind="strong">Sign up your business</Txt>
+        <Txt kind="strong">Add your business</Txt>
       </PressScale>
       <PressScale onPress={() => void signOut()} style={styles.outline}>
         <Txt kind="strong">Sign out</Txt>
