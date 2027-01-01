@@ -318,6 +318,7 @@ export const AdminSignupSchema = z.object({
   hasLogo: z.boolean(),
   approvedAt: z.string().nullable(),
   hiddenAt: z.string().nullable(),
+  isTest: z.boolean().default(false),
   createdAt: z.string(),
 });
 export type AdminSignup = z.infer<typeof AdminSignupSchema>;
@@ -339,6 +340,7 @@ export const AdminUserSchema = z.object({
   signInWith: z.array(z.string()),
   gifts: z.number().int(),
   hiddenAt: z.string().nullable(),
+  isTester: z.boolean().default(false),
   createdAt: z.string(),
   avatar: AvatarSchema.nullable().default(null),
   handle: z.string().nullable().default(null),
@@ -629,6 +631,8 @@ export const MerchantSchema = z.object({
   // Whether it is handing items over at this moment, by its own pickup times.
   // A place that gave no times is always open.
   openNow: z.boolean().default(true),
+  // A business an admin made for trying things out. Only testers are sent one.
+  test: z.boolean().default(false),
 });
 export type Merchant = z.infer<typeof MerchantSchema>;
 // A place on the Give tab. `ready` means it is approved and has something a giver
@@ -640,6 +644,7 @@ export const GivePlaceSchema = z.object({
   state: z.string(),
   logoUrl: z.string().nullable(),
   ready: z.boolean(),
+  test: z.boolean().default(false),
 });
 export type GivePlace = z.infer<typeof GivePlaceSchema>;
 export const GivePlacesResponseSchema = z.object({
@@ -1142,8 +1147,14 @@ export const AccountSchema = z.object({
   intent: IntentSchema.nullable().default(null),
   // Their picture, a photo or a short looping video, or null for initials.
   avatar: AvatarSchema.nullable().default(null),
+  // An admin's mark: this person also sees businesses made for testing.
+  tester: z.boolean().default(false),
 });
 export type Account = z.infer<typeof AccountSchema>;
+
+// An admin marking a business as a test, or a person as a tester.
+export const TestMarkSchema = z.object({ on: z.boolean() });
+export type TestMark = z.infer<typeof TestMarkSchema>;
 
 // A person changing their own choices.
 // Either or both. A handle of null goes back to having none.

@@ -64,6 +64,7 @@ feedRoutes.get("/latest", async (c) => {
             isNotNull(signups.id),
             isNotNull(signups.approvedAt),
             isNull(signups.hiddenAt),
+            eq(signups.isTest, false),
           ),
           // Or it was a gift of money, for a city or for anywhere.
           and(isNull(gifts.itemId), isNull(gifts.itemName)),

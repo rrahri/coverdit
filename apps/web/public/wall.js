@@ -324,7 +324,12 @@
   async function load() {
     const fresh = `?t=${Date.now()}`;
     const [wallResponse, ticketResponse] = await Promise.all([
-      fetch(`/merchants/${wallId}/wall${fresh}`).catch(() => null),
+      // Sent with the sign-in, so a tester can open a test business's wall.
+      fetch(`/merchants/${wallId}/wall${fresh}`, {
+        headers: store.get(TOKEN)
+          ? { authorization: `Bearer ${store.get(TOKEN)}` }
+          : {},
+      }).catch(() => null),
       headers()
         ? fetch("/tickets", { headers: headers() }).catch(() => null)
         : null,

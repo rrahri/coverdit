@@ -54,6 +54,28 @@ export async function currentUser<E extends { Bindings: Env }>(
   return row ?? null;
 }
 
+// Whether whoever sent the request is a tester, who is also shown the
+// businesses an admin marked as tests. Signed out, or a guest, never is.
+export async function seesTests<E extends { Bindings: Env }>(
+  c: Context<E>,
+): Promise<boolean> {
+  const token = bearerToken(c);
+  if (!token) return false;
+  const [row] = await getDb(c.env.DATABASE_URL)
+    .select({ isTester: users.isTester })
+    .from(userSessions)
+    .innerJoin(users, eq(users.id, userSessions.userId))
+    .where(
+      and(
+        eq(userSessions.tokenHash, await sha256Hex(token)),
+        gt(userSessions.expiresAt, new Date()),
+        isNull(users.hiddenAt),
+      ),
+    )
+    .limit(1);
+  return row?.isTester ?? false;
+}
+
 // Lets a request through only with a live session from the mobile app.
 export const requireUser: MiddlewareHandler<UserEnv> = async (c, next) => {
   const user = await currentUser(c);

@@ -114,6 +114,7 @@ async function targets(env: Env): Promise<Target[]> {
         contactName: signups.name,
         approvedAt: signups.approvedAt,
         hiddenAt: signups.hiddenAt,
+        isTest: signups.isTest,
       })
       .from(signups)
       .where(eq(signups.kind, "organization"))
@@ -159,6 +160,7 @@ async function targets(env: Env): Promise<Target[]> {
         (row) =>
           !row.approvedAt &&
           !row.hiddenAt &&
+          !row.isTest &&
           !mine.has(row.email.toLowerCase()),
       )
       .map(

@@ -24,6 +24,8 @@ export const users = pgTable("users", {
   // The person's own choice: show their first name, last initial and initials
   // on their gifts in the feed. Off, only the business they covered at is told.
   showInFeed: boolean("show_in_feed").notNull().default(false),
+  // Set by an admin: this person also sees the businesses marked as tests.
+  isTester: boolean("is_tester").notNull().default(false),
   // Their picture: a photo or a short looping video in the MEDIA bucket. Each
   // upload gets a new key.
   avatarKey: text("avatar_key"),
@@ -235,6 +237,9 @@ export const signups = pgTable(
     latitude: doublePrecision("latitude"),
     longitude: doublePrecision("longitude"),
     showOnMap: boolean("show_on_map").notNull().default(true),
+    // Set by an admin: a business made for trying things out. Only testers
+    // see it, and it stays out of the feed, the city lists and invitations.
+    isTest: boolean("is_test").notNull().default(false),
     // The logo as base64, with its MIME type. Small enough to keep in the row.
     logoData: text("logo_data"),
     logoType: text("logo_type"),

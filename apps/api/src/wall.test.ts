@@ -4370,3 +4370,159 @@ describe("a business that confirms each pickup itself", () => {
     expect((await mode("auto")).status).toBe(403);
   });
 });
+
+describe("a business made for testing", () => {
+  const adminCookie = async () => {
+    const setup = await call("/admin/api/setup", {
+      body: {
+        email: ADMIN,
+        password: "a long enough password",
+        setupCode: env.ADMIN_SETUP_CODE,
+      },
+    });
+    const entry = setup.ok
+      ? setup
+      : await call("/admin/api/login", {
+          body: { email: ADMIN, password: "a long enough password" },
+        });
+    return (entry.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  };
+  type Named = { id: string; name: string; test: boolean };
+
+  it("is shown only to testers, who can claim there, and stays out of the public lists", async () => {
+    await saveSettings();
+    const cookie = await adminCookie();
+    const made = await managedWall("Practice Cafe");
+    const coffee = await made.addItem({ name: "Coffee", priceCents: 300 });
+    await made.stock(coffee, 2);
+    const real = await business("Real Bakery");
+    const ana = await person("ana@example.org");
+    const tess = await person("tess@example.org");
+
+    // Only an admin marks either, and each is written down.
+    expect(
+      (
+        await call(`/admin/api/signups/${made.wallId}/test`, {
+          method: "PUT",
+          body: { on: true },
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await call(`/admin/api/signups/${made.wallId}/test`, {
+          method: "PUT",
+          cookie,
+          body: { on: true },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call(`/admin/api/users/${tess.id}/tester`, {
+          method: "PUT",
+          cookie,
+          body: { on: true },
+        })
+      ).status,
+    ).toBe(200);
+    const audit = await json<{ entries: { action: string }[] }>(
+      call("/admin/api/audit", { cookie }),
+    );
+    expect(audit.entries.map((entry) => entry.action)).toEqual(
+      expect.arrayContaining(["signup_marked_test", "user_made_tester"]),
+    );
+    const listed = await json<{
+      signups: { id: string; isTest: boolean }[];
+    }>(call("/admin/api/signups", { cookie }));
+    expect(listed.signups.find((s) => s.id === made.wallId)?.isTest).toBe(true);
+
+    // Signed out and to anyone else: not on the map, not on Give, no wall.
+    const seen = async (path: string, key: string, token?: string) =>
+      (
+        (await json<Record<string, Named[]>>(call(path, { token })))[key] ?? []
+      ).map((place) => place.id);
+    for (const token of [undefined, ana.token]) {
+      expect(await seen("/merchants", "merchants", token)).toEqual([real]);
+      expect(await seen("/give/places", "places", token)).not.toContain(
+        made.wallId,
+      );
+      expect(
+        (await call(`/merchants/${made.wallId}/wall`, { token })).status,
+      ).toBe(404);
+    }
+    expect(
+      (
+        await call(`/wall/items/${coffee}/claim`, {
+          method: "POST",
+          token: ana.token,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await call("/gifts", {
+          token: ana.token,
+          body: {
+            requestId: crypto.randomUUID(),
+            giftCents: 300,
+            tipPercent: 0,
+            coverFee: false,
+            itemId: coffee,
+            quantity: 1,
+          },
+        })
+      ).status,
+    ).toBe(404);
+    const partners = await json<{ partners: { id: string }[] }>(
+      call("/partners"),
+    );
+    expect(JSON.stringify(partners)).not.toContain(made.wallId);
+
+    // A tester sees it, named as a test, in a list nobody else is handed.
+    const map = await call("/merchants", { token: tess.token });
+    expect(map.headers.get("cache-control")).toBe("private, no-store");
+    const places = (await json<{ merchants: Named[] }>(map)).merchants;
+    expect(places.map((place) => place.id).sort()).toEqual(
+      [real, made.wallId].sort(),
+    );
+    const practice = places.find((place) => place.id === made.wallId);
+    expect(practice).toMatchObject({
+      name: "Practice Cafe (test)",
+      test: true,
+    });
+    const wall = await json<{ merchant: Named }>(
+      call(`/merchants/${made.wallId}/wall`, { token: tess.token }),
+    );
+    expect(wall.merchant.name).toBe("Practice Cafe (test)");
+    const me = await json<{ tester: boolean }>(
+      call("/auth/me", { token: tess.token }),
+    );
+    expect(me.tester).toBe(true);
+
+    // And claims there like anywhere else; the business hands it over.
+    const ticket = await json<Ticket>(
+      call(`/wall/items/${coffee}/claim`, {
+        method: "POST",
+        token: tess.token,
+      }),
+    );
+    expect(ticket.code).toBeTruthy();
+    expect(
+      (
+        await call(`/business/walls/${made.wallId}/redeem`, {
+          token: made.owner.token,
+          body: { code: ticket.code },
+        })
+      ).status,
+    ).toBe(200);
+
+    // The mark comes off, and everyone sees it again.
+    await call(`/admin/api/signups/${made.wallId}/test`, {
+      method: "PUT",
+      cookie,
+      body: { on: false },
+    });
+    expect(await seen("/merchants", "merchants")).toContain(made.wallId);
+  });
+});

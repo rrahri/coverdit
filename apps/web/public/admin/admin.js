@@ -181,6 +181,28 @@ function deleteButton(label, question, run, before = []) {
   return wrap;
 }
 
+// A button that puts an admin's mark on something, or takes it off: a business
+// made for testing, or a person who is shown those businesses.
+function markButton(on, path, labels, messages, reload) {
+  const button = el(
+    "button",
+    { type: "button", className: "btn btn-outline" },
+    on ? labels.off : labels.on,
+  );
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    const result = await api(path, { method: "PUT", body: { on: !on } });
+    if (result.ok) {
+      notify(on ? messages.off : messages.on);
+      await reload();
+    } else {
+      button.disabled = false;
+      notify("That did not save. Try again.", true);
+    }
+  });
+  return button;
+}
+
 // A button that puts something away, or brings it back. Nothing is lost either way.
 function hideButton(hidden, path, messages, reload) {
   const button = el(
@@ -816,12 +838,19 @@ function signupRow(signup) {
           : signup.hiddenAt
             ? el("span", { className: "tag" }, "Off the map while hidden")
             : signup.approvedAt
-              ? el("span", { className: "tag is-approved" }, "On the map")
+              ? el(
+                  "span",
+                  { className: "tag is-approved" },
+                  signup.isTest ? "On the map for testers" : "On the map",
+                )
               : el("span", { className: "tag" }, "Pin ready"),
     );
   }
   if (signup.hiddenAt) {
     tags.append(el("span", { className: "tag is-hidden" }, "Hidden"));
+  }
+  if (signup.isTest) {
+    tags.append(el("span", { className: "tag is-pending" }, "Test business"));
   }
   if (isOrg) {
     tags.append(
@@ -971,6 +1000,20 @@ function signupRow(signup) {
           },
           loadSignups,
         ),
+        ...(isOrg
+          ? [
+              markButton(
+                Boolean(signup.isTest),
+                `/signups/${signup.id}/test`,
+                { on: "Mark as a test", off: "No longer a test" },
+                {
+                  on: `${who} is a test business. Only testers see it, and it is kept out of the feed, the city lists and invitations.`,
+                  off: `${who} is no longer a test business. Once approved, everyone sees it.`,
+                },
+                loadSignups,
+              ),
+            ]
+          : []),
       ],
     ),
   );
@@ -1844,6 +1887,9 @@ function personRow(person) {
   if (person.hiddenAt) {
     tags.append(el("span", { className: "tag is-hidden" }, "Hidden"));
   }
+  if (person.isTester) {
+    tags.append(el("span", { className: "tag is-pending" }, "Tester"));
+  }
   for (const way of person.signInWith) {
     tags.append(el("span", { className: "tag" }, SIGN_IN[way] ?? way));
   }
@@ -1888,6 +1934,16 @@ function personRow(person) {
           {
             hidden: `${person.email} is hidden. They are signed out and cannot sign in.`,
             shown: `${person.email} is back and can sign in again.`,
+          },
+          loadPeople,
+        ),
+        markButton(
+          Boolean(person.isTester),
+          `/users/${person.id}/tester`,
+          { on: "Make a tester", off: "Stop being a tester" },
+          {
+            on: `${person.email} is a tester and also sees test businesses.`,
+            off: `${person.email} is no longer a tester.`,
           },
           loadPeople,
         ),
@@ -2534,6 +2590,10 @@ const ACTIONS = {
   user_avatar_removed: ["Removed the picture of", "remove"],
   user_handle_removed: ["Removed the public name of", "remove"],
   signup_hidden: ["Hid the sign-up from", "remove"],
+  signup_marked_test: ["Marked as a test business", "change"],
+  signup_unmarked_test: ["Took the test mark off", "change"],
+  user_made_tester: ["Made a tester of", "change"],
+  user_unmade_tester: ["Stopped being a tester:", "change"],
   signup_shown: ["Brought back the sign-up from", "add"],
   user_hidden: ["Hid the app account of", "remove"],
   user_shown: ["Brought back the app account of", "add"],
