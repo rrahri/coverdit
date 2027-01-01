@@ -42,6 +42,7 @@ import {
   wallManagers,
   wallUnits,
 } from "../db/schema";
+import { avatarOf } from "../lib/avatar";
 import { coverLeft, coveredToday } from "../lib/coverLimit";
 import { createInvite } from "../lib/invites";
 import { logger } from "../lib/logger";
@@ -186,7 +187,13 @@ async function giversById(
   if (unique.length === 0) return new Map();
   const [people, counts, places] = await Promise.all([
     db
-      .select({ id: users.id, name: users.name, createdAt: users.createdAt })
+      .select({
+        id: users.id,
+        name: users.name,
+        createdAt: users.createdAt,
+        avatarKey: users.avatarKey,
+        avatarType: users.avatarType,
+      })
       .from(users)
       .where(inArray(users.id, unique)),
     db
@@ -214,6 +221,7 @@ async function giversById(
         person.id,
         {
           name: shortName(person.name),
+          avatar: avatarOf(person.avatarKey, person.avatarType),
           since: person.createdAt.toISOString(),
           gifts: counts.find((row) => row.id === person.id)?.n ?? 0,
           places: theirs

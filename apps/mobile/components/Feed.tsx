@@ -6,6 +6,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { api } from "../lib/api";
 import { useConfig } from "../lib/config";
 import { useSession } from "../lib/session";
+import { Avatar } from "./Avatar";
 import { Txt } from "./Txt";
 
 // How many of the latest the home screen shows before "Show more".
@@ -89,11 +90,7 @@ export function Feed() {
             }
             style={styles.row}
           >
-            <View style={[styles.avatar, !entry.name && styles.avatarPlain]}>
-              <Txt kind="strong" style={{ color: colors.white }}>
-                {entry.initials ?? "♥"}
-              </Txt>
-            </View>
+            <Avatar avatar={entry.avatar} initials={entry.initials} />
             <View style={styles.grow}>
               <Txt kind="strong">{coverdIt(entry.name)}</Txt>
               <Txt kind="soft">{feedLine(entry)}</Txt>
@@ -138,15 +135,6 @@ const styles = StyleSheet.create({
   },
   chipOn: { backgroundColor: colors.navy },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64 },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.navy,
-  },
-  avatarPlain: { backgroundColor: colors.teal },
   grow: { flex: 1 },
   more: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
 });

@@ -452,6 +452,15 @@
                   <option value="signed_in">Only people who are signed in: givers, businesses and other users</option>
                 </select>
               </div>
+              <label class="switch"><input type="checkbox" id="app-avatars-on" /> Let a person add a picture of themselves: a photo, or a short video that loops silently</label>
+              <div class="field">
+                <label for="app-avatar-mb">Largest picture video, in megabytes (1 to 30)</label>
+                <input id="app-avatar-mb" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-avatar-seconds">Longest picture video recorded in the app, in seconds (2 to 15)</label>
+                <input id="app-avatar-seconds" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
+              </div>
               <label class="switch"><input type="checkbox" id="app-cover-limits" /> Let a business set how many of an item givers may cover in a day</label>
               <div class="field">
                 <label for="app-cover-hold">Minutes a place in that day's limit is kept for a giver who has started paying (1 to 120)</label>

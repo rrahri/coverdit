@@ -321,6 +321,14 @@ export const AdminSignupSchema = z.object({
 export type AdminSignup = z.infer<typeof AdminSignupSchema>;
 
 // A person with an account in the mobile app, as the admin portal lists them.
+// A person's picture: a photo, or a short video that plays silently in a
+// loop. The address is the API's own and changes with every upload.
+export const AvatarSchema = z.object({
+  kind: z.enum(["photo", "video"]),
+  url: z.string(),
+});
+export type Avatar = z.infer<typeof AvatarSchema>;
+
 export const AdminUserSchema = z.object({
   id: z.string().uuid(),
   email: z.string(),
@@ -330,6 +338,7 @@ export const AdminUserSchema = z.object({
   gifts: z.number().int(),
   hiddenAt: z.string().nullable(),
   createdAt: z.string(),
+  avatar: AvatarSchema.nullable().default(null),
 });
 export type AdminUser = z.infer<typeof AdminUserSchema>;
 
@@ -690,6 +699,11 @@ export const WallSettingsSchema = z.object({
   // see it: anyone, or only people who are signed in.
   feedEnabled: z.boolean().default(true),
   feedAudience: z.enum(["public", "signed_in"]).default("public"),
+  // Let a person add a picture of themselves: a photo, or a short video that
+  // loops silently. It is shown wherever their name is.
+  avatarsEnabled: z.boolean().default(true),
+  avatarMaxVideoMb: z.number().int().min(1).max(30).default(8),
+  avatarMaxVideoSeconds: z.number().int().min(2).max(15).default(5),
   // A picture or short video of each item, so nobody has to read to know what it is.
   mediaEnabled: z.boolean().default(true),
   maxPhotoMb: z.number().int().min(1).max(20).default(10),
@@ -951,6 +965,8 @@ export const AccountSchema = z.object({
   businessRole: BusinessRoleSchema.nullable().default(null),
   // Their own choice to be named on their gifts in the feed.
   showInFeed: z.boolean().default(false),
+  // Their picture, a photo or a short looping video, or null for initials.
+  avatar: AvatarSchema.nullable().default(null),
 });
 export type Account = z.infer<typeof AccountSchema>;
 
@@ -1578,6 +1594,8 @@ export const FeedEntrySchema = z.object({
   id: z.string().uuid(),
   name: z.string().nullable(),
   initials: z.string().nullable(),
+  // Their picture, only ever with their name.
+  avatar: AvatarSchema.nullable().default(null),
   // "2 × Soup" for a covered item; null for a gift of money.
   item: z.string().nullable(),
   placeId: z.string().uuid().nullable(),
@@ -1608,6 +1626,7 @@ export function feedLine(entry: FeedEntry): string {
 // the gift is from a real person who gives: never an email or a full name.
 export const GiverSchema = z.object({
   name: z.string().nullable(),
+  avatar: AvatarSchema.nullable().default(null),
   // When their account was made.
   since: z.string(),
   // Paid gifts so far, and the businesses they have covered items at.

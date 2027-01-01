@@ -61,6 +61,12 @@
           <input type="checkbox" id="feed-show-me" />
           <span>Show my first name and last initial on my gifts here. Off, only a business I cover something at is told.</span>
         </label>
+        <div id="feed-picture-part" class="feed-picture" hidden>
+          <label for="feed-picture">My picture: a photo, or a short video that plays silently in a loop</label>
+          <input id="feed-picture" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" />
+          <button type="button" id="feed-picture-remove" class="btn btn-outline" hidden>Remove my picture</button>
+          <p id="feed-picture-note" class="note" role="status"></p>
+        </div>
       </div>
     </main>
     <footer class="site-footer">

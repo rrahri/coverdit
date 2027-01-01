@@ -4,6 +4,8 @@ import {
   type SignInRequest,
   SignInRequestSchema,
   type SignInResponse,
+  WALL_MEDIA_TYPES,
+  type WallMediaType,
   emailSuggestion,
 } from "@coverdit/shared";
 import { and, eq } from "drizzle-orm";
@@ -31,6 +33,8 @@ import {
   requireUser,
   startUserSession,
 } from "../lib/userAuth";
+import { readAppSettings } from "./appConfig";
+import { forgetFile, looksLike } from "./business";
 
 export const auth = new Hono<UserEnv>();
 
@@ -278,6 +282,58 @@ auth.put("/me", requireUser, async (c) => {
   return c.json(await withPersona(c.env.DATABASE_URL, c.var.user));
 });
 
+// The person's picture: a photo, or a short video that loops silently. The
+// first bytes are checked, never the type the phone claims.
+auth.put("/me/avatar", requireUser, async (c) => {
+  const bucket = c.env.MEDIA;
+  const { wall } = await readAppSettings(c.env.DATABASE_URL);
+  if (!bucket || !wall.avatarsEnabled) {
+    return c.json({ error: "media_off" }, 503);
+  }
+  const type = (c.req.header("content-type") ?? "")
+    .split(";")[0]
+    ?.trim()
+    .toLowerCase() as WallMediaType;
+  const kind = WALL_MEDIA_TYPES[type];
+  if (!kind) return c.json({ error: "media_type_not_allowed" }, 415);
+  const maxBytes =
+    (kind === "photo" ? wall.maxPhotoMb : wall.avatarMaxVideoMb) * 1024 * 1024;
+  const tooBig = () => c.json({ error: "media_too_big", maxBytes, kind }, 413);
+  if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  if (bytes.byteLength > maxBytes) return tooBig();
+  if (bytes.byteLength < 16 || !looksLike(type, bytes)) {
+    return c.json({ error: "media_type_not_allowed" }, 415);
+  }
+  const db = getDb(c.env.DATABASE_URL);
+  const [before] = await db
+    .select({ key: users.avatarKey })
+    .from(users)
+    .where(eq(users.id, c.var.user.id));
+  const key = crypto.randomUUID();
+  await bucket.put(key, bytes, { httpMetadata: { contentType: type } });
+  await db
+    .update(users)
+    .set({ avatarKey: key, avatarType: type })
+    .where(eq(users.id, c.var.user.id));
+  await forgetFile(bucket, before?.key ?? null);
+  return c.json(await withPersona(c.env.DATABASE_URL, c.var.user));
+});
+
+auth.delete("/me/avatar", requireUser, async (c) => {
+  const db = getDb(c.env.DATABASE_URL);
+  const [before] = await db
+    .select({ key: users.avatarKey })
+    .from(users)
+    .where(eq(users.id, c.var.user.id));
+  await db
+    .update(users)
+    .set({ avatarKey: null, avatarType: null })
+    .where(eq(users.id, c.var.user.id));
+  await forgetFile(c.env.MEDIA, before?.key ?? null);
+  return c.json(await withPersona(c.env.DATABASE_URL, c.var.user));
+});
+
 auth.post("/sign-out", async (c) => {
   const token = bearerToken(c);
   if (token) {
@@ -291,9 +347,11 @@ auth.post("/sign-out", async (c) => {
 // Both stores require a way to delete an account from inside the app. Sign-ins and
 // sessions go with it; gifts stay for the books with no link to the person.
 auth.delete("/me", requireUser, async (c) => {
-  await getDb(c.env.DATABASE_URL)
+  const [gone] = await getDb(c.env.DATABASE_URL)
     .delete(users)
-    .where(eq(users.id, c.var.user.id));
+    .where(eq(users.id, c.var.user.id))
+    .returning({ avatarKey: users.avatarKey });
+  await forgetFile(c.env.MEDIA, gone?.avatarKey ?? null);
   logger.info("account_deleted");
   return c.json({ ok: true });
 });

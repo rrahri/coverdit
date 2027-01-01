@@ -26,6 +26,33 @@
         ? `A gift to help someone in ${entry.area}`
         : "A gift to help someone, anywhere";
 
+  // A person's round picture: their photo, their short video playing silently
+  // in a loop, or their initials. Nobody named is a plain heart.
+  function picture(entry) {
+    const box = node("span", {
+      className: `feed-avatar${entry.name ? "" : " is-plain"}`,
+    });
+    if (entry.avatar?.kind === "photo") {
+      box.append(
+        node("img", { src: entry.avatar.url, alt: "", loading: "lazy" }),
+      );
+    } else if (entry.avatar?.kind === "video") {
+      const video = node("video", {
+        src: entry.avatar.url,
+        muted: true,
+        loop: true,
+        playsInline: true,
+        // People who asked for less motion get a still first frame.
+        autoplay: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+      });
+      video.setAttribute("aria-hidden", "true");
+      box.append(video);
+    } else {
+      box.append(entry.initials ?? "♥");
+    }
+    return box;
+  }
+
   let area = null;
 
   function chips(areas) {
@@ -84,11 +111,7 @@
         node(
           "li",
           {},
-          node(
-            "span",
-            { className: `feed-avatar${entry.name ? "" : " is-plain"}` },
-            entry.initials ?? "♥",
-          ),
+          picture(entry),
           node(
             "span",
             { className: "feed-words" },
@@ -117,6 +140,46 @@
     const box = byId("feed-show-me");
     box.checked = Boolean(me.showInFeed);
     byId("feed-choice").hidden = false;
+    // Their picture: a photo, or a short video that loops silently.
+    const file = byId("feed-picture");
+    const note = byId("feed-picture-note");
+    const remove = byId("feed-picture-remove");
+    remove.hidden = !me.avatar;
+    byId("feed-picture-part").hidden = false;
+    const after = (response, done) => {
+      if (response?.ok) {
+        note.textContent = done;
+        return response.json().then((now) => {
+          remove.hidden = !now.avatar;
+          load();
+        });
+      }
+      note.textContent =
+        response?.status === 413
+          ? "That file is too big. Try a shorter video or a smaller photo."
+          : response?.status === 415
+            ? "Use a JPEG, PNG or WebP photo, or an MP4 or MOV video."
+            : "That did not save. Try again.";
+    };
+    file.addEventListener("change", async () => {
+      const chosen = file.files?.[0];
+      if (!chosen) return;
+      note.textContent = "Saving…";
+      const response = await fetch("/auth/me/avatar", {
+        method: "PUT",
+        headers: { ...headers(), "content-type": chosen.type },
+        body: chosen,
+      }).catch(() => null);
+      file.value = "";
+      await after(response, "Your picture is saved.");
+    });
+    remove.addEventListener("click", async () => {
+      const response = await fetch("/auth/me/avatar", {
+        method: "DELETE",
+        headers: headers(),
+      }).catch(() => null);
+      await after(response, "Your picture is removed.");
+    });
     box.addEventListener("change", async () => {
       box.disabled = true;
       const saved = await fetch("/auth/me", {

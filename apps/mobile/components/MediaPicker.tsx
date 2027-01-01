@@ -20,13 +20,17 @@ export function MediaPicker({
   name,
   disabled = false,
   onPick,
+  maxSeconds,
 }: {
+  // The longest video, when it is not an item's: a person's picture is shorter.
+  maxSeconds?: number;
   // What the picture is of, for screen readers.
   name: string;
   disabled?: boolean;
   onPick: (file: PickedMedia) => void;
 }) {
-  const { maxVideoSeconds } = useConfig().config.settings.wall;
+  const { wall } = useConfig().config.settings;
+  const maxVideoSeconds = maxSeconds ?? wall.maxVideoSeconds;
   const [permission, askPermission] = useCameraPermissions();
   const [denied, setDenied] = useState(false);
   const [filming, setFilming] = useState(false);
