@@ -3,6 +3,7 @@ import type {
   GivePlacesResponse,
   MerchantsResponse,
 } from "@coverdit/shared";
+import { pickupOpenAt } from "@coverdit/shared";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { getDb } from "../db/client";
@@ -11,7 +12,7 @@ import type { Env } from "../env";
 import { logoBytes, logoHeaders } from "../lib/logo";
 import { readAppSettings } from "./appConfig";
 import { listCacheControl } from "./siteSettings";
-import { waitingByBusiness } from "./wall";
+import { storedPickup, waitingByBusiness } from "./wall";
 
 // Approved partners that have a pin and have not been hidden, for the public map.
 // A pin says the business is a Coverdit partner. It says nothing about what is on
@@ -33,6 +34,7 @@ export async function listMerchants(c: Context<{ Bindings: Env }>) {
       website: signups.website,
       description: signups.description,
       logoType: signups.logoType,
+      pickup: signups.pickup,
     })
     .from(signups)
     .where(
@@ -49,6 +51,7 @@ export async function listMerchants(c: Context<{ Bindings: Env }>) {
     .limit(2000);
 
   const waiting = await waitingByBusiness(c.env.DATABASE_URL);
+  const now = new Date();
   const body: MerchantsResponse = {
     merchants: rows.map((row) => ({
       id: row.id,
@@ -66,6 +69,7 @@ export async function listMerchants(c: Context<{ Bindings: Env }>) {
       description: row.description,
       logoUrl: row.logoType ? `/partners/${row.id}/logo` : null,
       available: waiting.get(row.id) ?? 0,
+      openNow: pickupOpenAt(storedPickup(row.pickup), now),
     })),
   };
   c.header("Cache-Control", await listCacheControl(c.env.DATABASE_URL));

@@ -30,8 +30,8 @@ import { Txt } from "../../components/Txt";
 import { ApiError, api } from "../../lib/api";
 import { useConfig } from "../../lib/config";
 import { giftLine } from "../../lib/format";
-import { setNeedMode } from "../../lib/needMode";
 import { useSession } from "../../lib/session";
+import { useSide } from "../../lib/side";
 import { shared } from "../../lib/styles";
 
 // The letters for someone with no picture, from the name on their account.
@@ -150,8 +150,10 @@ export default function AccountScreen() {
   const [saving, setSaving] = useState(false);
   // Someone who has given. Tickets are for claiming, so theirs show only when
   // they hold one.
+  const { side, kept, choose } = useSide();
   const giver =
-    giverFocus && Boolean(gifts?.some((gift) => gift.status === "paid"));
+    side === "give" ||
+    (giverFocus && Boolean(gifts?.some((gift) => gift.status === "paid")));
   const [holdsTicket, setHoldsTicket] = useState(false);
   useFocusEffect(
     useCallback(() => {
@@ -236,7 +238,7 @@ export default function AccountScreen() {
         )}
         <View style={shared.grow}>
           <Txt kind="h1">{account.name ?? "You"}</Txt>
-          {wall.handlesEnabled ? (
+          {wall.handlesEnabled && side !== "need" ? (
             <Handle
               key={account.handle ?? ""}
               handle={account.handle}
@@ -258,9 +260,11 @@ export default function AccountScreen() {
           </Txt>
         </PressScale>
       ) : null}
-      {!giver || holdsTicket ? (
+      {side === "need" || !giver || holdsTicket ? (
         <PressScale
-          onPress={() => router.push("/tickets")}
+          onPress={() =>
+            side === "need" ? router.navigate("/held") : router.push("/tickets")
+          }
           accessibilityRole="link"
           style={styles.outline}
         >
@@ -268,8 +272,9 @@ export default function AccountScreen() {
         </PressScale>
       ) : null}
 
-      <Txt kind="h2">Your gifts</Txt>
-      {failed && !gifts ? (
+      {/* Someone here to find something is shown nothing about giving. */}
+      {side === "need" ? null : <Txt kind="h2">Your gifts</Txt>}
+      {side === "need" ? null : failed && !gifts ? (
         <Txt>We couldn't load your gifts. Check your connection.</Txt>
       ) : (
         <SkeletonHandoff loading={gifts === null} rows={2} rowHeight={64}>
@@ -294,7 +299,7 @@ export default function AccountScreen() {
 
       <NotificationsCard business={manages} />
 
-      {wall.feedEnabled ? (
+      {wall.feedEnabled && side !== "need" ? (
         <View style={[shared.card, { gap: 10 }]}>
           <View style={shared.row}>
             <Txt kind="strong" style={shared.grow}>
@@ -328,11 +333,26 @@ export default function AccountScreen() {
       ) : null}
 
       <View style={styles.more}>
-        {giver ? (
+        {side === "need" ? (
           <PressScale
             onPress={() => {
-              setNeedMode(true);
-              router.navigate("/map");
+              void choose("give");
+              router.navigate("/");
+            }}
+            accessibilityRole="link"
+            accessibilityHint="Changes the app to the side for giving"
+            style={styles.line}
+          >
+            <Txt style={shared.grow}>I want to give</Txt>
+            <Txt kind="soft">›</Txt>
+          </PressScale>
+        ) : giver ? (
+          <PressScale
+            onPress={() => {
+              void choose("need");
+              // Kept on the account, home becomes the side for finding
+              // something. Otherwise it lasts while the app is open.
+              router.navigate(kept ? "/" : "/map");
             }}
             accessibilityRole="link"
             style={styles.line}
@@ -341,16 +361,18 @@ export default function AccountScreen() {
             <Txt kind="soft">›</Txt>
           </PressScale>
         ) : null}
-        <PressScale
-          onPress={() => router.push("/business")}
-          accessibilityRole="link"
-          style={styles.line}
-        >
-          <Txt style={shared.grow}>
-            {manages ? "Add another business" : "I have a business"}
-          </Txt>
-          <Txt kind="soft">›</Txt>
-        </PressScale>
+        {side === "need" ? null : (
+          <PressScale
+            onPress={() => router.push("/business")}
+            accessibilityRole="link"
+            style={styles.line}
+          >
+            <Txt style={shared.grow}>
+              {manages ? "Add another business" : "I have a business"}
+            </Txt>
+            <Txt kind="soft">›</Txt>
+          </PressScale>
+        )}
         <PressScale
           onPress={() => void signOut()}
           style={[styles.line, styles.last]}

@@ -6,14 +6,15 @@ import { StyleSheet, View } from "react-native";
 import { Art } from "../../components/Art";
 import { Brand } from "../../components/Brand";
 import { Feed } from "../../components/Feed";
+import { NeedHome } from "../../components/NeedHome";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
 import { api } from "../../lib/api";
 import type { ArtName } from "../../lib/art";
 import { useConfig } from "../../lib/config";
 import { giftLine, usd } from "../../lib/format";
-import { setNeedMode } from "../../lib/needMode";
 import { useSession } from "../../lib/session";
+import { useSide } from "../../lib/side";
 
 function Door({
   title,
@@ -29,11 +30,14 @@ function Door({
   // Whether this door is for finding something for yourself.
   need: boolean;
 }) {
+  const { choose } = useSide();
   return (
     <PressScale
       accessibilityLabel={title}
       onPress={() => {
-        setNeedMode(need);
+        // Kept on the account of someone signed in, so the app opens on
+        // their side from now on.
+        void choose(need ? "need" : "give");
         router.navigate(href);
       }}
       style={[
@@ -129,9 +133,11 @@ export default function Home() {
   // Someone who already has a business goes to it; everyone else to the sign-up.
   const hasBusiness = account?.persona === "business";
   // Someone who has given is here to give: finding help is on their You page.
+  const { side } = useSide();
   const giver =
-    config.settings.wall.giverFocus &&
-    Boolean(gifts?.some((gift) => gift.status === "paid"));
+    side === "give" ||
+    (config.settings.wall.giverFocus &&
+      Boolean(gifts?.some((gift) => gift.status === "paid")));
 
   // Each visit, so a gift just made shows up once Stripe confirms it.
   useFocusEffect(
@@ -153,6 +159,7 @@ export default function Home() {
     }, [account]),
   );
 
+  if (side === "need") return <NeedHome name={account?.name ?? null} />;
   return (
     <Screen>
       <RiseIn>

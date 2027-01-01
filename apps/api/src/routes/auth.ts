@@ -277,10 +277,11 @@ auth.put("/me", requireUser, async (c) => {
     await c.req.json().catch(() => null),
   );
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-  const { showInFeed, handle } = parsed.data;
+  const { showInFeed, handle, intent } = parsed.data;
   const db = getDb(c.env.DATABASE_URL);
   const change: Partial<typeof users.$inferInsert> = {};
   if (showInFeed !== undefined) change.showInFeed = showInFeed;
+  if (intent !== undefined) change.intent = intent;
   if (handle !== undefined) {
     const { wall } = await readAppSettings(c.env.DATABASE_URL);
     if (!wall.handlesEnabled) return c.json({ error: "handles_off" }, 403);

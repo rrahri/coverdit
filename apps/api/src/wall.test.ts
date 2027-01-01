@@ -1030,6 +1030,13 @@ describe("when a business hands items over", () => {
     await save(wallId, owner.token, { days: shutToday, timeZone: "UTC" });
     const wall = await json<Wall>(call(`/merchants/${wallId}/wall`));
     expect(wall.pickup.openNow).toBe(false);
+    // The list of places says so too, for "open for pickup now".
+    const listed = await json<{
+      merchants: { id: string; openNow: boolean }[];
+    }>(call("/merchants"));
+    expect(listed.merchants.find((one) => one.id === wallId)?.openNow).toBe(
+      false,
+    );
     const refused = await claim();
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ error: "pickup_closed" });
@@ -2688,7 +2695,28 @@ describe("the feed", () => {
       token: rosa.token,
       body: { showInFeed: true },
     });
-    expect(await chosen.json()).toMatchObject({ showInFeed: true });
+    expect(await chosen.json()).toMatchObject({
+      showInFeed: true,
+      intent: null,
+    });
+    // What they are here for: asked once, kept, and theirs to change.
+    for (const intent of ["need", "give"]) {
+      const kept = await call("/auth/me", {
+        method: "PUT",
+        token: rosa.token,
+        body: { intent },
+      });
+      expect(await kept.json()).toMatchObject({ intent, showInFeed: true });
+    }
+    expect(
+      (
+        await call("/auth/me", {
+          method: "PUT",
+          token: rosa.token,
+          body: { intent: "business" },
+        })
+      ).status,
+    ).toBe(400);
     const named = await json<Feed>(feed("?area=atlanta,%20ga"));
     expect(named.entries).toEqual([
       expect.objectContaining({ name: "Rosa D.", initials: "RD" }),

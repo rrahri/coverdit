@@ -20,6 +20,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { Art } from "../../components/Art";
 import { BackLink } from "../../components/BackLink";
 import { ItemMedia } from "../../components/ItemMedia";
+import { PlaceLogo } from "../../components/PlaceLogo";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
 import { ApiError, api, mediaUrl } from "../../lib/api";
@@ -33,6 +34,7 @@ import {
   openDirections,
 } from "../../lib/places";
 import { useSession } from "../../lib/session";
+import { useSide } from "../../lib/side";
 import { shared } from "../../lib/styles";
 
 const waiting = (count: number) =>
@@ -105,7 +107,8 @@ export default function Wall() {
     try {
       if (!account) await beGuest();
       await api.claim(item.id);
-      router.push("/tickets");
+      if (side === "need") router.navigate("/held");
+      else router.push("/tickets");
     } catch (err) {
       setProblem(claimProblem(err));
       void load();
@@ -154,7 +157,12 @@ export default function Wall() {
     };
   }, [account, rules.giversCoverOnly]);
   const needMode = useNeedMode();
-  const coverOnly = rules.giversCoverOnly && hasGiven && !needMode;
+  // The side someone chose and kept on their account decides first: giving
+  // shows only Cover, and finding something shows only Claim and no prices.
+  const { side } = useSide();
+  const coverOnly =
+    side === "give" ||
+    (side === null && rules.giversCoverOnly && hasGiven && !needMode);
 
   // The item the buttons act on: the one showing in the carousel.
   const [at, setAt] = useState(0);
@@ -163,12 +171,32 @@ export default function Wall() {
   const canClaim = rules.claimsEnabled && !coverOnly;
   const canCover =
     item !== null &&
+    side !== "need" &&
     canGive &&
     item.active &&
     item.priceCents > 0 &&
     item.coverLeftToday !== 0;
 
   const place = wall?.merchant;
+  const pickupTimes = wall?.pickup.lines.length ? (
+    <View style={shared.notice}>
+      <View style={shared.grow}>
+        <Txt kind="strong">
+          {!wall.pickup.openNow
+            ? "Pickup is closed right now"
+            : !wall.pickup.claimableNow
+              ? `Pickup ends at ${wall.pickup.closesClock} today, too soon to claim now`
+              : wall.pickup.closesClock
+                ? `Pickup: today until ${wall.pickup.closesClock}`
+                : "Pickup"}
+        </Txt>
+        {wall.pickup.lines.map((line) => (
+          <Txt key={line}>{line}</Txt>
+        ))}
+        {wall.pickup.note ? <Txt kind="soft">{wall.pickup.note}</Txt> : null}
+      </View>
+    </View>
+  ) : null;
   return (
     <Screen>
       <BackLink home="/map" />
@@ -194,6 +222,8 @@ export default function Wall() {
         </RiseIn>
       ) : null}
 
+      {/* When to collect matters most to someone about to claim. */}
+      {side === "need" ? pickupTimes : null}
       {failed && !wall ? null : (
         <SkeletonHandoff loading={wall === null} rows={1} rowHeight={320}>
           {item ? (
@@ -207,9 +237,11 @@ export default function Wall() {
                   ) : null}
                   <Txt kind="soft">{waiting(item.available)}</Txt>
                 </View>
-                <Txt kind="h2">
-                  {item.priceCents ? usdShort(item.priceCents) : "Free"}
-                </Txt>
+                {side === "need" ? null : (
+                  <Txt kind="h2">
+                    {item.priceCents ? usdShort(item.priceCents) : "Free"}
+                  </Txt>
+                )}
               </View>
               {problem ? (
                 <Txt style={shared.error} accessibilityLiveRegion="assertive">
@@ -302,27 +334,7 @@ export default function Wall() {
         </RiseIn>
       ) : null}
 
-      {wall?.pickup.lines.length ? (
-        <View style={shared.notice}>
-          <View style={shared.grow}>
-            <Txt kind="strong">
-              {!wall.pickup.openNow
-                ? "Pickup is closed right now"
-                : !wall.pickup.claimableNow
-                  ? `Pickup ends at ${wall.pickup.closesClock} today, too soon to claim now`
-                  : wall.pickup.closesClock
-                    ? `Pickup: today until ${wall.pickup.closesClock}`
-                    : "Pickup"}
-            </Txt>
-            {wall.pickup.lines.map((line) => (
-              <Txt key={line}>{line}</Txt>
-            ))}
-            {wall.pickup.note ? (
-              <Txt kind="soft">{wall.pickup.note}</Txt>
-            ) : null}
-          </View>
-        </View>
-      ) : null}
+      {side === "need" ? null : pickupTimes}
       {place ? (
         <View style={{ gap: 8 }}>
           <Txt kind="h2">About {place.name}</Txt>
@@ -347,23 +359,6 @@ const milesText = (miles: number) =>
   miles < 0.1
     ? "Less than 0.1 miles"
     : `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} ${miles < 1.05 && miles >= 0.95 ? "mile" : "miles"}`;
-
-// The business's own logo, round, or the drawing for its kind of place.
-function PlaceLogo({ place }: { place: Merchant }) {
-  const [broken, setBroken] = useState(false);
-  if (!place.logoUrl || broken) {
-    return <Art name={categoryArt(place)} size={64} />;
-  }
-  return (
-    <Image
-      source={{ uri: mediaUrl(place.logoUrl) }}
-      style={styles.logo}
-      contentFit="contain"
-      accessibilityLabel={`Logo of ${place.name}`}
-      onError={() => setBroken(true)}
-    />
-  );
-}
 
 // The items, one at a time, swiped sideways. It goes round: after the last
 // comes the first again, and before the first the last. One item does not move.
@@ -455,14 +450,6 @@ function Carousel({
 }
 
 const styles = StyleSheet.create({
-  logo: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
   blank: {
     height: 240,
     borderRadius: radius,

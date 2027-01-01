@@ -1,5 +1,13 @@
 import type { Gift } from "@coverdit/shared";
 
+// How much longer a claimed item is held, in words.
+export function heldFor(expiresAt: string, now: number): string {
+  const minutes = Math.ceil((new Date(expiresAt).getTime() - now) / 60_000);
+  if (minutes <= 0) return "Time is up";
+  if (minutes < 60) return `Held for ${minutes} more min`;
+  return `Held for ${Math.floor(minutes / 60)} h ${minutes % 60} min more`;
+}
+
 export const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 // One gift in a line, as the giver's history shows it.
 export const giftLine = (gift: Gift) =>
