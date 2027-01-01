@@ -699,6 +699,9 @@ export const WallSettingsSchema = z.object({
   // see it: anyone, or only people who are signed in.
   feedEnabled: z.boolean().default(true),
   feedAudience: z.enum(["public", "signed_in"]).default("public"),
+  // How the app's Places tab opens. A signed-in person who switches to the
+  // other view gets that one back next time, on the same phone.
+  placesView: z.enum(["list", "map"]).default("list"),
   // Let a person add a picture of themselves: a photo, or a short video that
   // loops silently. It is shown wherever their name is.
   avatarsEnabled: z.boolean().default(true),

@@ -7,10 +7,11 @@ import {
   colors,
   radius,
 } from "@coverdit/ui";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import * as Location from "expo-location";
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Image,
@@ -24,20 +25,25 @@ import { Art } from "../../components/Art";
 import { PartnerMap } from "../../components/PartnerMap";
 import { Txt } from "../../components/Txt";
 import { api, mediaUrl } from "../../lib/api";
+import { useConfig } from "../../lib/config";
 import {
   type Point,
   categoryArt,
   milesBetween,
   openDirections,
 } from "../../lib/places";
+import { useSession } from "../../lib/session";
 
 // Google Maps on Android shows an empty grey box without a key, so offer only the list.
 const HAS_MAP =
   Platform.OS === "ios" || Boolean(Constants.expoConfig?.extra?.androidMaps);
 const VIEWS = [
-  { value: "map", label: "Map" },
   { value: "list", label: "List" },
+  { value: "map", label: "Map" },
 ] as const;
+type PlacesView = (typeof VIEWS)[number]["value"];
+// Where a signed-in person's own choice of view is kept, on this phone.
+const viewKey = (userId: string) => `places-view:${userId}`;
 
 // A place's own logo, or the drawing for its kind of business when it has
 // none or the picture will not load.
@@ -97,7 +103,34 @@ export default function Places() {
   const insets = useSafeAreaInsets();
   const [places, setPlaces] = useState<Merchant[]>([]);
   const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
-  const [view, setView] = useState<"map" | "list">(HAS_MAP ? "map" : "list");
+  const { account } = useSession();
+  const userId = account?.id ?? null;
+  const opensAs = useConfig().config.settings.wall.placesView;
+  // What the person picked while this screen is open; null until they do.
+  const [picked, setPicked] = useState<PlacesView | null>(null);
+  // What a signed-in person picked before, read back from the phone.
+  const [kept, setKept] = useState<PlacesView | null>(null);
+  useEffect(() => {
+    setPicked(null);
+    setKept(null);
+    if (!userId) return;
+    let current = true;
+    AsyncStorage.getItem(viewKey(userId))
+      .then((value) => {
+        if (current && (value === "list" || value === "map")) setKept(value);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [userId]);
+  const view: PlacesView = HAS_MAP ? (picked ?? kept ?? opensAs) : "list";
+  const setView = (next: PlacesView) => {
+    setPicked(next);
+    // Only someone signed in is remembered; anyone else starts fresh.
+    if (userId)
+      void AsyncStorage.setItem(viewKey(userId), next).catch(() => {});
+  };
   const [selected, setSelected] = useState<Merchant | null>(null);
   const [near, setNear] = useState<Point | null>(null);
   const [notice, setNotice] = useState<"denied" | "failed" | null>(null);

@@ -1934,6 +1934,7 @@ async function loadApp() {
   $("app-avatar-mb").value = wall.avatarMaxVideoMb;
   $("app-avatar-seconds").value = wall.avatarMaxVideoSeconds;
   $("app-feed-audience").value = wall.feedAudience;
+  $("app-places-view").value = wall.placesView;
   $("app-giver-focus").checked = wall.giverFocus;
   $("app-cover-hold").value = wall.coverHoldMinutes;
   $("app-guest-hold").value = wall.guestHoldMinutes;
@@ -2006,6 +2007,7 @@ $("app-form").addEventListener("submit", async (event) => {
       avatarMaxVideoMb: number($("app-avatar-mb").value),
       avatarMaxVideoSeconds: number($("app-avatar-seconds").value),
       feedAudience: $("app-feed-audience").value,
+      placesView: $("app-places-view").value,
       giverFocus: $("app-giver-focus").checked,
       coverHoldMinutes: number($("app-cover-hold").value),
       guestHoldMinutes: number($("app-guest-hold").value),
