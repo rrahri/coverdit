@@ -680,6 +680,12 @@ export const WallSettingsSchema = z.object({
   maxItemCents: cents.max(PAYMENT_CEILING_CENTS).default(10_000),
   maxItems: z.number().int().min(1).max(100).default(30),
   maxOwnStock: z.number().int().min(1).max(500).default(50),
+  // Let a business put an item on its wall itself, without a giver covering
+  // it. Off, an item is on a wall only once a giver has covered it.
+  ownStockEnabled: z.boolean().default(false),
+  // For someone who has given: the home screen is about giving, finding help
+  // moves to their You page, and tickets show only when they hold one.
+  giverFocus: z.boolean().default(true),
   // A picture or short video of each item, so nobody has to read to know what it is.
   mediaEnabled: z.boolean().default(true),
   maxPhotoMb: z.number().int().min(1).max(20).default(10),
@@ -742,6 +748,9 @@ export const BusinessSettingsSchema = z.object({
   teamEnabled: z.boolean().default(true),
   // What an employee may do beyond handing over tickets and seeing the times.
   employeesCanChangeStock: z.boolean().default(true),
+  // Show a business who claimed an item, when that person was signed in: the
+  // name and email on their account. A guest is only ever "a guest".
+  claimerDetailsShown: z.boolean().default(true),
   employeesCanChangePickup: z.boolean().default(false),
   // Show a business's admins the money screens: what neighbors paid for, and the
   // payout account. Setting up a payout account needs Stripe Connect, which is
@@ -1431,6 +1440,14 @@ export const WallPermissionsSchema = z.object({
 });
 export type WallPermissions = z.infer<typeof WallPermissionsSchema>;
 
+// Who claimed an item, as the business sees it. Null name and email is a
+// guest, who has no account.
+export const ClaimerSchema = z.object({
+  name: z.string().nullable(),
+  email: z.string().nullable(),
+});
+export type Claimer = z.infer<typeof ClaimerSchema>;
+
 export const ManagedWallSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -1445,14 +1462,30 @@ export const ManagedWallSchema = z.object({
   items: z.array(ManagedItemSchema),
   // When it hands items over. Null is any time it is open.
   pickup: PickupSchema.nullable().default(null),
-  // Items being held for someone right now.
+  // Items being held for someone right now: when each was claimed, when its
+  // ticket runs out, and who claimed it when they were signed in and Coverdit
+  // lets a business see that.
   holds: z.array(
     z.object({
       id: z.string().uuid(),
       itemName: z.string(),
       expiresAt: z.string(),
+      claimedAt: z.string().nullable().default(null),
+      claimer: ClaimerSchema.nullable().default(null),
     }),
   ),
+  // The latest items handed over, newest first.
+  handedOver: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        itemName: z.string(),
+        claimedAt: z.string().nullable(),
+        handedAt: z.string(),
+        claimer: ClaimerSchema.nullable(),
+      }),
+    )
+    .default([]),
 });
 export type ManagedWall = z.infer<typeof ManagedWallSchema>;
 export const ManagedWallsResponseSchema = z.object({

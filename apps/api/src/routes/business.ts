@@ -105,8 +105,8 @@ const requireWall: MiddlewareHandler<WallEnv> = async (c, next) => {
 const allow =
   (what: keyof WallPermissions): MiddlewareHandler<WallEnv> =>
   async (c, next) => {
-    const { business } = await readAppSettings(c.env.DATABASE_URL);
-    if (!permissionsFor(c.var.role, business)[what]) {
+    const { business, wall } = await readAppSettings(c.env.DATABASE_URL);
+    if (!permissionsFor(c.var.role, business, wall.ownStockEnabled)[what]) {
       return c.json({ error: "not_allowed" }, 403);
     }
     await next();
@@ -169,6 +169,10 @@ const requireItem: MiddlewareHandler<ItemEnv> = async (c, next) => {
   c.set("item", item);
   await next();
 };
+
+// How many of the latest hand-overs a business is shown, and how far back.
+const HANDED_SHOWN = 20;
+const HANDED_DAYS = 14;
 
 // Every wall the person manages, with its items and what is being held.
 businessRoutes.get("/", async (c) => {
@@ -251,11 +255,50 @@ businessRoutes.get("/", async (c) => {
       signupId: wallItems.signupId,
       itemName: wallItems.name,
       heldUntil: wallUnits.heldUntil,
+      claimedAt: wallUnits.claimedAt,
+      claimerName: users.name,
+      claimerEmail: users.email,
     })
     .from(wallUnits)
     .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
+    .leftJoin(users, eq(users.id, wallUnits.heldBy))
     .where(and(inArray(wallItems.signupId, ids), unitIsHeld))
     .orderBy(asc(wallUnits.heldUntil));
+  // The latest handed over at each place, for the counter to look back on.
+  const handed = await db
+    .select({
+      id: wallUnits.id,
+      signupId: wallItems.signupId,
+      itemName: wallItems.name,
+      claimedAt: wallUnits.claimedAt,
+      redeemedAt: wallUnits.redeemedAt,
+      claimerName: users.name,
+      claimerEmail: users.email,
+    })
+    .from(wallUnits)
+    .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
+    .leftJoin(users, eq(users.id, wallUnits.heldBy))
+    .where(
+      and(
+        inArray(wallItems.signupId, ids),
+        eq(wallUnits.status, "redeemed"),
+        gt(
+          wallUnits.redeemedAt,
+          new Date(Date.now() - HANDED_DAYS * 86_400_000),
+        ),
+      ),
+    )
+    .orderBy(desc(wallUnits.redeemedAt))
+    .limit(HANDED_SHOWN * Math.max(ids.length, 1));
+  // Who claimed, only when they had an account and Coverdit lets a business
+  // see it. A guest has neither a name nor an email.
+  const claimerOf = (row: {
+    claimerName: string | null;
+    claimerEmail: string | null;
+  }) =>
+    business.claimerDetailsShown && row.claimerEmail
+      ? { name: row.claimerName, email: row.claimerEmail }
+      : null;
 
   // How many of each limited item are left to cover today, on each place's clock.
   const left = new Map<string, number>();
@@ -296,10 +339,11 @@ businessRoutes.get("/", async (c) => {
           id: "item_photo",
           done: own.some((item) => item.mediaKey !== null),
         },
-        kind === "gives_for_free" && {
-          id: "own_stock",
-          done: own.some((item) => item.ownEver > 0),
-        },
+        wallSettings.ownStockEnabled &&
+          kind === "gives_for_free" && {
+            id: "own_stock",
+            done: own.some((item) => item.ownEver > 0),
+          },
         { id: "first_handover", done: own.some((item) => item.redeemed > 0) },
       ];
       const role = roleFrom(place.role);
@@ -307,7 +351,7 @@ businessRoutes.get("/", async (c) => {
         id: place.id,
         name: place.name ?? "",
         role,
-        can: permissionsFor(role, business),
+        can: permissionsFor(role, business, wallSettings.ownStockEnabled),
         kind,
         logoUrl: ownLogoUrl(place),
         checklist: business.checklistEnabled
@@ -336,6 +380,18 @@ businessRoutes.get("/", async (c) => {
             id: hold.id,
             itemName: hold.itemName,
             expiresAt: (hold.heldUntil ?? new Date()).toISOString(),
+            claimedAt: hold.claimedAt?.toISOString() ?? null,
+            claimer: claimerOf(hold),
+          })),
+        handedOver: handed
+          .filter((one) => one.signupId === place.id)
+          .slice(0, HANDED_SHOWN)
+          .map((one) => ({
+            id: one.id,
+            itemName: one.itemName,
+            claimedAt: one.claimedAt?.toISOString() ?? null,
+            handedAt: (one.redeemedAt ?? new Date()).toISOString(),
+            claimer: claimerOf(one),
           })),
       };
     }),

@@ -115,6 +115,10 @@ export default function Home() {
   const [gifts, setGifts] = useState<Gift[] | null>(null);
   // Someone who already has a business goes to it; everyone else to the sign-up.
   const hasBusiness = account?.persona === "business";
+  // Someone who has given is here to give: finding help is on their You page.
+  const giver =
+    config.settings.wall.giverFocus &&
+    Boolean(gifts?.some((gift) => gift.status === "paid"));
 
   // Each visit, so a gift just made shows up once Stripe confirms it.
   useFocusEffect(
@@ -145,8 +149,11 @@ export default function Home() {
         </Txt>
       </RiseIn>
       <RiseIn order={1} style={styles.doors}>
-        <Door dark title="I need something" picture="offer" href="/map" />
-        <Door title="I want to give" picture="gives" href="/give" />
+        {giver ? null : (
+          <Door dark title="I need something" picture="offer" href="/map" />
+        )}
+        {/* Places first, so a giver can search and filter before choosing. */}
+        <Door title="I want to give" picture="gives" href="/map" />
       </RiseIn>
       {account ? (
         <RiseIn order={2}>

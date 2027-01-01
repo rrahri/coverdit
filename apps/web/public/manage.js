@@ -891,8 +891,59 @@
       ),
       form,
       result,
+      el("h3", {}, "Claimed, waiting to be picked up"),
+      wall.holds.length
+        ? el(
+            "ul",
+            { className: "manage-claims" },
+            ...wall.holds.map((hold) =>
+              el(
+                "li",
+                {},
+                el("strong", {}, hold.itemName),
+                el(
+                  "span",
+                  {},
+                  `${hold.claimedAt ? `Claimed ${whenText(hold.claimedAt)}. ` : ""}Pick up by ${whenText(hold.expiresAt)}.`,
+                ),
+                el("span", {}, claimerLine(hold.claimer)),
+              ),
+            ),
+          )
+        : el("p", { className: "note" }, "Nothing is being held right now."),
+      ...((wall.handedOver ?? []).length
+        ? [
+            el("h3", {}, "Handed over lately"),
+            el(
+              "ul",
+              { className: "manage-claims" },
+              ...wall.handedOver.map((one) =>
+                el(
+                  "li",
+                  {},
+                  el("strong", {}, one.itemName),
+                  el("span", {}, `Handed over ${whenText(one.handedAt)}.`),
+                  el("span", {}, claimerLine(one.claimer)),
+                ),
+              ),
+            ),
+          ]
+        : []),
     );
   }
+
+  // A day and time a counter can read at a glance.
+  const whenText = (iso) =>
+    new Date(iso).toLocaleString(undefined, {
+      weekday: "short",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  // Who claimed, when the business is shown that. They still need the code.
+  const claimerLine = (claimer) =>
+    claimer
+      ? `For ${[claimer.name, claimer.email].filter(Boolean).join(", ")}.`
+      : "For a guest, or someone whose details are not shown.";
 
   // ---- Money, for the business's admins ----
   const PAYOUT = {

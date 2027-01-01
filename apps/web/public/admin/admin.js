@@ -1866,6 +1866,7 @@ async function loadApp() {
   $("app-persona-lock").checked = business.businessOnlyWhenSignedIn;
   $("app-team-on").checked = business.teamEnabled;
   $("app-employee-stock").checked = business.employeesCanChangeStock;
+  $("app-claimer-details").checked = business.claimerDetailsShown;
   $("app-employee-pickup").checked = business.employeesCanChangePickup;
   $("app-business-money").checked = business.paymentsEnabled;
   $("app-payouts-on").checked = business.payoutsEnabled;
@@ -1889,6 +1890,8 @@ async function loadApp() {
   $("app-pickup-on").checked = wall.pickupTimesEnforced;
   $("app-last-claim").value = wall.lastClaimMinutes;
   $("app-cover-limits").checked = wall.coverLimitsEnabled;
+  $("app-own-stock").checked = wall.ownStockEnabled;
+  $("app-giver-focus").checked = wall.giverFocus;
   $("app-cover-hold").value = wall.coverHoldMinutes;
   $("app-guest-hold").value = wall.guestHoldMinutes;
   $("app-guest-per-day").value = wall.guestMaxClaimsPerDay;
@@ -1954,6 +1957,8 @@ $("app-form").addEventListener("submit", async (event) => {
       pickupTimesEnforced: $("app-pickup-on").checked,
       lastClaimMinutes: number($("app-last-claim").value),
       coverLimitsEnabled: $("app-cover-limits").checked,
+      ownStockEnabled: $("app-own-stock").checked,
+      giverFocus: $("app-giver-focus").checked,
       coverHoldMinutes: number($("app-cover-hold").value),
       guestHoldMinutes: number($("app-guest-hold").value),
       guestMaxClaimsPerDay: number($("app-guest-per-day").value),
@@ -1971,6 +1976,7 @@ $("app-form").addEventListener("submit", async (event) => {
       businessOnlyWhenSignedIn: $("app-persona-lock").checked,
       teamEnabled: $("app-team-on").checked,
       employeesCanChangeStock: $("app-employee-stock").checked,
+      claimerDetailsShown: $("app-claimer-details").checked,
       employeesCanChangePickup: $("app-employee-pickup").checked,
       paymentsEnabled: $("app-business-money").checked,
       payoutsEnabled: $("app-payouts-on").checked,

@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_APP_SETTINGS } from "@coverdit/shared";
+import { DEFAULT_APP_SETTINGS as SHIPPED_SETTINGS } from "@coverdit/shared";
 import { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -146,6 +146,13 @@ async function business(name: string, approved = true) {
   return row?.id as string;
 }
 
+// These tests fill walls the quick way, from the business's own stock, which
+// an admin has to switch on. One test below checks what happens while it is off.
+const DEFAULT_APP_SETTINGS = {
+  ...SHIPPED_SETTINGS,
+  wall: { ...SHIPPED_SETTINGS.wall, ownStockEnabled: true },
+};
+
 async function saveSettings(wall: object = {}, paymentsOn = true) {
   const value = {
     ...DEFAULT_APP_SETTINGS,
@@ -183,7 +190,16 @@ type Managed = {
       redeemed: number;
       media?: { kind: string; url: string } | null;
     }[];
-    holds: { itemName: string }[];
+    can: { stock: boolean };
+    holds: {
+      itemName: string;
+      claimedAt: string | null;
+      claimer: { name: string | null; email: string | null } | null;
+    }[];
+    handedOver: {
+      itemName: string;
+      claimer: { email: string | null } | null;
+    }[];
   }[];
 };
 type Ticket = { id: string; code: string; itemName: string; expiresAt: string };
@@ -236,6 +252,9 @@ beforeEach(async () => {
   await db.delete(schema.signups);
   await db.delete(schema.users);
   await db.delete(schema.settings);
+  await db
+    .insert(schema.settings)
+    .values({ key: "app", value: DEFAULT_APP_SETTINGS });
   await db.delete(schema.stripeEvents);
   files.clear();
   sent.length = 0;
@@ -544,7 +563,18 @@ describe("claiming", () => {
     const managed = await json<Managed>(
       call("/business", { token: owner.token }),
     );
-    expect(managed.walls[0]?.holds).toMatchObject([{ itemName: "Soup" }]);
+    // The business sees what was claimed, until when, and who by, since Ana
+    // was signed in. It is never sent the code itself.
+    expect(managed.walls[0]?.holds).toMatchObject([
+      {
+        itemName: "Soup",
+        expiresAt: ticket.expiresAt,
+        claimer: { email: "ana@example.org" },
+      },
+    ]);
+    expect(managed.walls[0]?.holds[0]?.claimedAt).toBeTruthy();
+    expect(JSON.stringify(managed)).not.toContain(ticket.code);
+    expect(managed.walls[0]?.handedOver).toEqual([]);
     expect(managed.walls[0]?.items[0]).toMatchObject({ held: 1, available: 1 });
 
     const redeem = (code: string, token = owner.token) =>
@@ -575,6 +605,54 @@ describe("claiming", () => {
       (await json<Managed>(call("/business", { token: owner.token }))).walls[0]
         ?.items[0],
     ).toMatchObject({ held: 0, redeemed: 1, available: 1 });
+    // Handed over, it moves to the latest hand-overs with the same details.
+    const after = (
+      await json<Managed>(call("/business", { token: owner.token }))
+    ).walls[0];
+    expect(after?.holds).toEqual([]);
+    expect(after?.handedOver).toMatchObject([
+      { itemName: "Soup", claimer: { email: "ana@example.org" } },
+    ]);
+    // A guest is never named, and an admin can switch the details off.
+    const guest = { "x-coverdit-guest": "g".repeat(40) };
+    expect((await call(claim, { method: "POST", headers: guest })).status).toBe(
+      201,
+    );
+    expect(
+      (await json<Managed>(call("/business", { token: owner.token }))).walls[0]
+        ?.holds,
+    ).toMatchObject([{ itemName: "Soup", claimer: null }]);
+    await db.delete(schema.settings);
+    await db.insert(schema.settings).values({
+      key: "app",
+      value: {
+        ...DEFAULT_APP_SETTINGS,
+        business: {
+          ...DEFAULT_APP_SETTINGS.business,
+          claimerDetailsShown: false,
+        },
+      },
+    });
+    expect(
+      (await json<Managed>(call("/business", { token: owner.token }))).walls[0]
+        ?.handedOver,
+    ).toMatchObject([{ itemName: "Soup", claimer: null }]);
+  });
+
+  it("puts an item on a wall only when a giver covers it, unless an admin allows more", async () => {
+    const { owner, addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 500 });
+    // As shipped: a business cannot fill its own wall.
+    await db.delete(schema.settings);
+    expect((await stock(soup, 2)).status).toBe(403);
+    const mine = (
+      await json<Managed>(call("/business", { token: owner.token }))
+    ).walls[0];
+    expect(mine?.can.stock).toBe(false);
+    expect(mine?.items[0]).toMatchObject({ available: 0, ownStock: 0 });
+    // An admin can let businesses do it again.
+    await saveSettings();
+    expect((await stock(soup, 2)).status).toBe(200);
   });
 
   it("stops at the admin's limits and when nothing is left", async () => {
@@ -933,18 +1011,34 @@ describe("when a business hands items over", () => {
     expect((await claim()).status).toBe(201);
 
     await save(wallId, owner.token, { days: shutToday, timeZone: "UTC" });
-    await db.insert(schema.settings).values({
-      key: "app",
-      value: {
-        ...DEFAULT_APP_SETTINGS,
-        wall: {
-          ...DEFAULT_APP_SETTINGS.wall,
-          pickupTimesEnforced: false,
-          maxActiveTickets: 5,
-          maxClaimsPerDay: 5,
+    await db
+      .insert(schema.settings)
+      .values({
+        key: "app",
+        value: {
+          ...DEFAULT_APP_SETTINGS,
+          wall: {
+            ...DEFAULT_APP_SETTINGS.wall,
+            pickupTimesEnforced: false,
+            maxActiveTickets: 5,
+            maxClaimsPerDay: 5,
+          },
         },
-      },
-    });
+      })
+      .onConflictDoUpdate({
+        target: schema.settings.key,
+        set: {
+          value: {
+            ...DEFAULT_APP_SETTINGS,
+            wall: {
+              ...DEFAULT_APP_SETTINGS.wall,
+              pickupTimesEnforced: false,
+              maxActiveTickets: 5,
+              maxClaimsPerDay: 5,
+            },
+          },
+        },
+      });
     expect((await claim()).status).toBe(201);
   });
 
@@ -2062,6 +2156,7 @@ describe("a business getting started", () => {
 
   it("sends no code when an admin has switched that off", async () => {
     const cookie = await adminCookie();
+    await db.delete(schema.settings);
     await db.insert(schema.settings).values({
       key: "app",
       value: {
@@ -2113,6 +2208,7 @@ describe("a business getting started", () => {
   });
 
   it("sends no code with the first email when an admin has switched that off", async () => {
+    await db.delete(schema.settings);
     await db.insert(schema.settings).values({
       key: "app",
       value: {

@@ -442,6 +442,8 @@
                 <label for="app-last-claim">Stop taking claims this many minutes before a business's pickup ends for the day (0 to 120). A ticket never lasts past the end of pickup</label>
                 <input id="app-last-claim" type="text" inputmode="numeric" maxlength="3" autocomplete="off" />
               </div>
+              <label class="switch"><input type="checkbox" id="app-own-stock" /> Let a business put items on its own wall without a giver covering them. Off, an item is on a wall only once a giver has covered it</label>
+              <label class="switch"><input type="checkbox" id="app-giver-focus" /> For someone who has given, put "I need something" and tickets on their You page instead of the home screen</label>
               <label class="switch"><input type="checkbox" id="app-cover-limits" /> Let a business set how many of an item givers may cover in a day</label>
               <div class="field">
                 <label for="app-cover-hold">Minutes a place in that day's limit is kept for a giver who has started paying (1 to 120)</label>
@@ -504,6 +506,7 @@
               </p>
               <label class="switch"><input type="checkbox" id="app-persona-lock" /> Someone who works at a business sees only the business side of the app once signed in. Off lets them also give and claim as a neighbor</label>
               <label class="switch"><input type="checkbox" id="app-team-on" /> Let a business's admins add employees and other admins themselves</label>
+              <label class="switch"><input type="checkbox" id="app-claimer-details" /> Show a business the name and email of a signed-in person who claimed an item. A guest is never named</label>
               <label class="switch"><input type="checkbox" id="app-employee-stock" /> Let employees put the business's own items on the wall and take them down</label>
               <label class="switch"><input type="checkbox" id="app-employee-pickup" /> Let employees change the pickup times</label>
               <label class="switch"><input type="checkbox" id="app-business-money" /> Show a business's admins the money screens: what neighbors paid for, and the payout account. Payouts themselves are not switched on yet</label>
