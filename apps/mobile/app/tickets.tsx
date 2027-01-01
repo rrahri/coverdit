@@ -11,6 +11,7 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { BackLink } from "../components/BackLink";
+import { LoadFailed } from "../components/LoadFailed";
 import { Screen } from "../components/Screen";
 import { PickedUpList, PickupTime } from "../components/TicketExtras";
 import { Txt } from "../components/Txt";
@@ -112,7 +113,10 @@ export function TicketsScreen({ tab = false }: { tab?: boolean }) {
       <Txt kind="h1">Your tickets</Txt>
       {problem ? <Txt style={shared.error}>{problem}</Txt> : null}
       {failed && !tickets ? (
-        <Txt>We couldn't load your tickets. Check your connection.</Txt>
+        <LoadFailed
+          message="We couldn't load your tickets. Check your connection."
+          onRetry={load}
+        />
       ) : (
         <SkeletonHandoff loading={tickets === null} rows={1} rowHeight={220}>
           {tickets?.length ? (

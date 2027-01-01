@@ -643,6 +643,15 @@
                 <input id="app-splash-max" type="text" inputmode="decimal" maxlength="4" autocomplete="off" />
               </div>
 
+              <h2>While things load</h2>
+              <label class="switch"><input type="checkbox" id="app-soft-pictures" /> A picture holds its place with a soft shape, then clears from a blur when it arrives, in the app and on the website</label>
+              <label class="switch"><input type="checkbox" id="app-optimistic-thanks" /> In the app, a thank-you shows as sent at once, and is taken back if it did not send</label>
+              <label class="switch"><input type="checkbox" id="app-retry-on" /> When tickets, places, a wall or the website's Feed do not load, count down and try again without being asked, waiting twice as long each time</label>
+              <div class="field">
+                <label for="app-retry-seconds">The first wait before trying again, in seconds (3 to 30)</label>
+                <input id="app-retry-seconds" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
+              </div>
+
               <h2>Movement</h2>
               <p class="note">These apply to the app and the website. A person whose phone or computer asks for less movement always gets none.</p>
               <label class="switch"><input type="checkbox" id="app-motion-on" /> Animate buttons, tabs and amounts. Off stops all movement, in the app and on the website</label>

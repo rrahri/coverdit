@@ -364,6 +364,8 @@ describe("site settings and the activity log", () => {
         speed: number;
         style: string;
         holdToCreate: boolean;
+        softPictures: boolean;
+        retrySeconds: number;
       };
     };
     const site = async () =>
@@ -373,6 +375,8 @@ describe("site settings and the activity log", () => {
       speed: 1,
       style: "standard",
       holdToCreate: true,
+      softPictures: true,
+      retrySeconds: 5,
     });
     const saved = (await (
       await call("/admin/api/app-settings", { cookie })
@@ -393,6 +397,8 @@ describe("site settings and the activity log", () => {
       speed: 1.5,
       style: "lively",
       holdToCreate: true,
+      softPictures: true,
+      retrySeconds: 5,
     });
     // The switch for all movement stops the website's too.
     expect((await put({ enabled: false, webEnabled: true })).status).toBe(200);

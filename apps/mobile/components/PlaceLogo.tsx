@@ -1,10 +1,10 @@
 import type { Merchant } from "@coverdit/shared";
 import { colors } from "@coverdit/ui";
-import { Image } from "expo-image";
 import { useState } from "react";
 import { mediaUrl } from "../lib/api";
 import { categoryArt } from "../lib/places";
 import { Art } from "./Art";
+import { SoftImage } from "./SoftImage";
 
 // The business's own logo, round, or the drawing for its kind of place.
 export function PlaceLogo({
@@ -16,7 +16,7 @@ export function PlaceLogo({
     return <Art name={categoryArt(place)} size={size} />;
   }
   return (
-    <Image
+    <SoftImage
       source={{ uri: mediaUrl(place.logoUrl) }}
       style={{
         width: size,

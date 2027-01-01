@@ -85,9 +85,14 @@
       );
     } catch {
       byId("feed-skeleton").hidden = true;
-      status.textContent = "That did not load. Check your connection.";
+      window.coverditRetry(
+        status,
+        "That did not load. Check your connection.",
+        load,
+      );
       return;
     }
+    delete status.dataset.tries;
     byId("feed-skeleton").hidden = true;
     if (response.status === 401) {
       byId("feed-list").replaceChildren();
