@@ -23,8 +23,10 @@ import {
   wallUnits,
 } from "../db/schema";
 import type { Env } from "../env";
+import { emailBusiness } from "../lib/businessMail";
 import { coverLeft, coveredToday } from "../lib/coverLimit";
 import { sendEmail } from "../lib/email";
+import { businessCovered } from "../lib/emails/businessNotice";
 import { giftReceipt } from "../lib/emails/giftReceipt";
 import { logger } from "../lib/logger";
 import { pushToManagers } from "../lib/push";
@@ -414,7 +416,7 @@ export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
   // Tell the business, so it knows something is waiting to be handed over,
   // and who covered it while Coverdit lets a business see that.
   if (!item) return;
-  const { business } = await readAppSettings(env.DATABASE_URL);
+  const { business, notifications } = await readAppSettings(env.DATABASE_URL);
   const [who] =
     business.giverDetailsShown && row.user_id
       ? await db
@@ -428,6 +430,17 @@ export async function markGiftPaid(env: Env, intent: Stripe.PaymentIntent) {
     body: `${row.quantity ?? 1} × ${item.name} is now waiting on your wall.`,
     url: "/manage",
   });
+  // The same by email, for a business without the app or with notifications off.
+  if (notifications.coveredEmailToBusiness) {
+    await emailBusiness(env, item.signupId, (to) =>
+      businessCovered({
+        ...to,
+        itemName: item.name,
+        quantity: row.quantity ?? 1,
+        giver: shortName(who?.name),
+      }),
+    );
+  }
 }
 
 export async function markGiftRefunded(env: Env, charge: Stripe.Charge) {

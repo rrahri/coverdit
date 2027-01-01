@@ -33,7 +33,9 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { getDb } from "../db/client";
 import { gifts, signups, thanks, wallItems, wallUnits } from "../db/schema";
 import type { Env } from "../env";
+import { emailBusiness } from "../lib/businessMail";
 import { coverLeft, coveredToday } from "../lib/coverLimit";
+import { businessClaimed } from "../lib/emails/businessNotice";
 import { sha256Hex } from "../lib/passwords";
 import { afterResponse, pushToManagers, pushToUsers } from "../lib/push";
 import { currentUser } from "../lib/userAuth";
@@ -369,6 +371,27 @@ function clockIn(timeZone: string | undefined, when: Date): string | null {
   }
 }
 
+// Tells the people who run the business by email, beside the push. It never
+// says who claimed, and never throws.
+async function claimEmail(
+  env: Env,
+  signupId: string,
+  details: {
+    itemName: string;
+    collectBy: string | null;
+    pickupTime: string | null;
+    timeChosen: boolean;
+  },
+): Promise<void> {
+  const { notifications } = await readAppSettings(env.DATABASE_URL).catch(
+    () => ({ notifications: null }),
+  );
+  if (!notifications?.claimEmailToBusiness) return;
+  await emailBusiness(env, signupId, (to) =>
+    businessClaimed({ ...to, ...details }),
+  );
+}
+
 export const wallRoutes = new Hono<ClaimEnv>();
 
 // Claims one waiting item and holds it for a while. Nobody is asked why they need
@@ -494,11 +517,19 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
   // Tell the business someone is on their way. It never says who.
   await afterResponse(
     c,
-    pushToManagers(c.env, "claimToBusiness", item.signupId, {
-      title: "Someone claimed an item",
-      body: `${item.name}. They have ${Math.max(1, Math.round((heldUntil.getTime() - Date.now()) / 60_000))} minutes to pick it up.`,
-      url: "/manage",
-    }),
+    Promise.all([
+      pushToManagers(c.env, "claimToBusiness", item.signupId, {
+        title: "Someone claimed an item",
+        body: `${item.name}. They have ${Math.max(1, Math.round((heldUntil.getTime() - Date.now()) / 60_000))} minutes to pick it up.`,
+        url: "/manage",
+      }),
+      claimEmail(c.env, item.signupId, {
+        itemName: item.name,
+        collectBy: clockIn(pickup?.timeZone, heldUntil),
+        pickupTime: null,
+        timeChosen: false,
+      }),
+    ]).then(() => undefined),
   );
   return c.json(ticket, 201);
 });
@@ -602,13 +633,21 @@ ticketRoutes.put("/:id/pickup-time", requireClaimer, async (c) => {
   // It never says who.
   await afterResponse(
     c,
-    pushToManagers(c.env, "claimToBusiness", ticket.merchantId, {
-      title: "A pickup time was chosen",
-      body: clock
-        ? `${ticket.itemName}: they plan to collect it around ${clock}.`
-        : `${ticket.itemName}: they said when they plan to collect it.`,
-      url: "/manage",
-    }),
+    Promise.all([
+      pushToManagers(c.env, "claimToBusiness", ticket.merchantId, {
+        title: "A pickup time was chosen",
+        body: clock
+          ? `${ticket.itemName}: they plan to collect it around ${clock}.`
+          : `${ticket.itemName}: they said when they plan to collect it.`,
+        url: "/manage",
+      }),
+      claimEmail(c.env, ticket.merchantId, {
+        itemName: ticket.itemName,
+        collectBy: clockIn(pickup?.timeZone, heldUntil),
+        pickupTime: clock,
+        timeChosen: true,
+      }),
+    ]).then(() => undefined),
   );
   const [after] = await ticketsOf(c.env.DATABASE_URL, claimer, id);
   return c.json(after ?? ticket);
