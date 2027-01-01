@@ -940,6 +940,18 @@ export const AppSettingsSchema = z.object({
       followUpsPerDay: z.number().int().min(1).max(25).default(10),
     })
     .default({}),
+  // Signing in with an email and a password.
+  signIn: z
+    .object({
+      // "Forgot your password?" on the website: a link by email to choose a new
+      // one, only for an account that already has a password.
+      passwordResetEnabled: z.boolean().default(true),
+      // How long the link works.
+      resetMinutes: z.number().int().min(10).max(1440).default(60),
+      // The most links one account is sent in a day.
+      resetsPerDay: z.number().int().min(1).max(10).default(3),
+    })
+    .default({}),
   motion: z
     .object({
       enabled: z.boolean().default(true),
@@ -975,6 +987,8 @@ export const SiteMotionSchema = z.object({
   softPictures: z.boolean(),
   // How long the Feed page waits before trying again. 0 means it does not.
   retrySeconds: z.number(),
+  // Whether the menu offers "Forgot your password?".
+  passwordReset: z.boolean(),
 });
 export type SiteMotion = z.infer<typeof SiteMotionSchema>;
 export type AppSettings = z.infer<typeof AppSettingsSchema>;
@@ -1915,6 +1929,14 @@ export const RedeemInviteRequestSchema = z.object({
   password: z.string().min(PASSWORD_MIN).max(200),
 });
 export type RedeemInviteRequest = z.infer<typeof RedeemInviteRequestSchema>;
+// Asking for a link to choose a new password, and using it.
+export const ForgotPasswordRequestSchema = z.object({ email });
+export const ResetPasswordRequestSchema = z.object({
+  token: z.string().min(20).max(200),
+  password: z.string().min(PASSWORD_MIN).max(200),
+});
+export const resetLink = (token: string) =>
+  `https://coverdit.org/reset?t=${encodeURIComponent(token)}`;
 export const WallManagerSchema = z.object({
   userId: z.string().uuid(),
   email: z.string(),
