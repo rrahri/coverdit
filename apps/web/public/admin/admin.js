@@ -1341,10 +1341,108 @@ async function loadGiftPlaces() {
   return giftPlaces ?? [];
 }
 
-const fillSelect = (select, options) =>
+const fillSelect = (select, options) => {
   select.replaceChildren(
     ...options.map(([value, label]) => el("option", { value }, label)),
   );
+  brandSelect(select);
+};
+
+// Draws a list of choices in Coverdit's own look in place of the browser's
+// drop-down. The real <select> stays, hidden, as what the form reads, and
+// hears "change" as before. The list opens in the page's flow, so a dialog
+// never cuts it off.
+function brandSelect(select) {
+  let box = select.nextElementSibling;
+  if (!box?.classList.contains("pick")) {
+    box = el("div", { className: "pick" });
+    select.after(box);
+    select.classList.add("sr-only");
+    select.tabIndex = -1;
+    select.setAttribute("aria-hidden", "true");
+  }
+  const label = document.querySelector(`label[for="${select.id}"]`);
+  const button = el("button", { type: "button", className: "pick-button" });
+  button.setAttribute("aria-haspopup", "listbox");
+  const list = el("ul", { className: "pick-list", hidden: true });
+  list.setAttribute("role", "listbox");
+  if (label) list.setAttribute("aria-label", label.textContent);
+  const rows = [...select.options].map((option) => {
+    const row = el("li", { tabIndex: -1 }, option.textContent);
+    row.setAttribute("role", "option");
+    row.dataset.value = option.value;
+    return row;
+  });
+  list.append(...rows);
+  const show = () => {
+    const text = select.selectedOptions[0]?.textContent ?? "";
+    button.textContent = text;
+    button.setAttribute(
+      "aria-label",
+      label ? `${label.textContent}: ${text}` : text,
+    );
+    for (const row of rows) {
+      row.setAttribute(
+        "aria-selected",
+        String(row.dataset.value === select.value),
+      );
+    }
+  };
+  const open = (on) => {
+    list.hidden = !on;
+    button.setAttribute("aria-expanded", String(on));
+    if (on) {
+      (
+        rows.find((row) => row.dataset.value === select.value) ?? rows[0]
+      )?.focus();
+    }
+  };
+  const choose = (row) => {
+    select.value = row.dataset.value;
+    show();
+    open(false);
+    button.focus();
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  button.addEventListener("click", () => open(list.hidden));
+  button.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      open(true);
+    }
+  });
+  list.addEventListener("click", (event) => {
+    const row = event.target.closest("li");
+    if (row) choose(row);
+  });
+  list.addEventListener("keydown", (event) => {
+    const at = rows.indexOf(document.activeElement);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      rows[
+        Math.max(
+          0,
+          Math.min(rows.length - 1, at + (event.key === "ArrowDown" ? 1 : -1)),
+        )
+      ]?.focus();
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      if (rows[at]) choose(rows[at]);
+    } else if (event.key === "Escape") {
+      // Closes the list, not the whole form.
+      event.preventDefault();
+      event.stopPropagation();
+      open(false);
+      button.focus();
+    }
+  });
+  box.replaceChildren(button, list);
+  button.setAttribute("aria-expanded", "false");
+  show();
+  if (label) label.onclick = () => button.focus();
+}
+const focusPick = (select) =>
+  select.nextElementSibling?.querySelector(".pick-button")?.focus();
 
 // Puts items on a business's wall, paid for from one tile's gifts.
 async function coverAtBusiness(one) {
@@ -1437,7 +1535,7 @@ async function coverAtBusiness(one) {
     $("cover-cancel").onclick = () => done(null);
     box.onclose = () => done(null);
     box.showModal();
-    $("cover-place").focus();
+    focusPick($("cover-place"));
   });
   if (!answer) return;
   const result = await api("/gifts/apply-business", {
@@ -1500,7 +1598,7 @@ async function moveGift(gift) {
     $("city-cancel").onclick = () => done(null);
     box.onclose = () => done(null);
     box.showModal();
-    $("city-choice").focus();
+    focusPick($("city-choice"));
   });
   if (!area) return;
   // The list names a city as "City, ST".
