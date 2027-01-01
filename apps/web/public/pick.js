@@ -22,6 +22,13 @@
         if (!box.contains(event.relatedTarget)) box.closePick?.();
       });
       select.setAttribute("aria-hidden", "true");
+      // A page that sends focus to the select, as a form does for a missing
+      // answer, lands on the button instead.
+      select.addEventListener("focus", () =>
+        box.querySelector(".pick-button")?.focus(),
+      );
+      // A value the browser fills in itself shows too.
+      select.addEventListener("change", () => select.showPick?.());
     }
     const label = select.id
       ? document.querySelector(`label[for="${select.id}"]`)
@@ -67,11 +74,31 @@
       button.focus();
       select.dispatchEvent(new Event("change", { bubbles: true }));
     };
+    // Typing the start of a choice goes to it, as the browser's list does.
+    let typed = "";
+    let typedAt = 0;
+    const seek = (event) => {
+      if (event.key.length !== 1 || event.key === " ") return false;
+      if (event.ctrlKey || event.metaKey || event.altKey) return false;
+      const now = Date.now();
+      typed = (now - typedAt > 700 ? "" : typed) + event.key.toLowerCase();
+      typedAt = now;
+      const row = rows.find((r) =>
+        r.textContent.trim().toLowerCase().startsWith(typed),
+      );
+      if (row) {
+        if (list.hidden) open(true);
+        row.focus();
+      }
+      return true;
+    };
     button.addEventListener("click", () => open(list.hidden));
     button.addEventListener("keydown", (event) => {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         open(true);
+      } else if (seek(event)) {
+        event.preventDefault();
       }
     });
     list.addEventListener("click", (event) => {
@@ -100,6 +127,11 @@
         event.stopPropagation();
         open(false);
         button.focus();
+      } else if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        rows.at(event.key === "Home" ? 0 : -1)?.focus();
+      } else if (seek(event)) {
+        event.preventDefault();
       }
     });
     box.closePick = () => open(false);

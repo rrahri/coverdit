@@ -464,6 +464,7 @@ fetch(
         $("category").append(el("option", { value }, label));
       }
     }
+    window.coverditPick?.($("category"));
     refresh();
   })
   .catch(() => {

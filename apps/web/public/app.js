@@ -65,6 +65,10 @@ const MESSAGES = {
 const form = document.getElementById("signup-form");
 if (form) {
   const fields = document.getElementById("signup-fields");
+  // The form's drop-downs in Coverdit's own look. See pick.js.
+  for (const select of form.querySelectorAll("select")) {
+    window.coverditPick?.(select);
+  }
   const title = document.getElementById("signup-title");
   const lede = document.getElementById("signup-lede");
   const button = form.querySelector("button[type=submit]");
