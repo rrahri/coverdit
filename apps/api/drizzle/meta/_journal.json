@@ -295,6 +295,13 @@
       "when": 1798788008506,
       "tag": "0041_misty_kree",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798823289961,
+      "tag": "0042_tearful_liz_osborn",
+      "breakpoints": true
     }
   ]
 }

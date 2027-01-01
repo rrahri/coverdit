@@ -49,7 +49,7 @@ export async function getSiteSettings(c: Context<{ Bindings: Env }>) {
     ),
   };
   // How the website moves is the admin's, kept with the app's settings.
-  const { motion, loading } = await readAppSettings(c.env.DATABASE_URL);
+  const { motion, loading, signIn } = await readAppSettings(c.env.DATABASE_URL);
   const moves: SiteMotion = {
     enabled: motion.enabled && motion.webEnabled,
     speed: motion.speed,
@@ -57,6 +57,7 @@ export async function getSiteSettings(c: Context<{ Bindings: Env }>) {
     holdToCreate: motion.holdToCreate,
     softPictures: loading.softPictures,
     retrySeconds: loading.retryCountdown ? loading.retrySeconds : 0,
+    passwordReset: signIn.passwordResetEnabled,
   };
   c.header("Cache-Control", "public, max-age=60");
   return c.json({ ...body, motion: moves });

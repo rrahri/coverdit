@@ -1906,6 +1906,8 @@ const APP_FIELDS = [
   ["welcome.videoUrl", "the video address (it must start with https://)"],
   ["loading.maxMs", "the longest wait (0 to 6 seconds)"],
   ["motion.speed", "the length of animations (0.5 to 2)"],
+  ["signIn.resetMinutes", "how long the password link works (10 to 1440)"],
+  ["signIn.resetsPerDay", "the most password links in a day (1 to 10)"],
   ["loading.retrySeconds", "the first wait before trying again (3 to 30)"],
 ];
 
@@ -1914,8 +1916,16 @@ let savedWall = {};
 async function loadApp() {
   const result = await api("/app-settings");
   if (!result.ok) return;
-  const { payments, wall, business, welcome, loading, motion, notifications } =
-    result.data;
+  const {
+    payments,
+    wall,
+    business,
+    welcome,
+    loading,
+    motion,
+    notifications,
+    signIn,
+  } = result.data;
   $("app-push-on").checked = notifications.enabled;
   $("app-push-claim").checked = notifications.claimToBusiness;
   $("app-push-covered").checked = notifications.coveredToBusiness;
@@ -2013,6 +2023,9 @@ async function loadApp() {
   $("app-retry-seconds").value = loading.retrySeconds;
   $("app-splash-length").value = loading.logoMs / 1000;
   $("app-splash-max").value = loading.maxMs / 1000;
+  $("app-reset-on").checked = signIn.passwordResetEnabled;
+  $("app-reset-minutes").value = signIn.resetMinutes;
+  $("app-resets-per-day").value = signIn.resetsPerDay;
   $("app-motion-on").checked = motion.enabled;
   $("app-haptics-on").checked = motion.haptics;
   $("app-motion-web").checked = motion.webEnabled;
@@ -2146,6 +2159,11 @@ $("app-form").addEventListener("submit", async (event) => {
       retrySeconds: Number($("app-retry-seconds").value.trim() || Number.NaN),
       logoMs: logoSeconds === null ? null : Math.round(logoSeconds * 1000),
       maxMs: seconds === null ? null : Math.round(seconds * 1000),
+    },
+    signIn: {
+      passwordResetEnabled: $("app-reset-on").checked,
+      resetMinutes: Number($("app-reset-minutes").value.trim() || Number.NaN),
+      resetsPerDay: Number($("app-resets-per-day").value.trim() || Number.NaN),
     },
     motion: {
       enabled: $("app-motion-on").checked,

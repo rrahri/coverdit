@@ -83,6 +83,7 @@
     hold: true,
     soft: true,
     retry: 5,
+    reset: true,
   };
   const applyMotion = (motion) => {
     if (!motion || typeof motion !== "object") return;
@@ -93,6 +94,7 @@
       : "standard";
     moves.hold = motion.holdToCreate !== false;
     moves.soft = motion.softPictures !== false;
+    moves.reset = motion.passwordReset !== false;
     const retry = Number(motion.retrySeconds ?? 5);
     moves.retry = retry >= 0 && retry <= 30 ? retry : 5;
     root.classList.toggle("motion-off", !moves.enabled);
@@ -357,6 +359,89 @@
     });
   };
 
+  // "Forgot your password?": an email address, and a link sent to it.
+  let forgetting = false;
+  const forgotPart = () => {
+    const email = make("input", {
+      id: "menu-email",
+      type: "email",
+      autocomplete: "email",
+    });
+    const error = make("p", { className: "form-error", hidden: true });
+    error.setAttribute("role", "alert");
+    const go = make(
+      "button",
+      { type: "submit", className: "btn btn-navy" },
+      "Email me a link",
+    );
+    const back = make(
+      "button",
+      { type: "button", className: "btn-link" },
+      "Back to sign in",
+    );
+    back.addEventListener("click", () => {
+      forgetting = false;
+      renderAccount();
+      document.getElementById("menu-email")?.focus();
+    });
+    const form = make(
+      "form",
+      { noValidate: true },
+      make("h2", {}, "Forgot your password?"),
+      make(
+        "p",
+        { className: "menu-ask" },
+        "Enter your email and we will send a link to choose a new one.",
+      ),
+      make(
+        "div",
+        { className: "field" },
+        make("label", { htmlFor: "menu-email" }, "Email"),
+        email,
+      ),
+      error,
+      go,
+      back,
+    );
+    const fail = (text) => {
+      error.textContent = text;
+      error.hidden = false;
+    };
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      const address = email.value.trim().toLowerCase();
+      const problem = window.coverditEmailProblem(address, false);
+      if (problem) return fail(problem);
+      go.disabled = true;
+      let status = 0;
+      try {
+        const response = await fetch("/auth/forgot", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: address }),
+        });
+        status = response.status;
+      } catch {}
+      go.disabled = false;
+      if (status === 503) {
+        return fail(
+          "We cannot send that link right now. Write to us and we will help.",
+        );
+      }
+      if (status !== 200) return fail("That did not send. Please try again.");
+      // The same words whether or not the address has an account.
+      const sent = make(
+        "p",
+        { className: "menu-ask" },
+        `If ${address} has a Coverdit password, a link is on its way. It works once, for a short time. Check your spam folder too.`,
+      );
+      sent.setAttribute("role", "status");
+      form.replaceChildren(make("h2", {}, "Check your email"), sent, back);
+    });
+    return form;
+  };
+
   const signedOutPart = () => {
     const email = make("input", {
       id: "menu-email",
@@ -420,6 +505,19 @@
       again.value = typed;
       again.focus();
     });
+    const forgot = make(
+      "button",
+      { type: "button", className: "btn-link" },
+      "Forgot your password?",
+    );
+    forgot.addEventListener("click", () => {
+      forgetting = true;
+      const typed = email.value;
+      renderAccount();
+      const again = document.getElementById("menu-email");
+      again.value = typed;
+      again.focus();
+    });
     const form = make(
       "form",
       { noValidate: true },
@@ -453,6 +551,7 @@
       error,
       go,
       other,
+      ...(creating || !moves.reset ? [] : [forgot]),
     );
     const fail = (text) => {
       error.textContent = text;
@@ -570,7 +669,11 @@
 
   function renderAccount() {
     account.replaceChildren(
-      kept.get(SESSION) ? signedInPart() : signedOutPart(),
+      kept.get(SESSION)
+        ? signedInPart()
+        : forgetting
+          ? forgotPart()
+          : signedOutPart(),
     );
   }
   renderAccount();

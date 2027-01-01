@@ -373,6 +373,106 @@ describe("email and password", () => {
     expect((await withPassword({})).status).toBe(401);
     expect(await db.select().from(schema.users)).toHaveLength(1);
   });
+
+  it("emails a link to choose a new password, which works once and signs every phone out", async () => {
+    const mail: { to: string; text: string }[] = [];
+    const EMAIL = {
+      send: async (message: { to: string; text: string }) => {
+        mail.push(message);
+      },
+    };
+    const forgot = (email: string, overrides = {}) =>
+      call("/auth/forgot", { body: { email } }, { EMAIL, ...overrides });
+    const reset = (token: string, password: string) =>
+      call("/auth/reset", { body: { token, password } });
+    const made = (await (
+      await withPassword({ create: true, name: "Ada" })
+    ).json()) as { token: string; account: { id: string } };
+
+    // Nothing can be sent with no email service.
+    expect(
+      (await call("/auth/forgot", { body: { email: "ada@example.org" } }))
+        .status,
+    ).toBe(503);
+    expect((await forgot("not an email")).status).toBe(400);
+    // The same answer for an address nobody has, and nothing is sent.
+    const nobody = await forgot("nobody@example.org");
+    expect(nobody.status).toBe(200);
+    expect(await nobody.json()).toEqual({ ok: true });
+    expect(mail).toHaveLength(0);
+
+    const asked = await forgot("Ada@Example.org");
+    expect(await asked.json()).toEqual({ ok: true });
+    expect(mail).toHaveLength(1);
+    expect(mail[0]?.to).toBe("ada@example.org");
+    const link = /https:\/\/coverdit\.org\/reset\?t=([\w-]+)/.exec(
+      mail[0]?.text ?? "",
+    );
+    const token = link?.[1] ?? "";
+    expect(token.length).toBeGreaterThan(30);
+    // Only a hash of the link is kept.
+    const [kept] = await db.select().from(schema.passwordResets);
+    expect(JSON.stringify(kept)).not.toContain(token);
+
+    // A made-up link and a short password change nothing.
+    expect((await reset("x".repeat(43), "a new password")).status).toBe(401);
+    expect((await reset(token, "short")).status).toBe(400);
+    expect((await withPassword({})).status).toBe(200);
+
+    const done = await reset(token, "a new password");
+    expect(done.status).toBe(200);
+    const fresh = (await done.json()) as {
+      token: string;
+      account: { id: string };
+    };
+    expect(fresh.account.id).toBe(made.account.id);
+    expect((await call("/auth/me", { token: fresh.token })).status).toBe(200);
+    // The old sign-in and the old password are gone; the new one works.
+    expect((await call("/auth/me", { token: made.token })).status).toBe(401);
+    expect((await withPassword({})).status).toBe(401);
+    expect((await withPassword({ password: "a new password" })).status).toBe(
+      200,
+    );
+    // The link works once.
+    expect((await reset(token, "another password")).status).toBe(401);
+    const [row] = await db.select().from(schema.userPasswords);
+    expect(JSON.stringify(row)).not.toContain("a new password");
+
+    // A link that is too old does not work.
+    await forgot("ada@example.org");
+    const old = /reset\?t=([\w-]+)/.exec(mail[1]?.text ?? "")?.[1] ?? "";
+    await db
+      .update(schema.passwordResets)
+      .set({ expiresAt: new Date(Date.now() - 1000) });
+    expect((await reset(old, "another password")).status).toBe(401);
+
+    // A few a day for one account, however often it is asked.
+    await forgot("ada@example.org");
+    await forgot("ada@example.org");
+    expect(mail).toHaveLength(3);
+
+    // The admin's switch.
+    await db.insert(schema.settings).values({
+      key: "app",
+      value: { signIn: { passwordResetEnabled: false } },
+    });
+    expect((await forgot("ada@example.org")).status).toBe(503);
+  });
+
+  it("sends no link to an account that signs in with Apple", async () => {
+    const mail: unknown[] = [];
+    const EMAIL = { send: async (message: unknown) => void mail.push(message) };
+    expect((await apple(await appleToken())).status).toBe(200);
+    const [user] = await db.select().from(schema.users);
+    const asked = await call(
+      "/auth/forgot",
+      { body: { email: user?.email } },
+      { EMAIL },
+    );
+    expect(await asked.json()).toEqual({ ok: true });
+    expect(mail).toHaveLength(0);
+    expect(await db.select().from(schema.passwordResets)).toHaveLength(0);
+  });
 });
 
 describe("an account an admin has hidden", () => {

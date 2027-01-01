@@ -1,7 +1,9 @@
 import {
   AccountChoicesSchema,
+  ForgotPasswordRequestSchema,
   HANDLES_KEPT,
   RedeemInviteRequestSchema,
+  ResetPasswordRequestSchema,
   type SignInRequest,
   SignInRequestSchema,
   type SignInResponse,
@@ -9,17 +11,21 @@ import {
   type WallMediaType,
   emailSuggestion,
   handleKey,
+  resetLink,
 } from "@coverdit/shared";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb } from "../db/client";
 import {
+  passwordResets,
   userIdentities,
   userPasswords,
   userSessions,
   users,
 } from "../db/schema";
 import type { Env } from "../env";
+import { emailProvider, sendEmail } from "../lib/email";
+import { passwordReset } from "../lib/emails/passwordReset";
 import {
   InvalidIdToken,
   type VerifiedIdentity,
@@ -27,7 +33,12 @@ import {
 } from "../lib/idTokens";
 import { redeemInvite } from "../lib/invites";
 import { logger } from "../lib/logger";
-import { hashPassword, sha256Hex, verifyPassword } from "../lib/passwords";
+import {
+  hashPassword,
+  randomToken,
+  sha256Hex,
+  verifyPassword,
+} from "../lib/passwords";
 import { type SessionUser, withPersona } from "../lib/persona";
 import {
   type UserEnv,
@@ -37,6 +48,7 @@ import {
 } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import { forgetFile, looksLike } from "./business";
+import { readSiteSettings } from "./siteSettings";
 
 export const auth = new Hono<UserEnv>();
 
@@ -263,6 +275,141 @@ auth.post("/invite", async (c) => {
   const body: SignInResponse = {
     token: await startUserSession(c.env, result.account.id),
     account: await withPersona(c.env.DATABASE_URL, result.account),
+  };
+  return c.json(body);
+});
+
+// "Forgot your password?" Whoever holds the address gets a link to choose a new
+// one. The answer is the same whether or not the address has an account, and the
+// email goes out after it, so neither the words nor the wait say which. Only an
+// account that already has a password gets a link: one made with Apple or Google
+// has none to replace.
+auth.post("/forgot", async (c) => {
+  const parsed = ForgotPasswordRequestSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const { signIn } = await readAppSettings(c.env.DATABASE_URL);
+  if (!signIn.passwordResetEnabled || !emailProvider(c.env)) {
+    return c.json({ error: "reset_off" }, 503);
+  }
+  const sending = sendResetLink(c.env, parsed.data.email, signIn).catch(() =>
+    logger.error("password_reset_failed"),
+  );
+  try {
+    c.executionCtx.waitUntil(sending);
+  } catch {
+    // No background to hand it to (tests): finish it here.
+    await sending;
+  }
+  return c.json({ ok: true });
+});
+
+async function sendResetLink(
+  env: Env,
+  email: string,
+  rules: { resetMinutes: number; resetsPerDay: number },
+) {
+  const db = getDb(env.DATABASE_URL);
+  const [found] = await db
+    .select({ id: users.id, hiddenAt: users.hiddenAt })
+    .from(userPasswords)
+    .innerJoin(users, eq(users.id, userPasswords.userId))
+    .where(eq(users.email, email))
+    .limit(1);
+  if (!found || found.hiddenAt) return;
+  // A few a day, so nobody's inbox can be filled by a stranger.
+  const [sent] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(passwordResets)
+    .where(
+      and(
+        eq(passwordResets.userId, found.id),
+        gt(passwordResets.createdAt, new Date(Date.now() - 86_400_000)),
+      ),
+    );
+  if ((sent?.count ?? 0) >= rules.resetsPerDay) return;
+  const token = randomToken();
+  const [row] = await db
+    .insert(passwordResets)
+    .values({
+      userId: found.id,
+      tokenHash: await sha256Hex(token),
+      expiresAt: new Date(Date.now() + rules.resetMinutes * 60_000),
+    })
+    .returning({ id: passwordResets.id });
+  const site = await readSiteSettings(env.DATABASE_URL);
+  const ok = await sendEmail(
+    env,
+    passwordReset({
+      to: email,
+      link: resetLink(token),
+      minutes: rules.resetMinutes,
+      contactEmail: site.contactEmail,
+    }),
+  );
+  // A link nobody received is not counted against the day.
+  if (!ok && row) {
+    await db.delete(passwordResets).where(eq(passwordResets.id, row.id));
+  }
+}
+
+// The link from the email and a new password. It works once, signs the person in
+// here and signs every other phone and browser out.
+auth.post("/reset", async (c) => {
+  const parsed = ResetPasswordRequestSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const db = getDb(c.env.DATABASE_URL);
+  // Claimed in one step, so two people with the same link cannot both use it.
+  const [claimed] = await db
+    .update(passwordResets)
+    .set({ usedAt: new Date() })
+    .where(
+      and(
+        eq(passwordResets.tokenHash, await sha256Hex(parsed.data.token)),
+        isNull(passwordResets.usedAt),
+        gt(passwordResets.expiresAt, new Date()),
+      ),
+    )
+    .returning({ userId: passwordResets.userId });
+  if (!claimed) return c.json({ error: "invalid_link" }, 401);
+  const [user] = await db
+    .select(account)
+    .from(users)
+    .where(eq(users.id, claimed.userId))
+    .limit(1);
+  if (!user) return c.json({ error: "invalid_link" }, 401);
+  if (await isHidden(c.env, user.id)) {
+    return c.json({ error: "account_hidden" }, 403);
+  }
+  const { hash, salt } = await hashPassword(parsed.data.password);
+  // Only ever replaces a password. An account that has since joined with Apple
+  // or Google has none, and does not get one this way.
+  const changed = await db
+    .update(userPasswords)
+    .set({
+      passwordHash: hash,
+      passwordSalt: salt,
+      failedAttempts: 0,
+      lockedUntil: null,
+    })
+    .where(eq(userPasswords.userId, user.id))
+    .returning({ userId: userPasswords.userId });
+  if (changed.length === 0) return c.json({ error: "invalid_link" }, 401);
+  // Any other link still out there stops working, and so does every sign-in.
+  await db
+    .update(passwordResets)
+    .set({ usedAt: new Date() })
+    .where(
+      and(eq(passwordResets.userId, user.id), isNull(passwordResets.usedAt)),
+    );
+  await db.delete(userSessions).where(eq(userSessions.userId, user.id));
+  logger.info("password_reset");
+  const body: SignInResponse = {
+    token: await startUserSession(c.env, user.id),
+    account: await withPersona(c.env.DATABASE_URL, user),
   };
   return c.json(body);
 });

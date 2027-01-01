@@ -587,6 +587,17 @@
               </div>
               <p class="note">Leave it empty to play the video that comes with the app.</p>
 
+              <h2>Sign-in</h2>
+              <label class="switch"><input type="checkbox" id="app-reset-on" /> Offer "Forgot your password?" in the website's menu. The person is emailed a link to choose a new password. Only an account that already has a password gets one</label>
+              <div class="field">
+                <label for="app-reset-minutes">How long the link works, in minutes (10 to 1440)</label>
+                <input id="app-reset-minutes" type="text" inputmode="numeric" maxlength="4" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-resets-per-day">The most links one account is sent in a day (1 to 10)</label>
+                <input id="app-resets-per-day" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
+              </div>
+
               <h2>Notifications</h2>
               <label class="switch"><input type="checkbox" id="app-push-on" /> Send notifications to phones that have turned them on</label>
               <label class="switch"><input type="checkbox" id="app-push-claim" /> Tell a business when someone claims one of its items</label>
