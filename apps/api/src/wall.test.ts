@@ -1733,7 +1733,9 @@ describe("covering an item", () => {
     await paid(giftId);
     expect((await wallOf(wallId)).items[0]?.available).toBe(2);
     // The giver is emailed a receipt: what, where and every line of the total.
-    expect(sent).toHaveLength(1);
+    // The business is told too, in an email of its own.
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.subject).toBe("2 × Coffee was covered at Corner Cafe");
     expect(sent[0]).toMatchObject({
       to: "giver@example.org",
       subject: "Your receipt: 2 × Coffee at Corner Cafe",
@@ -1748,7 +1750,7 @@ describe("covering an item", () => {
     // Stripe sending the same news again adds nothing, and no second receipt.
     await paid(giftId, "evt_2");
     expect((await wallOf(wallId)).items[0]?.available).toBe(2);
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(2);
     expect(
       (await json<{ gifts: object[] }>(call("/gifts", { token: giver.token })))
         .gifts,
@@ -3121,6 +3123,115 @@ describe("notifications", () => {
     ]);
     // Nothing sent anywhere says who claimed.
     expect(JSON.stringify(pushed)).not.toContain("ana");
+  });
+
+  it("emails the people who run the business what was covered and claimed, and never who claimed", async () => {
+    await saveSettings();
+    const { wallId, owner, addItem } = await managedWall();
+    const coffee = await addItem({ name: "Coffee <b>", priceCents: 300 });
+    const giver = await person("giver@example.org");
+    const ana = await person("ana@example.org");
+    // Someone at the counter is not written to; only who runs the business.
+    const counter = await person("counter@example.org");
+    await db
+      .insert(schema.wallManagers)
+      .values({ signupId: wallId, userId: counter.id, role: "employee" });
+    await db
+      .update(schema.users)
+      .set({ name: "Rosa Diaz" })
+      .where(eq(schema.users.id, giver.id));
+    const [boss] = await db
+      .select({ email: schema.users.email })
+      .from(schema.users)
+      .where(eq(schema.users.id, owner.id));
+    const toBusiness = () =>
+      sent.filter((mail) => mail.to !== "giver@example.org");
+    const pay = async (event: string) => {
+      const { giftId } = await json<{ giftId: string }>(
+        call("/gifts", {
+          token: giver.token,
+          body: {
+            requestId: crypto.randomUUID(),
+            tipPercent: 0,
+            itemId: coffee,
+            giftCents: 600,
+            quantity: 2,
+          },
+        }),
+      );
+      await hook({
+        id: event,
+        type: "payment_intent.succeeded",
+        data: { object: { id: `pi_${event}`, metadata: { giftId } } },
+      });
+    };
+
+    sent.length = 0;
+    await pay("evt_mail_1");
+    expect(toBusiness()).toHaveLength(1);
+    const covered = toBusiness()[0];
+    expect(covered?.to).toBe(boss?.email);
+    expect(covered?.subject).toBe("2 × Coffee <b> was covered at Corner Cafe");
+    expect(covered?.text).toContain("Rosa D. covered 2 × Coffee <b>");
+    // What a stranger typed is escaped, and the giver's email is never given.
+    expect(covered?.html).toContain("Coffee &lt;b&gt;");
+    expect(covered?.html).not.toContain("<b>");
+    expect(JSON.stringify(covered)).not.toContain("giver@example.org");
+
+    sent.length = 0;
+    const ticket = await json<Ticket>(
+      call(`/wall/items/${coffee}/claim`, { method: "POST", token: ana.token }),
+    );
+    expect(toBusiness()).toHaveLength(1);
+    expect(toBusiness()[0]?.to).toBe(boss?.email);
+    expect(toBusiness()[0]?.subject).toBe("Someone claimed Coffee <b>");
+
+    sent.length = 0;
+    const at = new Date(Date.now() + 20 * 60_000).toISOString();
+    expect(
+      (
+        await call(`/tickets/${ticket.id}/pickup-time`, {
+          method: "PUT",
+          token: ana.token,
+          body: { pickupAt: at },
+        })
+      ).status,
+    ).toBe(200);
+    expect(toBusiness()).toHaveLength(1);
+    expect(toBusiness()[0]?.text).toContain("said when they plan to collect");
+    // Nothing sent says who claimed.
+    expect(JSON.stringify(sent)).not.toContain("ana@");
+
+    // A business nobody has a sign-in for is written to where it signed up.
+    await db.delete(schema.wallManagers);
+    const [place] = await db
+      .select({ email: schema.signups.email })
+      .from(schema.signups)
+      .where(eq(schema.signups.id, wallId));
+    sent.length = 0;
+    await pay("evt_mail_2");
+    expect(toBusiness().map((mail) => mail.to)).toEqual([place?.email]);
+
+    // The admin's switches.
+    const value = {
+      ...DEFAULT_APP_SETTINGS,
+      notifications: {
+        ...DEFAULT_APP_SETTINGS.notifications,
+        coveredEmailToBusiness: false,
+        claimEmailToBusiness: false,
+      },
+    };
+    await db
+      .update(schema.settings)
+      .set({ value })
+      .where(eq(schema.settings.key, "app"));
+    sent.length = 0;
+    await pay("evt_mail_3");
+    await call(`/wall/items/${coffee}/claim`, {
+      method: "POST",
+      token: giver.token,
+    });
+    expect(toBusiness()).toEqual([]);
   });
 
   it("obeys the admin's switches, and forgets a phone the app was removed from", async () => {

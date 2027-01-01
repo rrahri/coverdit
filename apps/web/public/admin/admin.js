@@ -1931,6 +1931,8 @@ async function loadApp() {
   $("app-push-covered").checked = notifications.coveredToBusiness;
   $("app-push-picked").checked = notifications.pickedUpToGiver;
   $("app-push-thanks").checked = notifications.thanks;
+  $("app-email-covered").checked = notifications.coveredEmailToBusiness;
+  $("app-email-claim").checked = notifications.claimEmailToBusiness;
   const outreach = result.data.outreach;
   $("app-outreach-on").checked = outreach.enabled;
   $("app-outreach-address").value = outreach.postalAddress;
@@ -2132,6 +2134,8 @@ $("app-form").addEventListener("submit", async (event) => {
       coveredToBusiness: $("app-push-covered").checked,
       pickedUpToGiver: $("app-push-picked").checked,
       thanks: $("app-push-thanks").checked,
+      coveredEmailToBusiness: $("app-email-covered").checked,
+      claimEmailToBusiness: $("app-email-claim").checked,
     },
     outreach: {
       enabled: $("app-outreach-on").checked,

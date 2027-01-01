@@ -847,6 +847,9 @@ export const NotificationSettingsSchema = z.object({
   pickedUpToGiver: z.boolean().default(true),
   // To a giver or a business, when whoever picked an item up says thank you.
   thanks: z.boolean().default(true),
+  // Emails to the people who run a business, whether or not they have the app.
+  coveredEmailToBusiness: z.boolean().default(true),
+  claimEmailToBusiness: z.boolean().default(true),
 });
 export type NotificationSettings = z.infer<typeof NotificationSettingsSchema>;
 
