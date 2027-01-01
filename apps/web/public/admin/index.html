@@ -644,11 +644,32 @@
               </div>
 
               <h2>Movement</h2>
-              <label class="switch"><input type="checkbox" id="app-motion-on" /> Animate buttons, tabs and amounts</label>
+              <p class="note">These apply to the app and the website. A person whose phone or computer asks for less movement always gets none.</p>
+              <label class="switch"><input type="checkbox" id="app-motion-on" /> Animate buttons, tabs and amounts. Off stops all movement, in the app and on the website</label>
+              <label class="switch"><input type="checkbox" id="app-motion-web" /> Animate the website: sections that rise as you scroll, lists that arrive row by row, loading shapes, the heart when a gift goes through</label>
+              <div class="field">
+                <label for="app-motion-style">How much things move</label>
+                <select id="app-motion-style">
+                  <option value="calm">Calm: shorter distances, no bounce</option>
+                  <option value="standard">Standard: as designed</option>
+                  <option value="lively">Lively: further, with a little bounce</option>
+                </select>
+              </div>
               <label class="switch"><input type="checkbox" id="app-haptics-on" /> Small vibrations on taps</label>
               <div class="field">
                 <label for="app-speed">Length of animations (1 is normal, 0.5 to 2)</label>
                 <input id="app-speed" type="text" inputmode="decimal" maxlength="4" autocomplete="off" />
+              </div>
+              <label class="switch"><input type="checkbox" id="app-hold-create" /> On the website's menu, "Create my account" fills while it is held and acts once full, like the app's delete button. Off, one click is enough. A keyboard or screen reader never has to hold</label>
+              <div id="motion-preview" class="motion-preview">
+                <p class="note">Try it before you save. This box uses the choices above.</p>
+                <ul class="motion-preview-rows">
+                  <li>A row arrives</li>
+                  <li>Then the next</li>
+                  <li>Then the last</li>
+                </ul>
+                <p class="motion-preview-line"><span class="heart" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></span> <strong>Thank you.</strong></p>
+                <button class="btn btn-gold" type="button" id="motion-preview-play">Play it again</button>
               </div>
 
               <div class="form-error" role="alert" hidden></div>

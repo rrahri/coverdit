@@ -48,6 +48,7 @@
     <main class="page-main">
       <div class="wrap wall-page">
         <p id="wall-loading" class="note" role="status">Loading the wall…</p>
+        <div class="skeletons" aria-hidden="true"><i></i><i></i><i></i></div>
         <div id="wall-missing" hidden>
           <h1>This wall is not here</h1>
           <p>The place may have closed its wall, or the link may be wrong.</p>
@@ -78,7 +79,7 @@
           <p id="wall-lede" class="note">
             A neighbor has already paid for these. Claim one, then show your code at the counter. Nobody asks why.
           </p>
-          <ul id="wall-items" class="wall-items"></ul>
+          <ul id="wall-items" class="wall-items" data-arrive></ul>
           <p id="wall-empty" class="note" hidden>
             Nothing is waiting on this wall right now. Look again later.
           </p>

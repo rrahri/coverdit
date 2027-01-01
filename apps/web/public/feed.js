@@ -84,9 +84,11 @@
         { headers: headers() },
       );
     } catch {
+      byId("feed-skeleton").hidden = true;
       status.textContent = "That did not load. Check your connection.";
       return;
     }
+    byId("feed-skeleton").hidden = true;
     if (response.status === 401) {
       byId("feed-list").replaceChildren();
       status.replaceChildren(

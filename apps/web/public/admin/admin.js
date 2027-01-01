@@ -2010,7 +2010,11 @@ async function loadApp() {
   $("app-splash-max").value = loading.maxMs / 1000;
   $("app-motion-on").checked = motion.enabled;
   $("app-haptics-on").checked = motion.haptics;
+  $("app-motion-web").checked = motion.webEnabled;
+  $("app-motion-style").value = motion.style;
+  $("app-hold-create").checked = motion.holdToCreate;
   $("app-speed").value = motion.speed;
+  previewMotion();
 }
 
 $("app-form").addEventListener("submit", async (event) => {
@@ -2134,6 +2138,9 @@ $("app-form").addEventListener("submit", async (event) => {
     motion: {
       enabled: $("app-motion-on").checked,
       haptics: $("app-haptics-on").checked,
+      webEnabled: $("app-motion-web").checked,
+      style: $("app-motion-style").value,
+      holdToCreate: $("app-hold-create").checked,
       speed: number($("app-speed").value),
     },
   };
@@ -2827,3 +2834,31 @@ $("prospect-paste").addEventListener("click", async () => {
     `${added} added.${left.length ? ` ${left.length} could not be added and ${left.length === 1 ? "is" : "are"} still in the box: check each has a name, a real email not already on the list, and what neighbors would cover.` : ""}`;
   loadProspects();
 });
+
+// The sample under Movement: it moves the way the website would with the choices
+// in the form, before anything is saved.
+function previewMotion() {
+  const box = $("motion-preview");
+  const speed = Number($("app-speed").value);
+  const on = $("app-motion-on").checked && $("app-motion-web").checked;
+  box.classList.toggle("motion-off", !on);
+  box.style.setProperty(
+    "--speed",
+    String(speed >= 0.5 && speed <= 2 ? speed : 1),
+  );
+  const style = $("app-motion-style").value;
+  box.dataset.motion = style;
+  // Taking the class away and putting it back starts the movement again.
+  const rows = box.querySelector(".motion-preview-rows");
+  const line = box.querySelector(".motion-preview-line");
+  rows.classList.remove("arrive");
+  line.hidden = true;
+  void box.offsetWidth;
+  rows.classList.add("arrive");
+  line.hidden = false;
+}
+for (const id of ["app-motion-on", "app-motion-web", "app-motion-style"]) {
+  $(id).addEventListener("change", previewMotion);
+}
+$("app-speed").addEventListener("change", previewMotion);
+$("motion-preview-play").addEventListener("click", previewMotion);

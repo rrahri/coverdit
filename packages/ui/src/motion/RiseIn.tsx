@@ -20,7 +20,7 @@ export function RiseIn({
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { animate, ms } = useMotion();
+  const { animate, ms, amount } = useMotion();
   const shown = useSharedValue(animate ? 0 : 1);
   useEffect(() => {
     shown.value = animate
@@ -35,7 +35,7 @@ export function RiseIn({
   }, [animate, ms, order, shown]);
   const rise = useAnimatedStyle(() => ({
     opacity: shown.value,
-    transform: [{ translateY: (1 - shown.value) * 14 }],
+    transform: [{ translateY: (1 - shown.value) * 14 * amount }],
   }));
   return <Animated.View style={[style, rise]}>{children}</Animated.View>;
 }

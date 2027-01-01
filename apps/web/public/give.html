@@ -50,6 +50,7 @@
       <div class="wrap give-page">
         <h1>Give</h1>
         <p id="give-loading" class="note" role="status">Loading…</p>
+        <div class="skeletons" aria-hidden="true"><i></i><i></i><i></i></div>
 
         <div id="give-off" hidden>
           <p>Giving on the website opens soon. You can already see who has joined on the <a href="/map">partner map</a>.</p>
@@ -59,7 +60,7 @@
           <p id="give-who" class="note"></p>
 
           <div id="give-thanks" class="give-thanks" role="status" hidden>
-            <h2>Thank you.</h2>
+            <h2><span class="heart" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></span>Thank you.</h2>
             <p id="give-thanks-text"></p>
             <p id="give-thanks-links"></p>
           </div>
@@ -72,7 +73,7 @@
               <label for="place-search">Search by name or town</label>
               <input id="place-search" type="search" maxlength="60" autocomplete="off" />
             </div>
-            <ul id="places" class="give-places"></ul>
+            <ul id="places" class="give-places" data-arrive></ul>
             <p id="places-none" class="note" hidden></p>
             <div id="places-soon-part" hidden>
               <h3>Coming soon</h3>

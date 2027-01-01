@@ -1,5 +1,6 @@
 import {
   DEFAULT_SITE_SETTINGS,
+  type SiteMotion,
   type SiteSettings,
   SiteSettingsSchema,
 } from "@coverdit/shared";
@@ -8,6 +9,7 @@ import type { Context } from "hono";
 import { getDb } from "../db/client";
 import { settings } from "../db/schema";
 import type { Env } from "../env";
+import { readAppSettings } from "./appConfig";
 
 export const SITE_SETTINGS_KEY = "site";
 
@@ -46,6 +48,14 @@ export async function getSiteSettings(c: Context<{ Bindings: Env }>) {
       signal.enabled ? signal : { enabled: false, title: "", text: "" },
     ),
   };
+  // How the website moves is the admin's, kept with the app's settings.
+  const { motion } = await readAppSettings(c.env.DATABASE_URL);
+  const moves: SiteMotion = {
+    enabled: motion.enabled && motion.webEnabled,
+    speed: motion.speed,
+    style: motion.style,
+    holdToCreate: motion.holdToCreate,
+  };
   c.header("Cache-Control", "public, max-age=60");
-  return c.json(body);
+  return c.json({ ...body, motion: moves });
 }

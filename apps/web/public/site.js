@@ -71,6 +71,100 @@
     return meant ? `That email looks mistyped. Did you mean ${meant}?` : "";
   };
 
+  // ---- Movement. An admin chooses whether the website moves, how fast and how
+  // far (Movement, under App in the admin portal). The answer comes with
+  // /site-settings and is remembered, so the next page starts out right.
+  const root = document.documentElement;
+  const wantsLess = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  const moves = { enabled: true, speed: 1, style: "standard", hold: true };
+  const applyMotion = (motion) => {
+    if (!motion || typeof motion !== "object") return;
+    moves.enabled = motion.enabled !== false;
+    moves.speed = Math.min(2, Math.max(0.5, Number(motion.speed) || 1));
+    moves.style = ["calm", "lively"].includes(motion.style)
+      ? motion.style
+      : "standard";
+    moves.hold = motion.holdToCreate !== false;
+    root.classList.toggle("motion-off", !moves.enabled);
+    root.style.setProperty("--speed", String(moves.speed));
+    if (moves.style === "standard") delete root.dataset.motion;
+    else root.dataset.motion = moves.style;
+  };
+  try {
+    applyMotion(JSON.parse(localStorage.getItem("coverdit.motion") ?? "null"));
+  } catch {}
+  // Whether anything may move right now: the admin's switch and the visitor's
+  // own choice on their device.
+  const mayMove = () => moves.enabled && !wantsLess?.matches;
+  window.coverditMotion = { mayMove, speed: () => moves.speed };
+
+  // A dollar amount counts to its new value in place of jumping to it.
+  const rolling = new WeakMap();
+  window.coverditRoll = (node, text) => {
+    const amount = (value) => {
+      const found = /^\$([\d,]+\.\d\d)$/.exec(String(value).trim());
+      return found ? Number(found[1].replace(/,/g, "")) : null;
+    };
+    const to = amount(text);
+    const from = amount(node.dataset.shown ?? "");
+    cancelAnimationFrame(rolling.get(node) ?? 0);
+    node.dataset.shown = text;
+    if (!mayMove() || to === null || from === null || from === to) {
+      node.textContent = text;
+      return;
+    }
+    const lasts = 350 * moves.speed;
+    const began = performance.now();
+    const step = (now) => {
+      const part = Math.min(1, (now - began) / lasts);
+      const eased = 1 - (1 - part) ** 3;
+      node.textContent =
+        part === 1
+          ? text
+          : (from + (to - from) * eased).toLocaleString("en-US", {
+              style: "currency",
+              currency: "USD",
+            });
+      if (part < 1) rolling.set(node, requestAnimationFrame(step));
+    };
+    rolling.set(node, requestAnimationFrame(step));
+  };
+
+  // A section further down the page rises into place as it is scrolled to. What
+  // is already on screen is left alone, and nothing is hidden unless it can be
+  // shown again.
+  if (mayMove() && "IntersectionObserver" in window) {
+    const seen = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add("is-in");
+          seen.unobserve(entry.target);
+        }
+      },
+      { rootMargin: "0px 0px -8% 0px" },
+    );
+    for (const section of document.querySelectorAll("main > section")) {
+      if (section.getBoundingClientRect().top < innerHeight * 0.9) continue;
+      section.classList.add("rise");
+      seen.observe(section);
+    }
+  }
+
+  // A list marked `data-arrive` has its rows come in one after another, once:
+  // the first time it fills. Later changes to it are instant.
+  if (mayMove() && "MutationObserver" in window) {
+    for (const list of document.querySelectorAll("[data-arrive]")) {
+      const watch = new MutationObserver(() => {
+        if (!list.children.length) return;
+        watch.disconnect();
+        list.classList.add("arrive");
+        setTimeout(() => list.classList.remove("arrive"), 1200 * moves.speed);
+      });
+      watch.observe(list, { childList: true });
+    }
+  }
+
   const LINKS = [
     { href: "/#how", text: "How it works", header: true },
     { href: "/give", text: "Give", header: true },
@@ -148,6 +242,53 @@
 
   const account = make("div", { className: "menu-account" });
   let creating = false;
+  // What a new person is here for. The first two are kept on their account, the
+  // same answer the app asks for; a business goes on to the business sign-up.
+  const REASONS = [
+    { key: "give", text: "Cover things for others", next: "/give" },
+    { key: "need", text: "Claim a covered item", next: "/map" },
+    {
+      key: "business",
+      text: "I'm a business that wants items covered",
+      next: "/signup?for=organization",
+    },
+  ];
+  let reason = null;
+  // "Create my account" fills while it is held and acts once full, the way the
+  // app's delete button does. A keyboard, a screen reader, or a visit with
+  // movement off, creates the account with one press.
+  const HOLD_MS = 800;
+  const holdButton = (button, act) => {
+    const fill = make("span", { className: "hold-fill" });
+    fill.setAttribute("aria-hidden", "true");
+    button.prepend(fill);
+    button.classList.add("hold");
+    let timer = 0;
+    const release = () => {
+      clearTimeout(timer);
+      timer = 0;
+      button.classList.remove("is-holding");
+    };
+    button.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || button.disabled) return;
+      const lasts = HOLD_MS * moves.speed;
+      button.style.setProperty("--hold", `${lasts}ms`);
+      button.classList.add("is-holding");
+      timer = setTimeout(() => {
+        release();
+        act();
+      }, lasts);
+    });
+    for (const name of ["pointerup", "pointerleave", "pointercancel", "blur"]) {
+      button.addEventListener(name, release);
+    }
+    button.addEventListener("contextmenu", (event) => event.preventDefault());
+    // A press with a finger or mouse acts only when the hold is full. A click
+    // with no pointer behind it is the keyboard or a screen reader.
+    button.addEventListener("click", (event) => {
+      if (event.detail > 0) event.preventDefault();
+    });
+  };
 
   const signedOutPart = () => {
     const email = make("input", {
@@ -162,11 +303,43 @@
     });
     const error = make("p", { className: "form-error", hidden: true });
     error.setAttribute("role", "alert");
+    const holds = creating && moves.hold && mayMove();
     const go = make(
       "button",
       { type: "submit", className: "btn btn-navy" },
-      creating ? "Create my account" : "Sign in",
+      make(
+        "span",
+        {},
+        holds
+          ? "Hold to create my account"
+          : creating
+            ? "Create my account"
+            : "Sign in",
+      ),
     );
+    const choices = make("div", { className: "menu-reasons" });
+    choices.setAttribute("role", "radiogroup");
+    choices.setAttribute("aria-label", "What are you here for?");
+    const drawChoices = () =>
+      choices.replaceChildren(
+        ...REASONS.map((one) => {
+          const button = make(
+            "button",
+            { type: "button", className: "menu-reason" },
+            one.text,
+          );
+          button.setAttribute("role", "radio");
+          button.setAttribute("aria-checked", String(reason === one.key));
+          button.addEventListener("click", () => {
+            reason = one.key;
+            error.hidden = true;
+            drawChoices();
+            choices.querySelector('[aria-checked="true"]').focus();
+          });
+          return button;
+        }),
+      );
+    drawChoices();
     const other = make(
       "button",
       { type: "button", className: "btn-link" },
@@ -184,6 +357,12 @@
       "form",
       { noValidate: true },
       make("h2", {}, creating ? "Create your account" : "Sign in"),
+      ...(creating
+        ? [
+            make("p", { className: "menu-ask" }, "What are you here for?"),
+            choices,
+          ]
+        : []),
       make(
         "div",
         { className: "field" },
@@ -208,11 +387,13 @@
       error.textContent = text;
       error.hidden = false;
     };
+    if (holds) holdButton(go, () => form.requestSubmit());
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       error.hidden = true;
       const address = email.value.trim().toLowerCase();
       // A new address is also checked for a slip such as ".con".
+      if (creating && !reason) return fail("Choose what you are here for.");
       const problem = window.coverditEmailProblem(address, creating);
       if (problem) return fail(problem);
       if (creating && password.value.length < 8) {
@@ -253,7 +434,19 @@
       kept.set(SESSION, data.token);
       kept.set(EMAIL, data.account?.email ?? address);
       kept.set(PERSONA, data.account?.persona ?? null);
-      startAgain();
+      if (!creating) return startAgain();
+      const chosen = REASONS.find((one) => one.key === reason);
+      if (chosen && chosen.key !== "business") {
+        await fetch("/auth/me", {
+          method: "PUT",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${data.token}`,
+          },
+          body: JSON.stringify({ intent: chosen.key }),
+        }).catch(() => {});
+      }
+      location.assign(chosen?.next ?? "/");
     });
     return form;
   };
@@ -413,6 +606,12 @@
     .then((response) => (response.ok ? response.json() : null))
     .then((site) => {
       if (!site) return;
+      if (site.motion) {
+        applyMotion(site.motion);
+        try {
+          localStorage.setItem("coverdit.motion", JSON.stringify(site.motion));
+        } catch {}
+      }
       const team = site.team ?? [];
       showTeamLinks(team.length > 0);
 

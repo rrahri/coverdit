@@ -7,7 +7,11 @@ export interface MotionSettings {
   // 1 is the designed speed; 2 takes twice as long.
   speed: number;
   haptics: boolean;
+  // How far things move: "calm" less, "lively" more. Left out means as designed.
+  style?: "calm" | "standard" | "lively";
 }
+
+const AMOUNT = { calm: 0.6, standard: 1, lively: 1.4 } as const;
 
 interface Motion {
   // False when the phone asks for reduced motion or an admin has switched motion off.
@@ -15,6 +19,8 @@ interface Motion {
   animate: boolean;
   // A designed duration in milliseconds, scaled by the admin's speed setting.
   ms: (duration: number) => number;
+  // A share of a designed distance or scale change, from the admin's style.
+  amount: number;
   // A light tap you can feel, for a choice or a press that did something.
   tick: () => void;
   // A stronger pattern for the end of something that matters.
@@ -24,6 +30,7 @@ interface Motion {
 const still: Motion = {
   animate: false,
   ms: () => 0,
+  amount: 1,
   tick: () => {},
   success: () => {},
 };
@@ -39,7 +46,7 @@ export function MotionProvider({
   children: ReactNode;
 }) {
   const reduced = useReducedMotion();
-  const { enabled, speed, haptics } = settings;
+  const { enabled, speed, haptics, style } = settings;
   const value = useMemo<Motion>(() => {
     const animate = enabled && !reduced;
     // A phone without a vibration motor rejects these; that is fine to ignore.
@@ -47,6 +54,7 @@ export function MotionProvider({
     return {
       animate,
       ms: (duration) => (animate ? duration * speed : 0),
+      amount: AMOUNT[style ?? "standard"],
       tick: haptics ? () => void Haptics.selectionAsync().catch(quiet) : quiet,
       success: haptics
         ? () =>
@@ -55,7 +63,7 @@ export function MotionProvider({
             ).catch(quiet)
         : quiet,
     };
-  }, [enabled, speed, haptics, reduced]);
+  }, [enabled, speed, haptics, style, reduced]);
   return (
     <MotionContext.Provider value={value}>{children}</MotionContext.Provider>
   );

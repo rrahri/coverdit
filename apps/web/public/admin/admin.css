@@ -753,3 +753,50 @@
   border: 1.5px solid var(--line);
   border-radius: 10px;
 }
+
+/* The sample under Movement. It carries its own speed and style, so it shows the
+   choices in the form before they are saved. */
+.motion-preview {
+  margin: 8px 0 18px;
+  padding: 16px;
+  border: 1.5px dashed var(--line);
+  border-radius: 14px;
+}
+
+.motion-preview[data-motion="calm"] {
+  --amount: 0.6;
+  --ease: cubic-bezier(0.25, 0.6, 0.3, 1);
+}
+
+.motion-preview[data-motion="standard"] {
+  --amount: 1;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.motion-preview[data-motion="lively"] {
+  --amount: 1.4;
+  --ease: cubic-bezier(0.3, 1.45, 0.5, 1);
+}
+
+.motion-preview-rows {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.motion-preview-rows li {
+  padding: 10px 14px;
+  background: var(--white);
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  font-weight: 700;
+}
+
+.motion-preview-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
