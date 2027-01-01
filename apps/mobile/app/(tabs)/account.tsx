@@ -30,6 +30,7 @@ import { Txt } from "../../components/Txt";
 import { ApiError, api } from "../../lib/api";
 import { useConfig } from "../../lib/config";
 import { giftLine } from "../../lib/format";
+import { setNeedMode } from "../../lib/needMode";
 import { useSession } from "../../lib/session";
 import { shared } from "../../lib/styles";
 
@@ -329,7 +330,10 @@ export default function AccountScreen() {
       <View style={styles.more}>
         {giver ? (
           <PressScale
-            onPress={() => router.navigate("/map")}
+            onPress={() => {
+              setNeedMode(true);
+              router.navigate("/map");
+            }}
             accessibilityRole="link"
             style={styles.line}
           >
