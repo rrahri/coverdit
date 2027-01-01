@@ -593,6 +593,10 @@ export const SiteSettingsSchema = z.object({
   // When a person's video plays there: only while their card is pointed at
   // or tapped, or all the time.
   teamVideos: z.enum(["touch", "always"]).default("touch"),
+  // How solid the Team page's pictures are, in percent, and how strong the
+  // navy tint laid over them is.
+  teamPhotoOpacity: z.number().int().min(30).max(100).default(100),
+  teamPhotoScrim: z.number().int().min(0).max(80).default(0),
   // How long a phone or browser may reuse the lists of places and partner logos
   // before asking again. 0 means every approval, hide or delete shows at once.
   listCacheSeconds: z
@@ -615,6 +619,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   team: [],
   teamIntro: "",
   teamVideos: "touch",
+  teamPhotoOpacity: 100,
+  teamPhotoScrim: 0,
   listCacheSeconds: 0,
 };
 

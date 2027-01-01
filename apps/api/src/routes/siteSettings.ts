@@ -45,6 +45,8 @@ export async function getSiteSettings(c: Context<{ Bindings: Env }>) {
     team: saved.team,
     teamIntro: saved.teamIntro,
     teamVideos: saved.teamVideos,
+    teamPhotoOpacity: saved.teamPhotoOpacity,
+    teamPhotoScrim: saved.teamPhotoScrim,
     listCacheSeconds: saved.listCacheSeconds,
     trust: saved.trust.map((signal) =>
       signal.enabled ? signal : { enabled: false, title: "", text: "" },

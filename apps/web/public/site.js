@@ -270,6 +270,23 @@
     return node;
   };
 
+  // The Team page's heading comes up a word at a time from behind a line.
+  const teamTitle = document.getElementById("team-title");
+  if (teamTitle && mayMove()) {
+    const words = teamTitle.textContent.trim().split(/\s+/);
+    teamTitle.setAttribute("aria-label", words.join(" "));
+    teamTitle.classList.add("by-word");
+    teamTitle.replaceChildren(
+      ...words.flatMap((word, w) => {
+        const inner = make("span", {}, word);
+        inner.style.setProperty("--w", w);
+        const outer = make("span", { className: "word" }, inner);
+        outer.setAttribute("aria-hidden", "true");
+        return w ? [" ", outer] : [outer];
+      }),
+    );
+  }
+
   const here = location.pathname.replace(/\/$/, "") || "/";
   const link = (item) => {
     const a = make("a", { href: item.href }, item.text);
@@ -790,12 +807,24 @@
       const team = site.team ?? [];
       showTeamLinks(team.length > 0);
 
+      // Words in square brackets become a link that writes to the contact
+      // address; with no address they are plain words.
+      const withMail = (text) =>
+        text
+          .split(/\[([^\]\n]+)\]/)
+          .map((part, i) =>
+            i % 2 && site.contactEmail
+              ? make("a", { href: `mailto:${site.contactEmail}` }, part)
+              : part,
+          )
+          .filter(Boolean);
+
       const about = document.getElementById("about-text");
       if (about && site.about) {
         about.replaceChildren(
           ...site.about
             .split(/\n\s*\n/)
-            .map((text) => make("p", {}, text.trim()))
+            .map((text) => make("p", {}, ...withMail(text.trim())))
             .filter((p) => p.textContent),
         );
       }
@@ -803,7 +832,7 @@
       const teamList = document.getElementById("team-list");
       const teamIntro = document.getElementById("team-intro");
       if (teamIntro && team.length > 0 && site.teamIntro) {
-        teamIntro.textContent = site.teamIntro;
+        teamIntro.replaceChildren(...withMail(site.teamIntro));
         teamIntro.hidden = false;
       }
       const SVG = "http://www.w3.org/2000/svg";
@@ -820,7 +849,11 @@
               .toUpperCase();
             const awning = make("div", { className: "awning" });
             awning.setAttribute("aria-hidden", "true");
-            for (let i = 0; i < 10; i++) awning.append(make("i"));
+            for (let i = 0; i < 10; i++) {
+              const scallop = make("i");
+              scallop.style.setProperty("--i", i);
+              awning.append(scallop);
+            }
             // Their picture when an admin uploaded one, else their initials.
             const initialsMark = () => {
               const made = make(
@@ -926,6 +959,59 @@
             return card;
           }),
         );
+        teamList.style.setProperty(
+          "--photo-opacity",
+          (site.teamPhotoOpacity ?? 100) / 100,
+        );
+        teamList.style.setProperty(
+          "--photo-scrim",
+          (site.teamPhotoScrim ?? 0) / 100,
+        );
+        if (mayMove()) {
+          const speed = window.coverditMotion.speed();
+          // Each card is put together, piece by piece, as it is scrolled to.
+          if ("IntersectionObserver" in window) {
+            const seen = new IntersectionObserver(
+              (entries) => {
+                let n = 0;
+                for (const entry of entries) {
+                  if (!entry.isIntersecting) continue;
+                  const card = entry.target;
+                  seen.unobserve(card);
+                  card.style.setProperty("--n", n++);
+                  card.classList.add("is-in", "building");
+                  setTimeout(
+                    () => card.classList.remove("building", "will-build"),
+                    (1700 + n * 90) * speed,
+                  );
+                }
+              },
+              { threshold: 0.15 },
+            );
+            for (const card of teamList.children) {
+              card.classList.add("will-build");
+              seen.observe(card);
+            }
+          }
+          // A card leans toward the pointer, with a soft glow under it.
+          if (matchMedia("(hover: hover)").matches) {
+            for (const card of teamList.children) {
+              card.addEventListener("pointermove", (event) => {
+                const box = card.getBoundingClientRect();
+                const x = (event.clientX - box.left) / box.width;
+                const y = (event.clientY - box.top) / box.height;
+                card.style.setProperty("--tx", (x - 0.5).toFixed(3));
+                card.style.setProperty("--ty", (y - 0.5).toFixed(3));
+                card.style.setProperty("--mx", `${(x * 100).toFixed(1)}%`);
+                card.style.setProperty("--my", `${(y * 100).toFixed(1)}%`);
+              });
+              card.addEventListener("pointerleave", () => {
+                card.style.setProperty("--tx", 0);
+                card.style.setProperty("--ty", 0);
+              });
+            }
+          }
+        }
       }
     })
     .catch(() => {});
