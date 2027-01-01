@@ -837,6 +837,8 @@
       }
       const SVG = "http://www.w3.org/2000/svg";
       const hover = [];
+      const bios = [];
+      const bioLines = site.teamBioLines ?? 4;
       if (teamList && team.length > 0) {
         document.getElementById("team-empty").hidden = true;
         teamList.replaceChildren(
@@ -949,7 +951,40 @@
             if (person.role) {
               body.append(make("div", { className: "team-role" }, person.role));
             }
-            if (person.bio) body.append(make("p", {}, person.bio));
+            if (person.bio) {
+              // Their own words, a paragraph for each blank line. Past the
+              // admin's number of lines the rest waits behind "Read more".
+              const bio = make(
+                "div",
+                { className: "team-bio" },
+                ...person.bio
+                  .split(/\n\s*\n/)
+                  .map((text) => make("p", {}, ...withMail(text.trim())))
+                  .filter((p) => p.textContent),
+              );
+              body.append(bio);
+              if (bioLines > 0) {
+                bio.classList.add("is-clamped");
+                const more = make(
+                  "button",
+                  { type: "button", className: "team-more", hidden: true },
+                  "Read more",
+                );
+                more.setAttribute("aria-expanded", "false");
+                more.addEventListener("click", () => {
+                  const open = bio.classList.toggle("is-clamped") === false;
+                  more.textContent = open ? "Show less" : "Read more";
+                  more.setAttribute("aria-expanded", String(open));
+                  // The cards beside an opened one keep their own height.
+                  teamList.classList.toggle(
+                    "has-open",
+                    Boolean(teamList.querySelector('[aria-expanded="true"]')),
+                  );
+                });
+                body.append(more);
+                bios.push([bio, more]);
+              }
+            }
             const card = make("li", { className: "team-card" }, awning, body);
             // Pointing at the card plays its video; leaving stops it.
             for (const point of hover.splice(0)) {
@@ -959,6 +994,15 @@
             return card;
           }),
         );
+        teamList.dataset.width = site.teamCardWidth ?? "wide";
+        teamList.style.setProperty("--bio-lines", bioLines);
+        // "Read more" is offered only where words are really cut off.
+        requestAnimationFrame(() => {
+          for (const [bio, more] of bios) {
+            if (bio.scrollHeight > bio.clientHeight + 4) more.hidden = false;
+            else bio.classList.remove("is-clamped");
+          }
+        });
         teamList.style.setProperty(
           "--photo-opacity",
           (site.teamPhotoOpacity ?? 100) / 100,

@@ -569,10 +569,12 @@ export const TeamMediaSchema = z.object({
   ]),
 });
 export type TeamMedia = z.infer<typeof TeamMediaSchema>;
+// The most a person's own words on the Team page may run to.
+export const TEAM_BIO_MAX = 2000;
 export const TeamMemberSchema = z.object({
   name: z.string().trim().min(1).max(80),
   role: z.string().trim().max(80),
-  bio: z.string().trim().max(400),
+  bio: z.string().trim().max(TEAM_BIO_MAX),
   // Null shows their initials. It defaults so a page saved earlier still loads.
   media: TeamMediaSchema.nullable().default(null),
 });
@@ -597,6 +599,10 @@ export const SiteSettingsSchema = z.object({
   // navy tint laid over them is.
   teamPhotoOpacity: z.number().int().min(30).max(100).default(100),
   teamPhotoScrim: z.number().int().min(0).max(80).default(0),
+  // How many lines of a person's words show before "Read more"; 0 shows all.
+  teamBioLines: z.number().int().min(0).max(12).default(4),
+  // How wide each card on the Team page is.
+  teamCardWidth: z.enum(["standard", "wide", "widest"]).default("wide"),
   // How long a phone or browser may reuse the lists of places and partner logos
   // before asking again. 0 means every approval, hide or delete shows at once.
   listCacheSeconds: z
@@ -621,6 +627,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   teamVideos: "touch",
   teamPhotoOpacity: 100,
   teamPhotoScrim: 0,
+  teamBioLines: 4,
+  teamCardWidth: "wide",
   listCacheSeconds: 0,
 };
 

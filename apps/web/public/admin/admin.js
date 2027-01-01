@@ -1975,6 +1975,8 @@ async function loadSite() {
   $("about-text").value = about;
   $("team-intro").value = result.data.teamIntro ?? "";
   $("team-videos").value = result.data.teamVideos ?? "touch";
+  $("team-card-width").value = result.data.teamCardWidth ?? "wide";
+  $("team-bio-lines").value = result.data.teamBioLines ?? 4;
   for (const [id, value] of [
     ["team-photo-opacity", result.data.teamPhotoOpacity ?? 100],
     ["team-photo-scrim", result.data.teamPhotoScrim ?? 0],
@@ -2029,11 +2031,27 @@ async function loadSite() {
 }
 
 const TEAM_MAX = 12;
+const TEAM_BIO_MAX = 2000;
 let teamCount = 0;
 
 // One person on the Team page: name, role, a few sentences, and a way to remove them.
 function teamItem(person = { name: "", role: "", bio: "", media: null }) {
   const n = teamCount++;
+  // Their own words, with how much room is left. A blank line starts a new
+  // paragraph, and words in square brackets link to the contact email.
+  const bioBox = el("textarea", {
+    rows: 6,
+    maxLength: TEAM_BIO_MAX,
+    value: person.bio,
+  });
+  const bioCount = el("p", { className: "note" });
+  const countBio = () => {
+    bioCount.textContent = `${bioBox.value.length.toLocaleString()} of ${TEAM_BIO_MAX.toLocaleString()} characters. Leave a blank line to start a new paragraph.`;
+    bioBox.style.height = "auto";
+    bioBox.style.height = `${Math.min(bioBox.scrollHeight + 2, 480)}px`;
+  };
+  bioBox.addEventListener("input", countBio);
+  queueMicrotask(countBio);
   // Their picture: what is saved with the page is `item.teamMedia`.
   const preview = el("div", { className: "team-media-now" });
   const pictureState = el("span", { className: "note" });
@@ -2120,6 +2138,8 @@ function teamItem(person = { name: "", role: "", bio: "", media: null }) {
     { type: "button", className: "link" },
     "Remove this person",
   );
+  const bioField = field("bio", "Their own words", bioBox);
+  bioField.append(bioCount);
   const item = el(
     "div",
     { className: "trust-item" },
@@ -2133,11 +2153,7 @@ function teamItem(person = { name: "", role: "", bio: "", media: null }) {
       "Role",
       el("input", { type: "text", maxLength: 80, value: person.role }),
     ),
-    field(
-      "bio",
-      "A few sentences",
-      el("textarea", { rows: 3, maxLength: 400, value: person.bio }),
-    ),
+    bioField,
     el(
       "div",
       { className: "field" },
@@ -2181,6 +2197,8 @@ $("site-form").addEventListener("submit", async (event) => {
     about: $("about-text").value,
     teamIntro: $("team-intro").value,
     teamVideos: $("team-videos").value,
+    teamCardWidth: $("team-card-width").value,
+    teamBioLines: Number($("team-bio-lines").value),
     teamPhotoOpacity: Number($("team-photo-opacity").value),
     teamPhotoScrim: Number($("team-photo-scrim").value),
     listCacheSeconds: Number($("list-cache").value),
