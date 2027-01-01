@@ -156,29 +156,33 @@ export default function Home() {
         {/* Places first, so a giver can search and filter before choosing. */}
         <Door title="I want to give" picture="gives" href="/map" />
       </RiseIn>
+      {/* What neighbors are covering, right under the way to give. */}
+      <RiseIn order={2}>
+        <Feed />
+      </RiseIn>
       {account ? (
-        <RiseIn order={2}>
+        <RiseIn order={3}>
           <YourGiving gifts={gifts} />
         </RiseIn>
       ) : null}
-      <RiseIn order={3}>
-        <Feed />
-      </RiseIn>
       <RiseIn order={4} style={styles.rows}>
-        <Row
-          title={
-            hasBusiness
-              ? "Your business"
-              : account
-                ? "Add your business"
-                : "I run a business or group"
-          }
-          picture="shop"
-          onPress={() => router.push(hasBusiness ? "/manage" : "/business")}
-        />
+        {/* A giver is here to give: their business, if any, is on the You page. */}
+        {giver ? null : (
+          <Row
+            title={
+              hasBusiness
+                ? "Your business"
+                : account
+                  ? "Add your business"
+                  : "I run a business or group"
+            }
+            picture="shop"
+            onPress={() => router.push(hasBusiness ? "/manage" : "/business")}
+          />
+        )}
         {account && config.settings.business.suggestionsEnabled ? (
           <Row
-            title="Suggest a business"
+            title="Recommend a business"
             picture="heart"
             onPress={() => router.push("/suggest")}
           />

@@ -66,7 +66,7 @@ export default function Suggest() {
     return (
       <Screen>
         <BackLink />
-        <Txt kind="h1">Suggest a business</Txt>
+        <Txt kind="h1">Recommend a business</Txt>
         <Txt>
           Sign in first, so we know who to thank when the business joins.
         </Txt>
@@ -107,7 +107,7 @@ export default function Suggest() {
   return (
     <Screen form>
       <BackLink />
-      <Txt kind="h1">Suggest a business</Txt>
+      <Txt kind="h1">Recommend a business</Txt>
       <Txt>
         Know a cafe, barber, shop or group that should be on Coverdit? Tell us
         what you know and we will invite them. Only the name is needed.
