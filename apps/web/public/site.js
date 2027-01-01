@@ -245,13 +245,9 @@
   // What a new person is here for. The first two are kept on their account, the
   // same answer the app asks for; a business goes on to the business sign-up.
   const REASONS = [
-    { key: "give", text: "Cover things for others", next: "/give" },
-    { key: "need", text: "Claim a covered item", next: "/map" },
-    {
-      key: "business",
-      text: "I'm a business that wants items covered",
-      next: "/signup?for=organization",
-    },
+    { key: "need", text: "My Needs", next: "/map" },
+    { key: "business", text: "My Business", next: "/signup?for=organization" },
+    { key: "give", text: "Help Others", next: "/give" },
   ];
   let reason = null;
   // "Create my account" fills while it is held and acts once full, the way the
@@ -319,7 +315,7 @@
     );
     const choices = make("div", { className: "menu-reasons" });
     choices.setAttribute("role", "radiogroup");
-    choices.setAttribute("aria-label", "What are you here for?");
+    choices.setAttribute("aria-label", "What would you use CoverdIt for?");
     const drawChoices = () =>
       choices.replaceChildren(
         ...REASONS.map((one) => {
@@ -359,7 +355,11 @@
       make("h2", {}, creating ? "Create your account" : "Sign in"),
       ...(creating
         ? [
-            make("p", { className: "menu-ask" }, "What are you here for?"),
+            make(
+              "p",
+              { className: "menu-ask" },
+              "What would you use CoverdIt for?",
+            ),
             choices,
           ]
         : []),
@@ -393,7 +393,8 @@
       error.hidden = true;
       const address = email.value.trim().toLowerCase();
       // A new address is also checked for a slip such as ".con".
-      if (creating && !reason) return fail("Choose what you are here for.");
+      if (creating && !reason)
+        return fail("Choose what you would use CoverdIt for.");
       const problem = window.coverditEmailProblem(address, creating);
       if (problem) return fail(problem);
       if (creating && password.value.length < 8) {
