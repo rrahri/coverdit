@@ -421,6 +421,8 @@ function managerControls(signup) {
   );
   role.setAttribute("aria-label", "What they will be at the business");
   const noEmail = el("input", { type: "checkbox" });
+  // Branded once it is on the page, which is after this row is built.
+  queueMicrotask(() => brandSelect(role));
   const codeBox = el("p", { className: "invite-code", hidden: true });
   const waiting = el("ul", { className: "managers-list" });
   const add = el(
@@ -744,7 +746,13 @@ function managerControls(signup) {
     ),
     list,
     waiting,
-    el("div", { className: "managers-add" }, email, role, add),
+    el(
+      "div",
+      { className: "managers-add" },
+      email,
+      el("span", { className: "pick-wrap" }, role),
+      add,
+    ),
     el(
       "label",
       { className: "switch" },
@@ -1400,16 +1408,24 @@ function brandSelect(select) {
   if (!box?.classList.contains("pick")) {
     box = el("div", { className: "pick" });
     select.after(box);
-    select.classList.add("sr-only");
+    select.classList.add("pick-native");
     select.tabIndex = -1;
+    // Picking somewhere else, or tabbing away, closes the list.
+    box.addEventListener("focusout", (event) => {
+      if (!box.contains(event.relatedTarget)) box.closePick?.();
+    });
     select.setAttribute("aria-hidden", "true");
   }
-  const label = document.querySelector(`label[for="${select.id}"]`);
+  const label = select.id
+    ? document.querySelector(`label[for="${select.id}"]`)
+    : null;
+  // What the list is called: its label, or what the select itself was named.
+  const name = label?.textContent ?? select.getAttribute("aria-label");
   const button = el("button", { type: "button", className: "pick-button" });
   button.setAttribute("aria-haspopup", "listbox");
   const list = el("ul", { className: "pick-list", hidden: true });
   list.setAttribute("role", "listbox");
-  if (label) list.setAttribute("aria-label", label.textContent);
+  if (name) list.setAttribute("aria-label", name);
   const rows = [...select.options].map((option) => {
     const row = el("li", { tabIndex: -1 }, option.textContent);
     row.setAttribute("role", "option");
@@ -1420,10 +1436,7 @@ function brandSelect(select) {
   const show = () => {
     const text = select.selectedOptions[0]?.textContent ?? "";
     button.textContent = text;
-    button.setAttribute(
-      "aria-label",
-      label ? `${label.textContent}: ${text}` : text,
-    );
+    button.setAttribute("aria-label", name ? `${name}: ${text}` : text);
     for (const row of rows) {
       row.setAttribute(
         "aria-selected",
@@ -1479,6 +1492,25 @@ function brandSelect(select) {
       button.focus();
     }
   });
+  box.closePick = () => open(false);
+  // A value the page sets itself, as when saved settings load, shows too.
+  select.showPick = show;
+  if (!Object.hasOwn(select, "value")) {
+    const own = Object.getOwnPropertyDescriptor(
+      HTMLSelectElement.prototype,
+      "value",
+    );
+    Object.defineProperty(select, "value", {
+      configurable: true,
+      get() {
+        return own.get.call(this);
+      },
+      set(next) {
+        own.set.call(this, next);
+        this.showPick?.();
+      },
+    });
+  }
   box.replaceChildren(button, list);
   button.setAttribute("aria-expanded", "false");
   show();
@@ -3279,3 +3311,7 @@ for (const id of ["app-motion-on", "app-motion-web", "app-motion-style"]) {
 }
 $("app-speed").addEventListener("change", previewMotion);
 $("motion-preview-play").addEventListener("click", previewMotion);
+
+// Every drop-down that is part of the page from the start gets Coverdit's own
+// look. Ones filled or made later are branded where that happens.
+for (const select of document.querySelectorAll("select")) brandSelect(select);
