@@ -302,6 +302,13 @@
       "when": 1798823289961,
       "tag": "0042_tearful_liz_osborn",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798825751838,
+      "tag": "0043_cultured_vulture",
+      "breakpoints": true
     }
   ]
 }

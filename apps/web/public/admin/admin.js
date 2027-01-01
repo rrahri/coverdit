@@ -1332,10 +1332,196 @@ async function applyArea(one) {
   loadGifts();
 }
 
+// The businesses gifts can be used at, with their priced items. Read once.
+let giftPlaces = null;
+async function loadGiftPlaces() {
+  if (giftPlaces) return giftPlaces;
+  const result = await api("/gifts/places");
+  giftPlaces = result.ok ? result.data.places : null;
+  return giftPlaces ?? [];
+}
+
+const fillSelect = (select, options) =>
+  select.replaceChildren(
+    ...options.map(([value, label]) => el("option", { value }, label)),
+  );
+
+// Puts items on a business's wall, paid for from one tile's gifts.
+async function coverAtBusiness(one) {
+  const left = one.giftCents - one.appliedCents;
+  const places = (await loadGiftPlaces()).filter(
+    (place) =>
+      one.area === null ||
+      (place.area ?? "").toLowerCase() === one.area.toLowerCase(),
+  );
+  if (places.length === 0) {
+    notify(
+      one.area === null
+        ? "No approved business has a priced item yet."
+        : `No approved business in ${one.area} has a priced item yet.`,
+      true,
+    );
+    return;
+  }
+  const box = $("cover-box");
+  const error = $("cover-error");
+  error.hidden = true;
+  $("cover-lead").textContent =
+    `${giftDollars(left)} is still to apply from ${one.area === null ? "the gifts with no city" : `the ${one.area} gifts`}. It is taken from the oldest gift first.`;
+  $("cover-quantity").value = "1";
+  fillSelect(
+    $("cover-place"),
+    places.map((place) => [
+      place.id,
+      place.area ? `${place.name} (${place.area})` : place.name,
+    ]),
+  );
+  const placeNow = () =>
+    places.find((place) => place.id === $("cover-place").value) ?? places[0];
+  const itemNow = () =>
+    placeNow().items.find((item) => item.id === $("cover-item").value) ??
+    placeNow().items[0];
+  const quantityNow = () => Number($("cover-quantity").value.trim());
+  const total = () => {
+    const quantity = quantityNow();
+    const cents = itemNow().priceCents * quantity;
+    $("cover-total").textContent =
+      Number.isInteger(quantity) && quantity > 0
+        ? `${quantity} × ${itemNow().name} comes to ${giftDollars(cents)}.`
+        : "";
+    return cents;
+  };
+  const items = () => {
+    fillSelect(
+      $("cover-item"),
+      placeNow().items.map((item) => [
+        item.id,
+        `${item.name}, ${giftDollars(item.priceCents)} each`,
+      ]),
+    );
+    total();
+  };
+  items();
+  const changed = (then) => () => {
+    error.hidden = true;
+    then();
+  };
+  $("cover-place").onchange = changed(items);
+  $("cover-item").onchange = changed(total);
+  $("cover-quantity").oninput = changed(total);
+  const answer = await new Promise((resolve) => {
+    const done = (value) => {
+      $("cover-form").onsubmit = null;
+      $("cover-cancel").onclick = null;
+      box.onclose = null;
+      if (box.open) box.close();
+      resolve(value);
+    };
+    $("cover-form").onsubmit = (event) => {
+      event.preventDefault();
+      const quantity = quantityNow();
+      const problem =
+        !Number.isInteger(quantity) || quantity < 1 || quantity > 50
+          ? "Enter how many, from 1 to 50."
+          : total() > left
+            ? `That comes to ${giftDollars(total())}, and only ${giftDollars(left)} is still to apply.`
+            : "";
+      if (problem) {
+        error.textContent = problem;
+        error.hidden = false;
+        $("cover-quantity").focus();
+        return;
+      }
+      done({ itemId: itemNow().id, quantity, place: placeNow().name });
+    };
+    $("cover-cancel").onclick = () => done(null);
+    box.onclose = () => done(null);
+    box.showModal();
+    $("cover-place").focus();
+  });
+  if (!answer) return;
+  const result = await api("/gifts/apply-business", {
+    body: { area: one.area, itemId: answer.itemId, quantity: answer.quantity },
+  });
+  notify(
+    result.ok
+      ? `${giftDollars(result.data.cents)} now covers ${answer.quantity === 1 ? "1 item" : `${answer.quantity} items`} on the wall at ${answer.place}.`
+      : "That did not save. There may be less left than the page showed, or the item changed.",
+    !result.ok,
+  );
+  loadGifts();
+}
+
+// Moves a gift with no city to a city, or back.
+async function moveGift(gift) {
+  if (gift.area !== null) {
+    const sure = await ask(
+      "Move this gift back to no city?",
+      "It will count with the gifts that can help anyone, anywhere.",
+      "Move it back",
+    );
+    if (!sure) return;
+    const result = await api(`/gifts/${gift.id}/city`, {
+      method: "PUT",
+      body: { area: null },
+    });
+    notify(result.ok ? "Moved back." : "That did not work.", !result.ok);
+    loadGifts();
+    return;
+  }
+  const cities = [
+    ...new Set(
+      (await loadGiftPlaces())
+        .map((place) => place.area)
+        .filter((area) => area),
+    ),
+  ].sort();
+  if (cities.length === 0) {
+    notify("No approved business has a city and a priced item yet.", true);
+    return;
+  }
+  const box = $("city-box");
+  fillSelect(
+    $("city-choice"),
+    cities.map((area) => [area, area]),
+  );
+  const area = await new Promise((resolve) => {
+    const done = (value) => {
+      $("city-form").onsubmit = null;
+      $("city-cancel").onclick = null;
+      box.onclose = null;
+      if (box.open) box.close();
+      resolve(value);
+    };
+    $("city-form").onsubmit = (event) => {
+      event.preventDefault();
+      done($("city-choice").value);
+    };
+    $("city-cancel").onclick = () => done(null);
+    box.onclose = () => done(null);
+    box.showModal();
+    $("city-choice").focus();
+  });
+  if (!area) return;
+  // The list names a city as "City, ST".
+  const cut = area.lastIndexOf(", ");
+  const result = await api(`/gifts/${gift.id}/city`, {
+    method: "PUT",
+    body: { area: { city: area.slice(0, cut), state: area.slice(cut + 2) } },
+  });
+  notify(
+    result.ok ? `Moved to the ${area} gifts.` : "That did not work.",
+    !result.ok,
+  );
+  loadGifts();
+}
+
 async function unapplyGift(gift, use) {
   const sure = await ask(
     "Take this amount back?",
-    `${giftDollars(use.cents)} of this gift will count as still to apply again.`,
+    use.purpose === "business"
+      ? "The items it covered come off the business's wall, and the money counts as still to apply again. This cannot be done once one of them is claimed."
+      : `${giftDollars(use.cents)} of this gift will count as still to apply again.`,
     "Take it back",
   );
   if (!sure) return;
@@ -1343,7 +1529,11 @@ async function unapplyGift(gift, use) {
     method: "DELETE",
   });
   notify(
-    result.ok ? "Taken back." : "That did not work. Try again.",
+    result.ok
+      ? "Taken back."
+      : result.data?.error === "in_use"
+        ? "One of those items is already claimed or handed over, so it cannot be taken back."
+        : "That did not work. Try again.",
     !result.ok,
   );
   loadGifts();
@@ -1396,7 +1586,13 @@ function renderGifts() {
           "Apply from here",
         );
         apply.addEventListener("click", () => applyArea(one));
-        tile.append(apply);
+        const cover = el(
+          "button",
+          { type: "button", className: "btn btn-outline" },
+          "Cover items at a business",
+        );
+        cover.addEventListener("click", () => coverAtBusiness(one));
+        tile.append(apply, cover);
       }
       return tile;
     }),
@@ -1478,7 +1674,7 @@ function renderGifts() {
           el(
             "li",
             {},
-            `${giftDollars(use.cents)} ${use.purpose === "coverdit" ? "kept to help run Coverdit" : "applied"} ${dateText(use.appliedAt)} by ${use.appliedBy}${use.note ? `: ${use.note}` : ""} `,
+            `${giftDollars(use.cents)} ${use.purpose === "coverdit" ? "kept to help run Coverdit" : use.purpose === "business" ? "covered items at a business" : "applied"} ${dateText(use.appliedAt)} by ${use.appliedBy}${use.note ? `: ${use.note}` : ""} `,
             undo,
           ),
         );
@@ -1492,6 +1688,20 @@ function renderGifts() {
         );
         apply.addEventListener("click", () => applyGift(gift));
         actions.append(apply);
+      }
+      // Only a gift nobody chose a city for, and none of which is applied.
+      if (
+        gift.status === "paid" &&
+        gift.appliedCents === 0 &&
+        (gift.area === null || gift.cityAssigned)
+      ) {
+        const move = el(
+          "button",
+          { type: "button", className: "btn btn-outline" },
+          gift.area === null ? "Use in a city" : "Move back to no city",
+        );
+        move.addEventListener("click", () => moveGift(gift));
+        actions.append(move);
       }
       return el(
         "li",
@@ -2233,6 +2443,8 @@ const ACTIONS = {
   prospect_removed: ["Removed a prospect:", "remove"],
   gift_applied: ["Applied a gift:", "add"],
   gifts_applied: ["Applied an amount from the gifts for", "add"],
+  gifts_applied_business: ["Covered items from gifts of money at", "add"],
+  gift_city_set: ["Moved a gift of money:", "edit"],
   gift_unapplied: ["Took back an amount applied from a gift:", "remove"],
   brand_logo_set: ["Changed the Coverdit logo", "edit"],
   brand_logo_removed: ["Went back to the original Coverdit logo", "edit"],

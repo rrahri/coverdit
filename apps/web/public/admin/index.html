@@ -243,6 +243,9 @@
               received it. Each tile shows what is still to apply. "Apply from
               here" on a tile takes one amount from that city's gifts, oldest
               gift first, so you do not have to pick the gifts yourself.
+              "Cover items at a business" puts items on a business's wall, paid
+              for from that tile's gifts; the business is paid as it hands
+              each one over. A gift with no city can also be moved to a city.
             </p>
             <dl id="gifts-extras" class="funnel"></dl>
             <dl id="gifts-areas" class="funnel"></dl>
@@ -277,6 +280,53 @@
               </form>
             </dialog>
 
+
+            <dialog id="cover-box" class="brand-box" aria-labelledby="cover-title">
+              <form id="cover-form" method="dialog" novalidate>
+                <img class="brand-box-logo" src="/wordmark.png" alt="Coverdit" />
+                <h2 id="cover-title">Cover items at a business</h2>
+                <p id="cover-lead" class="note"></p>
+                <div class="field">
+                  <label for="cover-place">Business</label>
+                  <select id="cover-place"></select>
+                </div>
+                <div class="field">
+                  <label for="cover-item">Item</label>
+                  <select id="cover-item"></select>
+                </div>
+                <div class="field">
+                  <label for="cover-quantity">How many (1 to 50)</label>
+                  <input id="cover-quantity" type="text" inputmode="numeric" maxlength="2" autocomplete="off" value="1" />
+                </div>
+                <p id="cover-total" class="note" role="status"></p>
+                <p class="note">
+                  The items go on the business's wall for anyone to claim, and the business is told. It is paid for each one when it hands it over. You can undo this while none of them has been claimed.
+                </p>
+                <div class="form-error" id="cover-error" role="alert" hidden></div>
+                <div class="row-actions">
+                  <button class="btn btn-navy" type="submit">Cover these items</button>
+                  <button class="btn btn-outline" type="button" id="cover-cancel">Cancel</button>
+                </div>
+              </form>
+            </dialog>
+
+            <dialog id="city-box" class="brand-box" aria-labelledby="city-title">
+              <form id="city-form" method="dialog" novalidate>
+                <img class="brand-box-logo" src="/wordmark.png" alt="Coverdit" />
+                <h2 id="city-title">Use this gift in a city</h2>
+                <p class="note">
+                  The gift moves to that city's gifts, to be applied there. Nothing is paid to anyone yet, and you can move it back while none of it is applied.
+                </p>
+                <div class="field">
+                  <label for="city-choice">City</label>
+                  <select id="city-choice"></select>
+                </div>
+                <div class="row-actions">
+                  <button class="btn btn-navy" type="submit">Move the gift</button>
+                  <button class="btn btn-outline" type="button" id="city-cancel">Cancel</button>
+                </div>
+              </form>
+            </dialog>
 
             <div class="chips" id="gifts-filters" role="group" aria-label="Show"></div>
             <p id="gifts-count" class="note"></p>
