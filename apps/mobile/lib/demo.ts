@@ -356,7 +356,7 @@ export const demoApi = {
   signIn: async () => ({ token: "demo", account }),
   redeemInvite: async () => ({ token: "demo", account }),
   me: async () => account,
-  setAvatar: nothing,
+  setAvatar: async () => account,
   removeAvatar: async () => account,
   setChoices: async (body: { showInFeed: boolean }) => ({
     ...account,

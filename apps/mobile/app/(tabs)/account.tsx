@@ -15,11 +15,11 @@ import { useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Art } from "../../components/Art";
 import { Avatar } from "../../components/Avatar";
-import { MediaPicker } from "../../components/MediaPicker";
+import { AvatarEditor } from "../../components/AvatarEditor";
 import { NotificationsCard } from "../../components/NotificationsCard";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
-import { ApiError, api } from "../../lib/api";
+import { api } from "../../lib/api";
 import { useConfig } from "../../lib/config";
 import { giftLine } from "../../lib/format";
 import { useSession } from "../../lib/session";
@@ -114,64 +114,25 @@ export default function AccountScreen() {
   return (
     <Screen>
       <View style={shared.row}>
-        <Avatar
-          size={72}
-          avatar={account.avatar}
-          initials={shortInitials(account.name)}
-        />
+        {wall.avatarsEnabled ? (
+          <AvatarEditor
+            account={account}
+            initials={shortInitials(account.name)}
+            maxSeconds={wall.avatarMaxVideoSeconds}
+            onChanged={refresh}
+          />
+        ) : (
+          <Avatar
+            size={72}
+            avatar={account.avatar}
+            initials={shortInitials(account.name)}
+          />
+        )}
         <View style={shared.grow}>
           <Txt kind="h1">{account.name ?? "You"}</Txt>
           <Txt kind="soft">{account.email}</Txt>
         </View>
       </View>
-      {wall.avatarsEnabled ? (
-        <View style={[shared.card, { gap: 10 }]}>
-          <Txt kind="strong">Your picture</Txt>
-          <Txt kind="soft">
-            A photo, or a video of up to {wall.avatarMaxVideoSeconds} seconds
-            that plays silently in a loop. It is shown with your name: to a
-            business you cover something at, and in the feed if you switch that
-            on below.
-          </Txt>
-          <MediaPicker
-            name="yourself"
-            disabled={saving}
-            maxSeconds={wall.avatarMaxVideoSeconds}
-            onPick={(file) => {
-              setSaving(true);
-              setProblem(null);
-              api
-                .setAvatar(file.uri, file.type)
-                .then(() => refresh())
-                .catch((err: unknown) =>
-                  setProblem(
-                    err instanceof ApiError && err.code === "media_too_big"
-                      ? "That file is too big. Try a shorter video or a smaller photo."
-                      : "Your picture was not saved. Check your connection and try again.",
-                  ),
-                )
-                .finally(() => setSaving(false));
-            }}
-          />
-          {account.avatar ? (
-            <PressScale
-              disabled={saving}
-              onPress={() => {
-                setSaving(true);
-                api
-                  .removeAvatar()
-                  .then(() => refresh())
-                  .catch(() => setProblem("That did not save. Try again."))
-                  .finally(() => setSaving(false));
-              }}
-              style={[shared.outline, saving && shared.off]}
-            >
-              <Txt kind="strong">Remove my picture</Txt>
-            </PressScale>
-          ) : null}
-          {saving ? <Txt kind="soft">Saving…</Txt> : null}
-        </View>
-      ) : null}
 
       {manages ? (
         <PressScale

@@ -137,10 +137,14 @@ export function MediaPicker({
 
 // The camera, recording a short silent video. It stops by itself at the longest
 // length an admin allows.
-function Recorder({
+export function Recorder({
   maxSeconds,
   onDone,
+  selfie = false,
 }: {
+  // A person filming themselves: the front camera, and a small file, since it
+  // is only ever shown as a small circle.
+  selfie?: boolean;
   maxSeconds: number;
   onDone: (uri: string | null) => void;
 }) {
@@ -176,7 +180,10 @@ function Recorder({
       <CameraView
         ref={camera}
         style={styles.camera}
-        facing="back"
+        facing={selfie ? "front" : "back"}
+        mirror={selfie}
+        videoQuality={selfie ? "480p" : undefined}
+        videoBitrate={selfie ? 1_500_000 : undefined}
         mode="video"
         mute
         onCameraReady={() => setReady(true)}

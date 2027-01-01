@@ -13,16 +13,21 @@ export function Avatar({
   avatar,
   initials,
   size = 44,
+  local,
 }: {
+  // A file still on this phone, shown at once while it is being sent.
+  local?: { kind: "photo" | "video"; uri: string } | null;
   avatar?: AvatarMedia | null;
   initials?: string | null;
   size?: number;
 }) {
   const round = { width: size, height: size, borderRadius: size / 2 };
-  if (avatar?.kind === "photo") {
+  const shown =
+    local ?? (avatar && { kind: avatar.kind, uri: mediaUrl(avatar.url) });
+  if (shown?.kind === "photo") {
     return (
       <Image
-        source={{ uri: mediaUrl(avatar.url) }}
+        source={{ uri: shown.uri }}
         style={[styles.base, round]}
         contentFit="cover"
         transition={150}
@@ -30,10 +35,10 @@ export function Avatar({
       />
     );
   }
-  if (avatar?.kind === "video") {
+  if (shown?.kind === "video") {
     return (
       <View style={[styles.base, round]}>
-        <Loop uri={mediaUrl(avatar.url)} />
+        <Loop key={shown.uri} uri={shown.uri} />
       </View>
     );
   }
@@ -51,12 +56,15 @@ export function Avatar({
 
 // A short video with no sound and no controls, going round and round.
 function Loop({ uri }: { uri: string }) {
-  const player = useVideoPlayer({ uri, useCaching: true }, (made) => {
-    made.loop = true;
-    made.muted = true;
-    made.audioMixingMode = "mixWithOthers";
-    made.play();
-  });
+  const player = useVideoPlayer(
+    { uri, useCaching: !uri.startsWith("file:") },
+    (made) => {
+      made.loop = true;
+      made.muted = true;
+      made.audioMixingMode = "mixWithOthers";
+      made.play();
+    },
+  );
   return (
     <VideoView
       player={player}
