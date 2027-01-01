@@ -1,7 +1,9 @@
 import {
+  ApprovalModeInputSchema,
   type BusinessRole,
   type ChecklistStep,
   type Giver,
+  HoldResponseSchema,
   LogoTypeSchema,
   type ManagedWallsResponse,
   OrganizationTypeSchema,
@@ -19,6 +21,7 @@ import {
   type WallPaymentsResponse,
   type WallPermissions,
   WallStockInputSchema,
+  pickupClosesAt,
   shortName,
   thanksText,
 } from "@coverdit/shared";
@@ -31,6 +34,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   sql,
 } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -62,6 +66,8 @@ import { afterResponse, pushToUsers } from "../lib/push";
 import { type UserEnv, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import {
+  approvalOf,
+  clockIn,
   itemMedia,
   serveMedia,
   storedPickup,
@@ -252,6 +258,7 @@ businessRoutes.get("/", async (c) => {
       name: signups.organizationName,
       organizationType: signups.organizationType,
       storeNumber: signups.storeNumber,
+      pickupApproval: signups.pickupApproval,
       logoType: signups.logoType,
       logoKey: signups.logoKey,
       approvedAt: signups.approvedAt,
@@ -295,6 +302,7 @@ businessRoutes.get("/", async (c) => {
   const { business, wall: wallSettings } = await readAppSettings(
     c.env.DATABASE_URL,
   );
+  const now = new Date();
 
   const items = await db
     .select({
@@ -327,6 +335,15 @@ businessRoutes.get("/", async (c) => {
       heldUntil: wallUnits.heldUntil,
       claimedAt: wallUnits.claimedAt,
       pickupAt: wallUnits.pickupAt,
+      approval: wallUnits.approval,
+      approvalAt: wallUnits.approvalAt,
+      offerPickupAt: wallUnits.offerPickupAt,
+      offerItem: sql<
+        string | null
+      >`(select name from wall_items where id = ${wallUnits.offerItemId})`,
+      substitute: sql<
+        string | null
+      >`(select name from wall_items where id = ${wallUnits.substituteItemId})`,
       claimerName: users.name,
       claimerEmail: users.email,
     })
@@ -465,12 +482,23 @@ businessRoutes.get("/", async (c) => {
           .filter((hold) => hold.signupId === place.id)
           .map((hold) => ({
             id: hold.id,
-            itemName: hold.itemName,
+            ...approvalOf(hold, wallSettings.approvalMinutes, now),
             expiresAt: (hold.heldUntil ?? new Date()).toISOString(),
             claimedAt: hold.claimedAt?.toISOString() ?? null,
             pickupAt: hold.pickupAt?.toISOString() ?? null,
             claimer: claimerOf(hold),
+            offerUntil: latestOffer(
+              wallSettings,
+              place.pickup,
+              hold.claimedAt,
+              now,
+            ).toISOString(),
           })),
+        approval:
+          wallSettings.approvalEnabled && place.pickupApproval === "manual"
+            ? ("manual" as const)
+            : ("auto" as const),
+        approvalAllowed: wallSettings.approvalEnabled,
         handedOver: handed
           .filter((one) => one.signupId === place.id)
           .slice(0, HANDED_SHOWN)
@@ -488,6 +516,158 @@ businessRoutes.get("/", async (c) => {
     }),
   };
   return c.json(body);
+});
+
+// The latest time a business may suggest for a pickup: the end of its pickup
+// for the day, or a day after the claim when it gave no end.
+function latestOffer(
+  wall: { pickupTimesEnforced: boolean },
+  pickup: unknown,
+  claimedAt: Date | null,
+  now: Date,
+): Date {
+  const closes = wall.pickupTimesEnforced
+    ? pickupClosesAt(storedPickup(pickup), now)
+    : null;
+  return closes?.at ?? new Date((claimedAt ?? now).getTime() + 86_400_000);
+}
+
+// Whether the business confirms each pickup itself. While it does not, every
+// claim inside its pickup times is confirmed at once.
+businessRoutes.put(
+  "/walls/:wallId/approval",
+  requireWall,
+  allow("pickup"),
+  async (c) => {
+    const parsed = ApprovalModeInputSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+    const { wall } = await readAppSettings(c.env.DATABASE_URL);
+    if (!wall.approvalEnabled) return c.json({ error: "approval_off" }, 403);
+    await getDb(c.env.DATABASE_URL)
+      .update(signups)
+      .set({ pickupApproval: parsed.data.mode })
+      .where(eq(signups.id, c.req.param("wallId")));
+    return c.json({ ok: true });
+  },
+);
+
+// What the business answers a claim with: it confirms it, suggests another
+// time, or offers another item from its menu. The person is told, and a
+// suggestion waits for them to say yes. Anyone who works the counter may.
+businessRoutes.post("/walls/:wallId/holds/:unitId", requireWall, async (c) => {
+  const wallId = c.req.param("wallId");
+  const unitId = c.req.param("unitId");
+  if (!UUID.test(unitId)) return c.json({ error: "not_found" }, 404);
+  const parsed = HoldResponseSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const { wall } = await readAppSettings(c.env.DATABASE_URL);
+  if (!wall.approvalEnabled) return c.json({ error: "approval_off" }, 403);
+  const db = getDb(c.env.DATABASE_URL);
+  const [hold] = await db
+    .select({
+      itemId: wallUnits.itemId,
+      itemName: wallItems.name,
+      heldBy: wallUnits.heldBy,
+      heldUntil: wallUnits.heldUntil,
+      claimedAt: wallUnits.claimedAt,
+      pickup: signups.pickup,
+      businessName: signups.organizationName,
+    })
+    .from(wallUnits)
+    .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
+    .innerJoin(signups, eq(signups.id, wallItems.signupId))
+    .where(
+      and(eq(wallUnits.id, unitId), eq(wallItems.signupId, wallId), unitIsHeld),
+    )
+    .limit(1);
+  if (!hold) return c.json({ error: "not_found" }, 404);
+  const business = hold.businessName ?? "The business";
+  const pickup = storedPickup(hold.pickup);
+  const now = new Date();
+  let change: Partial<typeof wallUnits.$inferInsert>;
+  let message: { title: string; body: string };
+  const answer = parsed.data;
+  if (answer.action === "approve") {
+    change = { approval: "approved", offerPickupAt: null, offerItemId: null };
+    message = {
+      title: "Your pickup is confirmed",
+      body: `${business} confirmed your ${hold.itemName}.`,
+    };
+  } else if (answer.action === "time") {
+    const at = new Date(answer.pickupAt);
+    const latest = latestOffer(wall, hold.pickup, hold.claimedAt, now);
+    if (at.getTime() < now.getTime() - 60_000 || at > latest) {
+      return c.json(
+        { error: "pickup_time_out_of_range", until: latest.toISOString() },
+        400,
+      );
+    }
+    // Held through the suggested time, so it is not lost while they decide.
+    change = {
+      approval: "offer",
+      approvalAt: now,
+      offerPickupAt: at,
+      offerItemId: null,
+      heldUntil: new Date(
+        Math.min(
+          Math.max(
+            at.getTime() + wall.pickupTimeGraceMinutes * 60_000,
+            hold.heldUntil?.getTime() ?? 0,
+          ),
+          Math.max(latest.getTime(), hold.heldUntil?.getTime() ?? 0),
+        ),
+      ),
+    };
+    const clock = clockIn(pickup?.timeZone, at);
+    message = {
+      title: `${business} suggested another time`,
+      body: `${hold.itemName}${clock ? `: around ${clock}` : ""}. Open your ticket to say yes, or let it go.`,
+    };
+  } else {
+    const [other] = await db
+      .select({ id: wallItems.id, name: wallItems.name })
+      .from(wallItems)
+      .where(
+        and(
+          eq(wallItems.id, answer.itemId),
+          eq(wallItems.signupId, wallId),
+          eq(wallItems.active, true),
+          isNull(wallItems.archivedAt),
+          ne(wallItems.id, hold.itemId),
+        ),
+      )
+      .limit(1);
+    if (!other) return c.json({ error: "item_not_found" }, 404);
+    change = {
+      approval: "offer",
+      approvalAt: now,
+      offerPickupAt: null,
+      offerItemId: other.id,
+    };
+    message = {
+      title: `${business} offered something else`,
+      body: `${other.name} in place of ${hold.itemName}. Open your ticket to say yes, or let it go.`,
+    };
+  }
+  const [saved] = await db
+    .update(wallUnits)
+    .set(change)
+    .where(and(eq(wallUnits.id, unitId), unitIsHeld))
+    .returning({ id: wallUnits.id });
+  if (!saved) return c.json({ error: "not_found" }, 404);
+  // A guest has no phone to tell; they see it on their ticket.
+  await afterResponse(
+    c,
+    pushToUsers(c.env, "pickupToClaimer", [hold.heldBy], {
+      ...message,
+      url: "/tickets",
+    }),
+  );
+  return c.json({ ok: true });
 });
 
 // Sets when the business hands items over: a rule for each day of the week.
@@ -896,6 +1076,9 @@ businessRoutes.post("/walls/:wallId/redeem", requireWall, async (c) => {
     .select({
       id: wallUnits.id,
       itemName: wallItems.name,
+      substitute: sql<
+        string | null
+      >`(select name from wall_items where id = ${wallUnits.substituteItemId})`,
       live: sql<boolean>`${wallUnits.heldUntil} >= now()`,
       giverId: gifts.userId,
       businessName: signups.organizationName,
@@ -935,7 +1118,8 @@ businessRoutes.post("/walls/:wallId/redeem", requireWall, async (c) => {
       url: "/account",
     }),
   );
-  return c.json({ itemName: unit.itemName });
+  // What to hand over: the item they agreed to take instead, when there is one.
+  return c.json({ itemName: unit.substitute ?? unit.itemName });
 });
 
 // The people who work at a business, and those invited who have not joined yet.

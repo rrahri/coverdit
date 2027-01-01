@@ -120,6 +120,48 @@
           }).catch(() => {});
           await load();
         });
+        // With a business that confirms each pickup itself.
+        let approval = null;
+        if (ticket.approval === "pending") {
+          approval = el(
+            "p",
+            { className: "ticket-approval", role: "status" },
+            `Waiting for ${ticket.merchantName} to confirm. If they do not answer soon, it confirms itself.`,
+          );
+        } else if (ticket.approval === "offer" && ticket.offer) {
+          const yes = el(
+            "button",
+            { type: "button", className: "btn btn-gold" },
+            "Yes, that works",
+          );
+          yes.addEventListener("click", async () => {
+            yes.disabled = true;
+            await fetch(`/tickets/${ticket.id}/offer`, {
+              method: "POST",
+              headers: headers() ?? {},
+            }).catch(() => {});
+            await load();
+          });
+          const what = ticket.offer.itemName
+            ? `${ticket.offer.itemName} in place of ${ticket.itemName}`
+            : `picking up around ${timeText(ticket.offer.pickupAt)}`;
+          approval = el(
+            "div",
+            { className: "ticket-approval", role: "status" },
+            el(
+              "p",
+              {},
+              `${ticket.merchantName} suggested ${what}. Say yes, or put it back if that does not work for you.`,
+            ),
+            yes,
+          );
+        } else if (ticket.insteadOf) {
+          approval = el(
+            "p",
+            { className: "ticket-approval" },
+            `In place of ${ticket.insteadOf}.`,
+          );
+        }
         return el(
           "article",
           { className: "ticket" },
@@ -163,6 +205,7 @@
             ticket.code,
           ),
           el("strong", {}, ticket.itemName),
+          approval,
           el("p", {}, `At ${ticket.address}, ${ticket.city}.`),
           el(
             "p",

@@ -26,6 +26,7 @@ import { ApiError, api, privateImage } from "../lib/api";
 import { useConfig } from "../lib/config";
 import { centsFromText, usdShort } from "../lib/format";
 import { shared } from "../lib/styles";
+import { ApprovalMode, HoldActions } from "./Approval";
 import { ItemMedia } from "./ItemMedia";
 import { MediaPicker, type PickedMedia } from "./MediaPicker";
 import { PickupEditor } from "./PickupEditor";
@@ -765,6 +766,7 @@ export function Counter({
               </Txt>
             ) : null}
             <Txt kind="soft">{claimerLine(hold.claimer)}</Txt>
+            <HoldActions wall={wall} hold={hold} run={run} />
           </View>
         ))
       ) : (
@@ -863,6 +865,9 @@ export function Schedule({
   if (!wall.can.pickup) {
     return (
       <View style={shared.card} accessibilityLabel="Pickup times">
+        {wall.approval === "manual" ? (
+          <Txt kind="soft">This business confirms each pickup itself.</Txt>
+        ) : null}
         <Txt kind="strong">When people can pick up</Txt>
         {pickupLines(wall.pickup).map((line) => (
           <Txt key={line}>{line}</Txt>
@@ -880,6 +885,7 @@ export function Schedule({
         onSave={(next) => run(() => api.savePickup(wall.id, next))}
         onClear={() => run(() => api.clearPickup(wall.id))}
       />
+      <ApprovalMode wall={wall} run={run} />
     </View>
   );
 }

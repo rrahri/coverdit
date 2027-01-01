@@ -229,6 +229,8 @@ export const signups = pgTable(
     // When the business hands covered items over (`PickupSchema`). Null is any
     // time it is open.
     pickup: jsonb("pickup"),
+    // "manual" when the business confirms each pickup itself.
+    pickupApproval: text("pickup_approval").notNull().default("auto"),
     description: text("description"),
     latitude: doublePrecision("latitude"),
     longitude: doublePrecision("longitude"),
@@ -401,6 +403,20 @@ export const wallUnits = pgTable(
     transferId: text("transfer_id"),
     transferCents: integer("transfer_cents"),
     transferredAt: timestamp("transferred_at", { withTimezone: true }),
+    // With a business that confirms each pickup itself: "pending" from the
+    // claim until it answers, "approved", or "offer" while a change it
+    // suggested waits for the person. Null is confirmed.
+    approval: text("approval"),
+    approvalAt: timestamp("approval_at", { withTimezone: true }),
+    offerPickupAt: timestamp("offer_pickup_at", { withTimezone: true }),
+    offerItemId: uuid("offer_item_id").references(() => wallItems.id, {
+      onDelete: "set null",
+    }),
+    // The item the person agreed to take in place of the one they claimed.
+    substituteItemId: uuid("substitute_item_id").references(
+      () => wallItems.id,
+      { onDelete: "set null" },
+    ),
     // Set when an admin covered this one from gifts of money: what the
     // business is paid for it, and the batch it was put up in.
     payCents: integer("pay_cents"),

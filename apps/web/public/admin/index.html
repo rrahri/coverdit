@@ -501,6 +501,11 @@
                 <label for="app-pickup-time-grace">Keep holding the item this many minutes after the chosen time (0 to 120)</label>
                 <input id="app-pickup-time-grace" type="text" inputmode="numeric" maxlength="3" autocomplete="off" />
               </div>
+              <label class="switch"><input type="checkbox" id="app-approval-on" /> Let a business choose to confirm each pickup itself, suggest another time or offer another item. Off, every claim inside its pickup times is confirmed at once</label>
+              <div class="field">
+                <label for="app-approval-minutes">A claim the business has not answered confirms itself after this many minutes (2 to 120)</label>
+                <input id="app-approval-minutes" type="text" inputmode="numeric" maxlength="3" autocomplete="off" />
+              </div>
               <label class="switch"><input type="checkbox" id="app-thanks-on" /> Let someone who picked an item up send a ready-made thank-you to the business and to the giver, without their name</label>
               <label class="switch"><input type="checkbox" id="app-own-stock" /> Let a business put items on its own wall without a giver covering them. Off, an item is on a wall only once a giver has covered it</label>
               <label class="switch"><input type="checkbox" id="app-giver-focus" /> For someone who has given, put "I need something" and tickets on their You page instead of the home screen</label>
@@ -654,6 +659,7 @@
               <label class="switch"><input type="checkbox" id="app-push-covered" /> Tell a business when a neighbor covers one of its items</label>
               <label class="switch"><input type="checkbox" id="app-push-picked" /> Tell a giver when something they covered is picked up</label>
               <label class="switch"><input type="checkbox" id="app-push-thanks" /> Tell a giver or a business when someone sends them a thank-you</label>
+              <label class="switch"><input type="checkbox" id="app-push-pickup" /> Tell whoever claimed when the business confirms their pickup, suggests another time or offers another item</label>
               <label class="switch"><input type="checkbox" id="app-email-covered" /> Also email the people who run a business when a neighbor covers one of its items: what, and how many</label>
               <label class="switch"><input type="checkbox" id="app-email-claim" /> Also email them when someone claims an item or chooses a pickup time: the item and the time. It never says who</label>
 

@@ -108,6 +108,145 @@
     }
   };
 
+  // ---- Confirming pickups
+
+  const clockText = (when) =>
+    new Date(when).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  const offerText = (offer, itemName) =>
+    offer.itemName
+      ? `${offer.itemName} in place of ${itemName}`
+      : offer.pickupAt
+        ? `picking up around ${clockText(offer.pickupAt)}`
+        : "a change";
+  // Every quarter hour from now until the latest the business may suggest.
+  const offerTimes = (until) => {
+    const QUARTER = 15 * 60_000;
+    const last = new Date(until).getTime();
+    const all = [];
+    for (
+      let at = Math.ceil(Date.now() / QUARTER) * QUARTER;
+      at <= last && all.length < 96;
+      at += QUARTER
+    ) {
+      all.push(at);
+    }
+    return all;
+  };
+
+  // Beside a held item: confirm it, suggest another time, or offer another
+  // item from the menu. The person is told and says yes or lets it go.
+  function holdActions(wall, hold) {
+    if (!wall.approvalAllowed) return [];
+    const answer = (body) =>
+      run(() => call(`/business/walls/${wall.id}/holds/${hold.id}`, { body }));
+    const parts = [];
+    if (hold.approval === "pending") {
+      parts.push(el("strong", {}, "Waiting for you to confirm."));
+    } else if (hold.approval === "offer" && hold.offer) {
+      parts.push(
+        el(
+          "strong",
+          {},
+          `You suggested ${offerText(hold.offer, hold.itemName)}. Waiting for their answer.`,
+        ),
+      );
+    }
+    if (hold.insteadOf) {
+      parts.push(el("span", {}, `In place of ${hold.insteadOf}.`));
+    }
+    const row = el("div", { className: "row-actions hold-actions" });
+    if (hold.approval === "pending") {
+      const confirm = el(
+        "button",
+        { type: "button", className: "btn btn-navy" },
+        "Confirm",
+      );
+      confirm.addEventListener("click", () => answer({ action: "approve" }));
+      row.append(confirm);
+    }
+    const times = hold.offerUntil ? offerTimes(hold.offerUntil) : [];
+    if (times.length) {
+      const pick = el(
+        "select",
+        { ariaLabel: `Another time for ${hold.itemName}` },
+        el("option", { value: "" }, "Suggest a time"),
+        ...times.map((at) =>
+          el("option", { value: String(at) }, `Around ${clockText(at)}`),
+        ),
+      );
+      pick.addEventListener("change", () => {
+        if (!pick.value) return;
+        answer({
+          action: "time",
+          pickupAt: new Date(Number(pick.value)).toISOString(),
+        });
+      });
+      row.append(pick);
+    }
+    const others = wall.items.filter(
+      (item) => item.active && item.name !== hold.itemName,
+    );
+    if (others.length) {
+      const pick = el(
+        "select",
+        { ariaLabel: `Another item in place of ${hold.itemName}` },
+        el("option", { value: "" }, "Offer another item"),
+        ...others.map((item) => el("option", { value: item.id }, item.name)),
+      );
+      pick.addEventListener("change", () => {
+        if (pick.value) answer({ action: "item", itemId: pick.value });
+      });
+      row.append(pick);
+    }
+    if (row.children.length) parts.push(row);
+    return parts;
+  }
+
+  // Whether the business confirms each pickup itself. Saved as it is chosen.
+  function approvalChoice(wall) {
+    const choice = (mode, label, hint) => {
+      const input = el("input", {
+        type: "radio",
+        name: `approval-${wall.id}`,
+        value: mode,
+        checked: wall.approval === mode,
+      });
+      input.addEventListener("change", () =>
+        run(() =>
+          call(`/business/walls/${wall.id}/approval`, {
+            method: "PUT",
+            body: { mode },
+          }),
+        ),
+      );
+      return el(
+        "label",
+        { className: "switch" },
+        input,
+        ` ${label} `,
+        el("span", { className: "hint" }, hint),
+      );
+    };
+    return el(
+      "fieldset",
+      { className: "manage-approval" },
+      el("legend", {}, "Confirming pickups"),
+      choice(
+        "auto",
+        "Confirm every pickup for me.",
+        "Anyone who claims inside your pickup times is confirmed at once.",
+      ),
+      choice(
+        "manual",
+        "I will confirm each pickup.",
+        "You are asked each time. One you do not answer confirms itself after a while.",
+      ),
+    );
+  }
+
   const dollars = (cents) =>
     cents ? `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}` : "Free";
   const centsFrom = (text) => {
@@ -442,6 +581,7 @@
       return card;
     }
     card.append(el("div", { className: "manage-row" }, summary, change), form);
+    if (wall.approvalAllowed) card.append(approvalChoice(wall));
     return card;
   }
 
@@ -916,6 +1056,7 @@
                     ]
                   : []),
                 el("span", {}, claimerLine(hold.claimer)),
+                ...holdActions(wall, hold),
               ),
             ),
           )
