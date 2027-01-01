@@ -6,6 +6,8 @@ import {
   type Gift,
   type ManagedWall,
   type Merchant,
+  type PickedUp,
+  type ThanksInput,
   type Ticket,
   type WallItem,
 } from "@coverdit/shared";
@@ -197,6 +199,16 @@ const staff = {
 };
 
 let tickets: Ticket[] = [];
+let pickedUp: PickedUp[] = [
+  {
+    id: id(860),
+    itemName: "Bowl of soup",
+    merchantName: "Sunrise Diner",
+    handedAt: soon(-60 * 20),
+    hasGiver: true,
+    thanked: { business: null, giver: null },
+  },
+];
 const ticketFor = (itemId: string): Ticket => {
   const shop =
     merchants.find((m) => menus[m.id]?.some((i) => i.id === itemId)) ??
@@ -215,6 +227,8 @@ const ticketFor = (itemId: string): Ticket => {
     logoUrl: null,
     storeNumber: null,
     expiresAt: soon(52),
+    pickupAt: null,
+    pickupUntil: soon(180),
   };
 };
 
@@ -229,6 +243,7 @@ const gifts: Gift[] = [
     itemName: "Breakfast plate",
     quantity: 2,
     area: null,
+    thanks: ["This made my day."],
   },
   {
     id: id(702),
@@ -240,6 +255,7 @@ const gifts: Gift[] = [
     itemName: null,
     quantity: 1,
     area: null,
+    thanks: [],
   },
 ];
 
@@ -281,6 +297,7 @@ const managed = (): ManagedWall[] => {
           itemName: "Breakfast plate",
           expiresAt: soon(38),
           claimedAt: soon(-22),
+          pickupAt: soon(30),
           claimer: { name: "Jordan Lee", email: "jordan@example.org" },
         },
       ],
@@ -291,6 +308,7 @@ const managed = (): ManagedWall[] => {
           claimedAt: soon(-95),
           handedAt: soon(-80),
           claimer: null,
+          thanks: "Thank you.",
         },
       ],
     },
@@ -438,6 +456,18 @@ export const demoApi = {
     return ticket;
   },
   tickets: async () => ({ tickets }),
+  setPickupTime: async (_ticketId: string, pickupAt: string) => {
+    tickets = tickets.map((ticket) => ({ ...ticket, pickupAt }));
+    return tickets[0] as Ticket;
+  },
+  pickedUp: async () => ({ pickedUp }),
+  sayThanks: async (ticketId: string, body: ThanksInput) => {
+    pickedUp = pickedUp.map((one) =>
+      one.id === ticketId
+        ? { ...one, thanked: { ...one.thanked, [body.to]: body.message } }
+        : one,
+    );
+  },
   giveBack: async () => {
     tickets = [];
   },

@@ -1,4 +1,4 @@
-import { type Ticket, storeLabel } from "@coverdit/shared";
+import { type PickedUp, type Ticket, storeLabel } from "@coverdit/shared";
 import { PressScale, RiseIn, SkeletonHandoff, colors } from "@coverdit/ui";
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { BackLink } from "../components/BackLink";
 import { Screen } from "../components/Screen";
+import { PickedUpList, PickupTime } from "../components/TicketExtras";
 import { Txt } from "../components/Txt";
 import { api, mediaUrl } from "../lib/api";
 import { useConfig } from "../lib/config";
@@ -29,6 +30,17 @@ export function TicketsScreen({ tab = false }: { tab?: boolean }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const rules = useConfig().config.settings.wall;
+
+  const [pickedUp, setPickedUp] = useState<PickedUp[]>([]);
+  const signedIn = Boolean(account);
+  const loadPickedUp = useCallback(() => {
+    if (!signedIn || !rules.thanksEnabled) return setPickedUp([]);
+    api
+      .pickedUp()
+      .then((body) => setPickedUp(body.pickedUp))
+      .catch(() => {});
+  }, [signedIn, rules.thanksEnabled]);
+  useFocusEffect(loadPickedUp);
 
   const load = useCallback(() => {
     if (!known) return;
@@ -128,6 +140,7 @@ export function TicketsScreen({ tab = false }: { tab?: boolean }) {
                     <Txt style={styles.letters}>{ticket.code}</Txt>
                   </View>
                   <Txt kind="strong">{timeLeft(ticket.expiresAt, now)}</Txt>
+                  <PickupTime ticket={ticket} now={now} onSaved={load} />
                   <Txt kind="soft">
                     Show this at the counter. After the time is up it goes back
                     on the wall for someone else.
@@ -172,6 +185,7 @@ export function TicketsScreen({ tab = false }: { tab?: boolean }) {
           )}
         </SkeletonHandoff>
       )}
+      <PickedUpList pickedUp={pickedUp} onSaid={loadPickedUp} />
     </Screen>
   );
 }

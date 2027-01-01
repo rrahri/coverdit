@@ -1,8 +1,12 @@
 import {
   GUEST_HEADER,
+  type PickedUpResponse,
   type Pickup,
   PickupSchema,
+  PickupTimeInputSchema,
   TICKET_CODE_LENGTH,
+  ThanksInputSchema,
+  ThanksKeySchema,
   type Ticket,
   type TicketsResponse,
   WALL_MEDIA_TYPES,
@@ -12,15 +16,26 @@ import {
   pickupClosesAt,
   pickupLines,
   pickupOpenAt,
+  thanksText,
 } from "@coverdit/shared";
-import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { getDb } from "../db/client";
-import { signups, wallItems, wallUnits } from "../db/schema";
+import { gifts, signups, thanks, wallItems, wallUnits } from "../db/schema";
 import type { Env } from "../env";
 import { coverLeft, coveredToday } from "../lib/coverLimit";
 import { sha256Hex } from "../lib/passwords";
-import { afterResponse, pushToManagers } from "../lib/push";
+import { afterResponse, pushToManagers, pushToUsers } from "../lib/push";
 import { currentUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import { listCacheControl } from "./siteSettings";
@@ -232,6 +247,9 @@ const ticketColumns = {
   id: wallUnits.id,
   code: wallUnits.code,
   heldUntil: wallUnits.heldUntil,
+  claimedAt: wallUnits.claimedAt,
+  pickupAt: wallUnits.pickupAt,
+  pickup: signups.pickup,
   itemName: wallItems.name,
   merchantId: signups.id,
   merchantName: signups.organizationName,
@@ -295,7 +313,14 @@ async function ticketsOf(
       ),
     )
     .orderBy(asc(wallUnits.heldUntil));
+  const { wall } = await readAppSettings(databaseUrl);
+  const now = new Date();
   return rows.map((row) => ({
+    pickupAt: row.pickupAt?.toISOString() ?? null,
+    pickupUntil:
+      "userId" in claimer && wall.pickupTimeEnabled
+        ? (latestPickup(wall, row, now)?.toISOString() ?? null)
+        : null,
     id: row.id,
     code: row.code ?? "",
     itemName: row.itemName,
@@ -309,6 +334,39 @@ async function ticketsOf(
     logoUrl: row.logoType ? `/partners/${row.merchantId}/logo` : null,
     storeNumber: row.storeNumber || null,
   }));
+}
+
+// The latest moment someone may say they will collect an item: a limit counted
+// from when they claimed it, and never past the end of pickup for the day.
+// Null when that has already gone by.
+function latestPickup(
+  wall: { pickupTimesEnforced: boolean; pickupTimeMaxMinutes: number },
+  row: { claimedAt: Date | null; pickup: unknown },
+  now: Date,
+): Date | null {
+  const closes = wall.pickupTimesEnforced
+    ? pickupClosesAt(storedPickup(row.pickup), now)
+    : null;
+  const latest = Math.min(
+    (row.claimedAt ?? now).getTime() + wall.pickupTimeMaxMinutes * 60_000,
+    closes?.at.getTime() ?? Number.POSITIVE_INFINITY,
+  );
+  return latest > now.getTime() ? new Date(latest) : null;
+}
+
+// A time of day on the business's own clock, like "5:30 PM", or null when its
+// time zone is not known.
+function clockIn(timeZone: string | undefined, when: Date): string | null {
+  if (!timeZone) return null;
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(when);
+  } catch {
+    return null;
+  }
 }
 
 export const wallRoutes = new Hono<ClaimEnv>();
@@ -417,6 +475,7 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
       heldUntil,
       code: ticketCode(),
       claimedAt: new Date(),
+      pickupAt: null,
     })
     .where(
       sql`${wallUnits.id} = (
@@ -468,6 +527,7 @@ ticketRoutes.delete("/:id", requireClaimer, async (c) => {
       heldByNet: null,
       heldUntil: null,
       code: null,
+      pickupAt: null,
     })
     .where(
       and(
@@ -478,5 +538,218 @@ ticketRoutes.delete("/:id", requireClaimer, async (c) => {
     )
     .returning({ id: wallUnits.id });
   if (!row) return c.json({ error: "not_found" }, 404);
+  return c.body(null, 204);
+});
+
+// Says when the person will collect what they hold, so the business can plan.
+// It is then held until that time and a little after. Only for someone signed
+// in: a guest's hold stays short.
+ticketRoutes.put("/:id/pickup-time", requireClaimer, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const claimer = c.var.claimer;
+  if (!("userId" in claimer)) return c.json({ error: "account_needed" }, 403);
+  const { wall } = await readAppSettings(c.env.DATABASE_URL);
+  if (!wall.pickupTimeEnabled) {
+    return c.json({ error: "pickup_time_off" }, 503);
+  }
+  const parsed = PickupTimeInputSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const [ticket] = await ticketsOf(c.env.DATABASE_URL, claimer, id);
+  if (!ticket) return c.json({ error: "not_found" }, 404);
+  const at = new Date(parsed.data.pickupAt);
+  const now = Date.now();
+  if (
+    !ticket.pickupUntil ||
+    at.getTime() < now - 60_000 ||
+    at.getTime() > new Date(ticket.pickupUntil).getTime() + 1000
+  ) {
+    return c.json(
+      { error: "pickup_time_out_of_range", until: ticket.pickupUntil },
+      400,
+    );
+  }
+  const db = getDb(c.env.DATABASE_URL);
+  const [place] = await db
+    .select({ pickup: signups.pickup })
+    .from(signups)
+    .where(eq(signups.id, ticket.merchantId))
+    .limit(1);
+  const pickup = storedPickup(place?.pickup);
+  const closes = wall.pickupTimesEnforced
+    ? pickupClosesAt(pickup, new Date(now))
+    : null;
+  // Held until then and a little after, never for less time than it already
+  // was, and never past the end of pickup.
+  const heldUntil = new Date(
+    Math.min(
+      Math.max(
+        at.getTime() + wall.pickupTimeGraceMinutes * 60_000,
+        new Date(ticket.expiresAt).getTime(),
+      ),
+      closes?.at.getTime() ?? Number.POSITIVE_INFINITY,
+    ),
+  );
+  const [saved] = await db
+    .update(wallUnits)
+    .set({ pickupAt: at, heldUntil })
+    .where(and(eq(wallUnits.id, id), heldByClaimer(claimer), unitIsHeld))
+    .returning({ id: wallUnits.id });
+  if (!saved) return c.json({ error: "not_found" }, 404);
+  const clock = clockIn(pickup?.timeZone, at);
+  // It never says who.
+  await afterResponse(
+    c,
+    pushToManagers(c.env, "claimToBusiness", ticket.merchantId, {
+      title: "A pickup time was chosen",
+      body: clock
+        ? `${ticket.itemName}: they plan to collect it around ${clock}.`
+        : `${ticket.itemName}: they said when they plan to collect it.`,
+      url: "/manage",
+    }),
+  );
+  const [after] = await ticketsOf(c.env.DATABASE_URL, claimer, id);
+  return c.json(after ?? ticket);
+});
+
+// How long after a pickup someone may still say thank you, and how many of
+// their latest pickups are listed.
+const THANKS_DAYS = 30;
+const PICKED_UP_SHOWN = 20;
+
+// What the person picked up lately, and whether they have said thank you.
+ticketRoutes.get("/picked-up", requireClaimer, async (c) => {
+  const claimer = c.var.claimer;
+  c.header("Cache-Control", "no-store");
+  if (!("userId" in claimer)) {
+    return c.json({ pickedUp: [] } satisfies PickedUpResponse);
+  }
+  const db = getDb(c.env.DATABASE_URL);
+  const rows = await db
+    .select({
+      id: wallUnits.id,
+      itemName: wallItems.name,
+      merchantName: signups.organizationName,
+      redeemedAt: wallUnits.redeemedAt,
+      giverId: gifts.userId,
+    })
+    .from(wallUnits)
+    .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
+    .innerJoin(signups, eq(signups.id, wallItems.signupId))
+    .leftJoin(gifts, eq(gifts.id, wallUnits.giftId))
+    .where(
+      and(
+        eq(wallUnits.heldBy, claimer.userId),
+        eq(wallUnits.status, "redeemed"),
+        gt(
+          wallUnits.redeemedAt,
+          new Date(Date.now() - THANKS_DAYS * 86_400_000),
+        ),
+      ),
+    )
+    .orderBy(desc(wallUnits.redeemedAt))
+    .limit(PICKED_UP_SHOWN);
+  const said = rows.length
+    ? await db
+        .select({
+          unitId: thanks.unitId,
+          recipient: thanks.recipient,
+          message: thanks.message,
+        })
+        .from(thanks)
+        .where(
+          inArray(
+            thanks.unitId,
+            rows.map((row) => row.id),
+          ),
+        )
+    : [];
+  const saidTo = (unitId: string, recipient: string) =>
+    ThanksKeySchema.nullable()
+      .catch(null)
+      .parse(
+        said.find((one) => one.unitId === unitId && one.recipient === recipient)
+          ?.message ?? null,
+      );
+  const body: PickedUpResponse = {
+    pickedUp: rows.map((row) => ({
+      id: row.id,
+      itemName: row.itemName,
+      merchantName: row.merchantName ?? "",
+      handedAt: (row.redeemedAt ?? new Date()).toISOString(),
+      hasGiver: row.giverId !== null,
+      thanked: {
+        business: saidTo(row.id, "business"),
+        giver: saidTo(row.id, "giver"),
+      },
+    })),
+  };
+  return c.json(body);
+});
+
+// Sends one ready-made thank-you for something picked up, to the business or
+// to the giver who covered it. Once to each, and it never says who sent it.
+ticketRoutes.post("/:id/thanks", requireClaimer, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const claimer = c.var.claimer;
+  if (!("userId" in claimer)) return c.json({ error: "account_needed" }, 403);
+  const { wall } = await readAppSettings(c.env.DATABASE_URL);
+  if (!wall.thanksEnabled) return c.json({ error: "thanks_off" }, 503);
+  const parsed = ThanksInputSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  const { to, message } = parsed.data;
+  const db = getDb(c.env.DATABASE_URL);
+  const [unit] = await db
+    .select({
+      id: wallUnits.id,
+      itemName: wallItems.name,
+      signupId: wallItems.signupId,
+      giverId: gifts.userId,
+    })
+    .from(wallUnits)
+    .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
+    .leftJoin(gifts, eq(gifts.id, wallUnits.giftId))
+    .where(
+      and(
+        eq(wallUnits.id, id),
+        eq(wallUnits.heldBy, claimer.userId),
+        eq(wallUnits.status, "redeemed"),
+        gt(
+          wallUnits.redeemedAt,
+          new Date(Date.now() - THANKS_DAYS * 86_400_000),
+        ),
+      ),
+    )
+    .limit(1);
+  if (!unit) return c.json({ error: "not_found" }, 404);
+  if (to === "giver" && !unit.giverId) {
+    return c.json({ error: "no_giver" }, 409);
+  }
+  const [saved] = await db
+    .insert(thanks)
+    .values({ unitId: unit.id, recipient: to, message })
+    .onConflictDoNothing()
+    .returning({ id: thanks.id });
+  if (!saved) return c.json({ error: "already_thanked" }, 409);
+  const words = thanksText(message) ?? "";
+  await afterResponse(
+    c,
+    to === "giver"
+      ? pushToUsers(c.env, "thanks", [unit.giverId], {
+          title: "Someone says thank you",
+          body: `Whoever picked up the ${unit.itemName} you covered says: "${words}"`,
+          url: "/account",
+        })
+      : pushToManagers(c.env, "thanks", unit.signupId, {
+          title: "Someone says thank you",
+          body: `Whoever picked up ${unit.itemName} says: "${words}"`,
+          url: "/manage",
+        }),
+  );
   return c.body(null, 204);
 });

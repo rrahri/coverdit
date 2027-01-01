@@ -8,12 +8,20 @@ import {
   giftFee,
   giftTotals,
   shortName,
+  thanksText,
 } from "@coverdit/shared";
-import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import Stripe from "stripe";
 import { getDb } from "../db/client";
-import { gifts, signups, users, wallItems, wallUnits } from "../db/schema";
+import {
+  gifts,
+  signups,
+  thanks,
+  users,
+  wallItems,
+  wallUnits,
+} from "../db/schema";
 import type { Env } from "../env";
 import { coverLeft, coveredToday } from "../lib/coverLimit";
 import { sendEmail } from "../lib/email";
@@ -272,6 +280,23 @@ giftRoutes.get("/", requireUser, async (c) => {
     .where(and(eq(gifts.userId, c.var.user.id), ne(gifts.status, "pending")))
     .orderBy(desc(gifts.createdAt))
     .limit(100);
+  // Thank-yous from whoever picked up what each gift covered.
+  const said = rows.length
+    ? await getDb(c.env.DATABASE_URL)
+        .select({ giftId: wallUnits.giftId, message: thanks.message })
+        .from(thanks)
+        .innerJoin(wallUnits, eq(wallUnits.id, thanks.unitId))
+        .where(
+          and(
+            eq(thanks.recipient, "giver"),
+            inArray(
+              wallUnits.giftId,
+              rows.map((row) => row.id),
+            ),
+          ),
+        )
+        .orderBy(desc(thanks.createdAt))
+    : [];
   const body: GiftsResponse = {
     gifts: rows.map((row) => ({
       id: row.id,
@@ -286,6 +311,10 @@ giftRoutes.get("/", requireUser, async (c) => {
         row.city && row.state
           ? areaText({ city: row.city, state: row.state })
           : null,
+      thanks: said
+        .filter((one) => one.giftId === row.id)
+        .map((one) => thanksText(one.message))
+        .filter((text): text is string => text !== null),
     })),
   };
   return c.json(body);

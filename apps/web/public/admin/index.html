@@ -442,6 +442,16 @@
                 <label for="app-last-claim">Stop taking claims this many minutes before a business's pickup ends for the day (0 to 120). A ticket never lasts past the end of pickup</label>
                 <input id="app-last-claim" type="text" inputmode="numeric" maxlength="3" autocomplete="off" />
               </div>
+              <label class="switch"><input type="checkbox" id="app-pickup-time-on" /> Let someone signed in say when they will pick up what they claimed. The business is told the time, never who</label>
+              <div class="field">
+                <label for="app-pickup-time-max">The latest a pickup time can be, in minutes after the claim (15 to 720). Never past the end of pickup</label>
+                <input id="app-pickup-time-max" type="text" inputmode="numeric" maxlength="3" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="app-pickup-time-grace">Keep holding the item this many minutes after the chosen time (0 to 120)</label>
+                <input id="app-pickup-time-grace" type="text" inputmode="numeric" maxlength="3" autocomplete="off" />
+              </div>
+              <label class="switch"><input type="checkbox" id="app-thanks-on" /> Let someone who picked an item up send a ready-made thank-you to the business and to the giver, without their name</label>
               <label class="switch"><input type="checkbox" id="app-own-stock" /> Let a business put items on its own wall without a giver covering them. Off, an item is on a wall only once a giver has covered it</label>
               <label class="switch"><input type="checkbox" id="app-giver-focus" /> For someone who has given, put "I need something" and tickets on their You page instead of the home screen</label>
               <label class="switch"><input type="checkbox" id="app-feed-on" /> Show the feed of who covered what, in the app and at coverdit.org/feed. It never shows an amount, and names a giver only if they chose that</label>
@@ -573,6 +583,7 @@
               <label class="switch"><input type="checkbox" id="app-push-claim" /> Tell a business when someone claims one of its items</label>
               <label class="switch"><input type="checkbox" id="app-push-covered" /> Tell a business when a neighbor covers one of its items</label>
               <label class="switch"><input type="checkbox" id="app-push-picked" /> Tell a giver when something they covered is picked up</label>
+              <label class="switch"><input type="checkbox" id="app-push-thanks" /> Tell a giver or a business when someone sends them a thank-you</label>
 
               <h2>Inviting businesses</h2>
               <label class="switch"><input type="checkbox" id="app-outreach-on" /> Invitations can be sent from Prospects</label>

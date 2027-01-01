@@ -14,6 +14,7 @@ import {
   ManagedWallsResponseSchema,
   MerchantsResponseSchema,
   PayoutLinkResponseSchema,
+  PickedUpResponseSchema,
   type Pickup,
   type PushTokenInput,
   type RedeemInviteRequest,
@@ -28,6 +29,7 @@ import {
   StaffAddResponseSchema,
   StaffResponseSchema,
   type SuggestBusinessRequest,
+  type ThanksInput,
   TicketSchema,
   TicketsResponseSchema,
   WallItemCreatedSchema,
@@ -211,6 +213,19 @@ const live = {
   claim: (itemId: string) =>
     request(TicketSchema, `/wall/items/${itemId}/claim`, { method: "POST" }),
   tickets: () => request(TicketsResponseSchema, "/tickets"),
+  // When the person will collect what they hold, so the business can plan.
+  setPickupTime: (ticketId: string, pickupAt: string) =>
+    request(TicketSchema, `/tickets/${ticketId}/pickup-time`, {
+      method: "PUT",
+      body: { pickupAt },
+    }),
+  // What they picked up lately, and a ready-made thank-you for one of them.
+  pickedUp: () => request(PickedUpResponseSchema, "/tickets/picked-up"),
+  sayThanks: (ticketId: string, body: ThanksInput) =>
+    request<void>(null, `/tickets/${ticketId}/thanks`, {
+      method: "POST",
+      body,
+    }),
   giveBack: (ticketId: string) =>
     request<void>(null, `/tickets/${ticketId}`, { method: "DELETE" }),
   // For an account an admin has let manage a business's wall.
