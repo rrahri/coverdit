@@ -507,7 +507,7 @@
     });
     const forgot = make(
       "button",
-      { type: "button", className: "btn-link" },
+      { type: "button", className: "btn-link btn-link-quiet" },
       "Forgot your password?",
     );
     forgot.addEventListener("click", () => {

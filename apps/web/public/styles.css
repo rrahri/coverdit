@@ -1937,6 +1937,14 @@ section {
   cursor: pointer;
 }
 
+/* A way out that is not the main thing to do here. */
+.btn-link-quiet {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+  color: inherit;
+}
+
 .ticket .btn-link {
   color: var(--white);
 }
