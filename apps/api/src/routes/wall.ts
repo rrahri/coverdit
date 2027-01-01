@@ -138,6 +138,7 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
       description: place.description,
       logoUrl: place.logoType ? `/partners/${place.id}/logo` : null,
       available: items.reduce((sum, item) => sum + item.available, 0),
+      openNow: pickupOpenAt(pickup, now),
     },
     items,
     pickup: {

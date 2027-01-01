@@ -10,6 +10,7 @@ const PICTURES: Record<string, ArtName> = {
   index: "house",
   map: "map",
   give: "gives",
+  held: "receipt",
   account: "person",
   // The business side.
   today: "shop",

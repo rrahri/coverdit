@@ -1962,6 +1962,7 @@ async function loadApp() {
   $("app-avatars-on").checked = wall.avatarsEnabled;
   $("app-handles-on").checked = wall.handlesEnabled;
   $("app-givers-cover-only").checked = wall.giversCoverOnly;
+  $("app-intent-on").checked = wall.intentEnabled;
   $("app-avatar-mb").value = wall.avatarMaxVideoMb;
   $("app-avatar-seconds").value = wall.avatarMaxVideoSeconds;
   $("app-feed-audience").value = wall.feedAudience;
@@ -2037,6 +2038,7 @@ $("app-form").addEventListener("submit", async (event) => {
       avatarsEnabled: $("app-avatars-on").checked,
       handlesEnabled: $("app-handles-on").checked,
       giversCoverOnly: $("app-givers-cover-only").checked,
+      intentEnabled: $("app-intent-on").checked,
       avatarMaxVideoMb: number($("app-avatar-mb").value),
       avatarMaxVideoSeconds: number($("app-avatar-seconds").value),
       feedAudience: $("app-feed-audience").value,

@@ -3,6 +3,7 @@ import {
   type BusinessRole,
   BusinessRoleSchema,
   type BusinessSettings,
+  IntentSchema,
   type WallPermissions,
 } from "@coverdit/shared";
 import { and, eq, isNull } from "drizzle-orm";
@@ -29,6 +30,7 @@ export async function withPersona(
       .select({
         showInFeed: users.showInFeed,
         handle: users.handle,
+        intent: users.intent,
         avatarKey: users.avatarKey,
         avatarType: users.avatarType,
       })
@@ -66,6 +68,9 @@ export async function withPersona(
     businessRole,
     showInFeed: choices[0]?.showInFeed ?? false,
     handle: choices[0]?.handle ?? null,
+    intent: IntentSchema.nullable()
+      .catch(null)
+      .parse(choices[0]?.intent ?? null),
     avatar: avatarOf(
       choices[0]?.avatarKey ?? null,
       choices[0]?.avatarType ?? null,

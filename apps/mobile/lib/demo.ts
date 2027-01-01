@@ -48,6 +48,7 @@ const place = (
   description,
   logoUrl: null,
   available,
+  openNow: true,
 });
 
 const merchants: Merchant[] = [
@@ -169,6 +170,7 @@ const account: Account = {
   email: "ava@example.org",
   name: "Ava",
   persona: "neighbor",
+  intent: null,
   showInFeed: true,
   handle: null,
   avatar: null,

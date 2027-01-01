@@ -32,6 +32,9 @@ export const users = pgTable("users", {
   // the same in lower case, which is what has to be theirs alone.
   handle: text("handle"),
   handleKey: text("handle_key").unique(),
+  // What the person said they are here for: "need" or "give". It decides
+  // which side of the app they see, and they can change it. Null until asked.
+  intent: text("intent"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

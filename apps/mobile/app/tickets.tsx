@@ -9,19 +9,18 @@ import { Screen } from "../components/Screen";
 import { Txt } from "../components/Txt";
 import { api, mediaUrl } from "../lib/api";
 import { useConfig } from "../lib/config";
+import { heldFor as timeLeft } from "../lib/format";
 import { openDirections } from "../lib/places";
 import { useSession } from "../lib/session";
 import { shared } from "../lib/styles";
 
-function timeLeft(expiresAt: string, now: number): string {
-  const minutes = Math.ceil((new Date(expiresAt).getTime() - now) / 60_000);
-  if (minutes <= 0) return "Time is up";
-  if (minutes < 60) return `Held for ${minutes} more min`;
-  return `Held for ${Math.floor(minutes / 60)} h ${minutes % 60} min more`;
-}
-
 // What the person is holding: a code to show at the counter, and how long it lasts.
 export default function Tickets() {
+  return <TicketsScreen />;
+}
+
+// `tab` when it is one of the bottom tabs, which has nothing to go back to.
+export function TicketsScreen({ tab = false }: { tab?: boolean }) {
   const { account, guest } = useSession();
   // Someone who claimed without an account has tickets too.
   const known = Boolean(account) || guest;
@@ -64,7 +63,7 @@ export default function Tickets() {
   if (!known) {
     return (
       <Screen>
-        <BackLink home="/account" />
+        {tab ? null : <BackLink home="/account" />}
         <Txt kind="h1">Your tickets</Txt>
         <Txt>Sign in to claim something and see your ticket here.</Txt>
         <PressScale
@@ -80,7 +79,7 @@ export default function Tickets() {
   }
   return (
     <Screen>
-      <BackLink home="/account" />
+      {tab ? null : <BackLink home="/account" />}
       <Txt kind="h1">Your tickets</Txt>
       {problem ? <Txt style={shared.error}>{problem}</Txt> : null}
       {failed && !tickets ? (

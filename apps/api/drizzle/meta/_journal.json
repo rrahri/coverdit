@@ -274,6 +274,13 @@
       "when": 1798773801790,
       "tag": "0038_smiling_tenebrous",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798779389077,
+      "tag": "0039_overconfident_sinister_six",
+      "breakpoints": true
     }
   ]
 }

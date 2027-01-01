@@ -585,6 +585,9 @@ export const MerchantSchema = z.object({
   logoUrl: z.string().nullable(),
   // How many covered items are waiting on this place's wall right now.
   available: z.number().int().min(0).default(0),
+  // Whether it is handing items over at this moment, by its own pickup times.
+  // A place that gave no times is always open.
+  openNow: z.boolean().default(true),
 });
 export type Merchant = z.infer<typeof MerchantSchema>;
 // A place on the Give tab. `ready` means it is approved and has something a giver
@@ -703,6 +706,10 @@ export const WallSettingsSchema = z.object({
   // Someone who has given sees only "Cover" on a wall, and "Claim" once they
   // say "I need something" on their You page. Off, everyone sees both.
   giversCoverOnly: z.boolean().default(true),
+  // Ask a signed-in neighbor once whether they need something or want to
+  // give, remember it on their account, and show them only that side of the
+  // app: no giving, prices or business links for someone who needs something.
+  intentEnabled: z.boolean().default(true),
   // How the app's Places tab opens. A signed-in person who switches to the
   // other view gets that one back next time, on the same phone.
   placesView: z.enum(["list", "map"]).default("list"),
@@ -989,6 +996,12 @@ export const HANDLES_KEPT = [
 ];
 export const handleKey = (handle: string) => handle.trim().toLowerCase();
 
+// What a neighbor is here for. It decides which side of the app they see: the
+// one for finding and claiming something, or the one for giving. It is the
+// person's own choice, changed whenever they like, and never shown to anyone.
+export const IntentSchema = z.enum(["need", "give"]);
+export type Intent = z.infer<typeof IntentSchema>;
+
 export const AccountSchema = z.object({
   id: z.string().uuid(),
   email: z.string(),
@@ -1000,6 +1013,8 @@ export const AccountSchema = z.object({
   showInFeed: z.boolean().default(false),
   // The public name they chose, or null for first name and last initial.
   handle: z.string().nullable().default(null),
+  // Null until they have been asked.
+  intent: IntentSchema.nullable().default(null),
   // Their picture, a photo or a short looping video, or null for initials.
   avatar: AvatarSchema.nullable().default(null),
 });
@@ -1011,6 +1026,7 @@ export const AccountChoicesSchema = z
   .object({
     showInFeed: z.boolean(),
     handle: z.string().trim().regex(HANDLE_FORMAT).nullable(),
+    intent: IntentSchema,
   })
   .partial()
   .refine((body) => Object.keys(body).length > 0);
