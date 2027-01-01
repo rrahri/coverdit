@@ -759,6 +759,11 @@ export function Counter({
               {hold.claimedAt ? `Claimed ${clock(hold.claimedAt)}. ` : ""}
               Pick up by {clock(hold.expiresAt)}.
             </Txt>
+            {hold.pickupAt ? (
+              <Txt kind="strong">
+                They plan to come around {clock(hold.pickupAt)}.
+              </Txt>
+            ) : null}
             <Txt kind="soft">{claimerLine(hold.claimer)}</Txt>
           </View>
         ))
@@ -772,6 +777,9 @@ export function Counter({
             <View key={one.id} style={claims.row}>
               <Txt kind="strong">{one.itemName}</Txt>
               <Txt kind="soft">Handed over {clock(one.handedAt)}.</Txt>
+              {one.thanks ? (
+                <Txt kind="strong">They said: "{one.thanks}"</Txt>
+              ) : null}
               <Txt kind="soft">{claimerLine(one.claimer)}</Txt>
             </View>
           ))}

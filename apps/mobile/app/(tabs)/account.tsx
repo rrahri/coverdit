@@ -288,6 +288,16 @@ export default function AccountScreen() {
                     {new Date(gift.createdAt).toLocaleDateString()}
                     {gift.status === "refunded" ? ", refunded" : ""}
                   </Txt>
+                  {gift.thanks.map((words, index) => (
+                    <Txt
+                      // The same words can come twice, from two people.
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the list never reorders
+                      key={index}
+                      kind="strong"
+                    >
+                      Whoever picked it up says: "{words}"
+                    </Txt>
+                  ))}
                 </View>
               </RiseIn>
             ))

@@ -20,6 +20,7 @@ import {
   type WallPermissions,
   WallStockInputSchema,
   shortName,
+  thanksText,
 } from "@coverdit/shared";
 import {
   and,
@@ -37,6 +38,7 @@ import { getDb } from "../db/client";
 import {
   gifts,
   signups,
+  thanks,
   users,
   wallInvites,
   wallItems,
@@ -324,6 +326,7 @@ businessRoutes.get("/", async (c) => {
       itemName: wallItems.name,
       heldUntil: wallUnits.heldUntil,
       claimedAt: wallUnits.claimedAt,
+      pickupAt: wallUnits.pickupAt,
       claimerName: users.name,
       claimerEmail: users.email,
     })
@@ -358,6 +361,21 @@ businessRoutes.get("/", async (c) => {
     )
     .orderBy(desc(wallUnits.redeemedAt))
     .limit(HANDED_SHOWN * Math.max(ids.length, 1));
+  // The thank-you sent to the business for each, if any.
+  const thanked = handed.length
+    ? await db
+        .select({ unitId: thanks.unitId, message: thanks.message })
+        .from(thanks)
+        .where(
+          and(
+            eq(thanks.recipient, "business"),
+            inArray(
+              thanks.unitId,
+              handed.map((one) => one.id),
+            ),
+          ),
+        )
+    : [];
   // Who claimed, only when they had an account and Coverdit lets a business
   // see it. A guest has neither a name nor an email.
   const claimerOf = (row: {
@@ -450,6 +468,7 @@ businessRoutes.get("/", async (c) => {
             itemName: hold.itemName,
             expiresAt: (hold.heldUntil ?? new Date()).toISOString(),
             claimedAt: hold.claimedAt?.toISOString() ?? null,
+            pickupAt: hold.pickupAt?.toISOString() ?? null,
             claimer: claimerOf(hold),
           })),
         handedOver: handed
@@ -461,6 +480,9 @@ businessRoutes.get("/", async (c) => {
             claimedAt: one.claimedAt?.toISOString() ?? null,
             handedAt: (one.redeemedAt ?? new Date()).toISOString(),
             claimer: claimerOf(one),
+            thanks: thanksText(
+              thanked.find((said) => said.unitId === one.id)?.message ?? "",
+            ),
           })),
       };
     }),

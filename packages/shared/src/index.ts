@@ -736,6 +736,15 @@ export const WallSettingsSchema = z.object({
   // nobody is handed a ticket they have no time to use. A ticket never lasts
   // past the end of pickup, whatever this is.
   lastClaimMinutes: z.number().int().min(0).max(120).default(10),
+  // Let someone signed in say when they will collect what they claimed, so
+  // the business can plan. It is held until then and a little after, never
+  // past the end of pickup and never longer after the claim than the limit.
+  pickupTimeEnabled: z.boolean().default(true),
+  pickupTimeMaxMinutes: z.number().int().min(15).max(720).default(240),
+  pickupTimeGraceMinutes: z.number().int().min(0).max(120).default(15),
+  // Let someone who picked an item up send a ready-made thank-you to the
+  // business and to the giver. It never says who they are.
+  thanksEnabled: z.boolean().default(true),
   // Let a business say how many of an item givers may cover in a day. Off, any
   // limit a business set is ignored.
   coverLimitsEnabled: z.boolean().default(true),
@@ -822,6 +831,8 @@ export const NotificationSettingsSchema = z.object({
   coveredToBusiness: z.boolean().default(true),
   // To a giver, when something they covered is handed over.
   pickedUpToGiver: z.boolean().default(true),
+  // To a giver or a business, when whoever picked an item up says thank you.
+  thanks: z.boolean().default(true),
 });
 export type NotificationSettings = z.infer<typeof NotificationSettingsSchema>;
 
@@ -1161,6 +1172,8 @@ export const GiftSchema = z.object({
   quantity: z.number().int().min(1).default(1),
   // The city a gift not tied to a place was given to, or null for anywhere.
   area: z.string().nullable().default(null),
+  // Thank-yous from whoever picked up what it covered. Never who they are.
+  thanks: z.array(z.string()).default([]),
 });
 export type Gift = z.infer<typeof GiftSchema>;
 export const GiftsResponseSchema = z.object({ gifts: z.array(GiftSchema) });
@@ -1442,8 +1455,57 @@ export const TicketSchema = z.object({
   logoUrl: z.string().nullable().default(null),
   // What the business calls this location, like "12", when it said.
   storeNumber: z.string().nullable().default(null),
+  // When the person said they will collect it, and the latest time they may
+  // choose. `pickupUntil` is null when they cannot choose a time.
+  pickupAt: z.string().nullable().default(null),
+  pickupUntil: z.string().nullable().default(null),
 });
 export type Ticket = z.infer<typeof TicketSchema>;
+export const PickupTimeInputSchema = z.object({
+  pickupAt: z.string().datetime({ offset: true }),
+});
+export type PickupTimeInput = z.infer<typeof PickupTimeInputSchema>;
+
+// The thank-yous someone who picked an item up can send. Ready-made, so that
+// nothing a stranger typed reaches a giver or a business.
+export const THANKS = {
+  thank_you: "Thank you.",
+  made_my_day: "This made my day.",
+  means_a_lot: "This means a lot to me and my family.",
+  pay_forward: "I will pay it forward when I can.",
+} as const;
+export const ThanksKeySchema = z.enum([
+  "thank_you",
+  "made_my_day",
+  "means_a_lot",
+  "pay_forward",
+]);
+export type ThanksKey = z.infer<typeof ThanksKeySchema>;
+export const thanksText = (key: string): string | null =>
+  (THANKS as Record<string, string>)[key] ?? null;
+export const ThanksInputSchema = z.object({
+  to: z.enum(["business", "giver"]),
+  message: ThanksKeySchema,
+});
+export type ThanksInput = z.infer<typeof ThanksInputSchema>;
+// Something the person picked up lately, and whether they have said thank you.
+export const PickedUpSchema = z.object({
+  id: z.string().uuid(),
+  itemName: z.string(),
+  merchantName: z.string(),
+  handedAt: z.string(),
+  // Whether a giver covered it, so there is someone to thank.
+  hasGiver: z.boolean(),
+  thanked: z.object({
+    business: ThanksKeySchema.nullable(),
+    giver: ThanksKeySchema.nullable(),
+  }),
+});
+export type PickedUp = z.infer<typeof PickedUpSchema>;
+export const PickedUpResponseSchema = z.object({
+  pickedUp: z.array(PickedUpSchema),
+});
+export type PickedUpResponse = z.infer<typeof PickedUpResponseSchema>;
 export const TicketsResponseSchema = z.object({
   tickets: z.array(TicketSchema),
 });
@@ -1576,6 +1638,8 @@ export const ManagedWallSchema = z.object({
       itemName: z.string(),
       expiresAt: z.string(),
       claimedAt: z.string().nullable().default(null),
+      // When the person said they will collect it, when they said.
+      pickupAt: z.string().nullable().default(null),
       claimer: ClaimerSchema.nullable().default(null),
     }),
   ),
@@ -1588,6 +1652,8 @@ export const ManagedWallSchema = z.object({
         claimedAt: z.string().nullable(),
         handedAt: z.string(),
         claimer: ClaimerSchema.nullable(),
+        // The thank-you whoever picked it up sent the business, if any.
+        thanks: z.string().nullable().default(null),
       }),
     )
     .default([]),

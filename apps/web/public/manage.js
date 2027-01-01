@@ -906,6 +906,15 @@
                   {},
                   `${hold.claimedAt ? `Claimed ${whenText(hold.claimedAt)}. ` : ""}Pick up by ${whenText(hold.expiresAt)}.`,
                 ),
+                ...(hold.pickupAt
+                  ? [
+                      el(
+                        "strong",
+                        {},
+                        `They plan to come around ${whenText(hold.pickupAt)}.`,
+                      ),
+                    ]
+                  : []),
                 el("span", {}, claimerLine(hold.claimer)),
               ),
             ),
@@ -923,6 +932,9 @@
                   {},
                   el("strong", {}, one.itemName),
                   el("span", {}, `Handed over ${whenText(one.handedAt)}.`),
+                  ...(one.thanks
+                    ? [el("strong", {}, `They said: "${one.thanks}"`)]
+                    : []),
                   el("span", {}, claimerLine(one.claimer)),
                 ),
               ),

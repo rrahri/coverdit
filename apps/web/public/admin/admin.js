@@ -1880,6 +1880,14 @@ const APP_FIELDS = [
     "wall.lastClaimMinutes",
     "how long before pickup ends claims stop (0 to 120 minutes)",
   ],
+  [
+    "wall.pickupTimeMaxMinutes",
+    "the latest a pickup time can be (15 to 720 minutes after the claim)",
+  ],
+  [
+    "wall.pickupTimeGraceMinutes",
+    "how long an item is held after the chosen time (0 to 120 minutes)",
+  ],
   ["wall.maxActiveTickets", "how many a person may hold at once (1 to 5)"],
   ["wall.maxClaimsPerDay", "the claims a person may make in a day (1 to 20)"],
   [
@@ -1911,6 +1919,7 @@ async function loadApp() {
   $("app-push-claim").checked = notifications.claimToBusiness;
   $("app-push-covered").checked = notifications.coveredToBusiness;
   $("app-push-picked").checked = notifications.pickedUpToGiver;
+  $("app-push-thanks").checked = notifications.thanks;
   const outreach = result.data.outreach;
   $("app-outreach-on").checked = outreach.enabled;
   $("app-outreach-address").value = outreach.postalAddress;
@@ -1956,6 +1965,10 @@ async function loadApp() {
   $("app-guest-on").checked = wall.guestClaimsEnabled;
   $("app-pickup-on").checked = wall.pickupTimesEnforced;
   $("app-last-claim").value = wall.lastClaimMinutes;
+  $("app-pickup-time-on").checked = wall.pickupTimeEnabled;
+  $("app-pickup-time-max").value = wall.pickupTimeMaxMinutes;
+  $("app-pickup-time-grace").value = wall.pickupTimeGraceMinutes;
+  $("app-thanks-on").checked = wall.thanksEnabled;
   $("app-cover-limits").checked = wall.coverLimitsEnabled;
   $("app-own-stock").checked = wall.ownStockEnabled;
   $("app-feed-on").checked = wall.feedEnabled;
@@ -2032,6 +2045,10 @@ $("app-form").addEventListener("submit", async (event) => {
       guestClaimsEnabled: $("app-guest-on").checked,
       pickupTimesEnforced: $("app-pickup-on").checked,
       lastClaimMinutes: number($("app-last-claim").value),
+      pickupTimeEnabled: $("app-pickup-time-on").checked,
+      pickupTimeMaxMinutes: number($("app-pickup-time-max").value),
+      pickupTimeGraceMinutes: number($("app-pickup-time-grace").value),
+      thanksEnabled: $("app-thanks-on").checked,
       coverLimitsEnabled: $("app-cover-limits").checked,
       ownStockEnabled: $("app-own-stock").checked,
       feedEnabled: $("app-feed-on").checked,
@@ -2081,6 +2098,7 @@ $("app-form").addEventListener("submit", async (event) => {
       claimToBusiness: $("app-push-claim").checked,
       coveredToBusiness: $("app-push-covered").checked,
       pickedUpToGiver: $("app-push-picked").checked,
+      thanks: $("app-push-thanks").checked,
     },
     outreach: {
       enabled: $("app-outreach-on").checked,

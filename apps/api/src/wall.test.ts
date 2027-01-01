@@ -768,6 +768,240 @@ describe("claiming", () => {
   });
 });
 
+describe("a pickup time and a thank-you", () => {
+  type Held = Ticket & { pickupAt: string | null; pickupUntil: string | null };
+  type PickedUp = {
+    id: string;
+    hasGiver: boolean;
+    thanked: { business: string | null; giver: string | null };
+  };
+  const claimOne = async (itemId: string, token: string) =>
+    (await (
+      await call(`/wall/items/${itemId}/claim`, { method: "POST", token })
+    ).json()) as Held;
+  const choose = (id: string, token: string | undefined, at: Date | string) =>
+    call(`/tickets/${id}/pickup-time`, {
+      method: "PUT",
+      token,
+      body: { pickupAt: typeof at === "string" ? at : at.toISOString() },
+    });
+
+  it("lets someone signed in say when they will collect, within the admin's limit", async () => {
+    await saveSettings({
+      ownStockEnabled: true,
+      holdMinutes: 30,
+      pickupTimeMaxMinutes: 120,
+      pickupTimeGraceMinutes: 10,
+    });
+    const { wallId, owner, addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 0 });
+    await stock(soup, 2);
+    const ana = await person("ana@example.org");
+    const ticket = await claimOne(soup, ana.token);
+    expect(ticket.pickupAt).toBeNull();
+    // About two hours from the claim is the latest they may say.
+    const latest = new Date(ticket.pickupUntil ?? 0).getTime();
+    expect(Math.abs(latest - (Date.now() + 120 * 60_000))).toBeLessThan(5000);
+
+    const soon = new Date(Date.now() + 90 * 60_000);
+    // Only the person holding it, and only a time that can be kept.
+    expect((await choose(ticket.id, undefined, soon)).status).toBe(401);
+    const ben = await person("ben@example.org");
+    expect((await choose(ticket.id, ben.token, soon)).status).toBe(404);
+    expect((await choose(ticket.id, ana.token, "five o'clock")).status).toBe(
+      400,
+    );
+    const late = await choose(
+      ticket.id,
+      ana.token,
+      new Date(Date.now() + 200 * 60_000),
+    );
+    expect(late.status).toBe(400);
+    expect(await late.json()).toMatchObject({
+      error: "pickup_time_out_of_range",
+    });
+    expect(
+      (await choose(ticket.id, ana.token, new Date(Date.now() - 600_000)))
+        .status,
+    ).toBe(400);
+
+    const saved = await choose(ticket.id, ana.token, soon);
+    expect(saved.status).toBe(200);
+    const after = (await saved.json()) as Held;
+    expect(after.pickupAt).toBe(soon.toISOString());
+    // Held until then and the grace after it, longer than the usual hold.
+    expect(new Date(after.expiresAt).getTime()).toBe(
+      soon.getTime() + 10 * 60_000,
+    );
+    // An earlier time never shortens a hold already given.
+    const sooner = new Date(Date.now() + 5 * 60_000);
+    const changed = (await (
+      await choose(ticket.id, ana.token, sooner)
+    ).json()) as Held;
+    expect(changed.pickupAt).toBe(sooner.toISOString());
+    expect(changed.expiresAt).toBe(after.expiresAt);
+
+    // The business sees when, beside the hold.
+    const seen = await json<{
+      walls: { id: string; holds: { id: string; pickupAt: string | null }[] }[];
+    }>(call("/business", { token: owner.token }));
+    expect(
+      seen.walls.find((wall) => wall.id === wallId)?.holds[0],
+    ).toMatchObject({ id: ticket.id, pickupAt: sooner.toISOString() });
+
+    // Given back, the next person starts with no time chosen.
+    await call(`/tickets/${ticket.id}`, { method: "DELETE", token: ana.token });
+    const [unit] = await db
+      .select({ pickupAt: schema.wallUnits.pickupAt })
+      .from(schema.wallUnits)
+      .where(eq(schema.wallUnits.id, ticket.id));
+    expect(unit?.pickupAt).toBeNull();
+
+    // A guest's hold stays short: no time to choose.
+    const visitor = { "x-coverdit-guest": "g".repeat(40) };
+    const guestTicket = (await (
+      await call(`/wall/items/${soup}/claim`, {
+        method: "POST",
+        headers: visitor,
+      })
+    ).json()) as Held;
+    expect(guestTicket.pickupUntil).toBeNull();
+    expect(
+      (
+        await call(`/tickets/${guestTicket.id}/pickup-time`, {
+          method: "PUT",
+          headers: visitor,
+          body: { pickupAt: soon.toISOString() },
+        })
+      ).status,
+    ).toBe(403);
+
+    // The admin's switch.
+    await saveSettings({ ownStockEnabled: true, pickupTimeEnabled: false });
+    const again = await claimOne(soup, ana.token);
+    expect(again.pickupUntil).toBeNull();
+    expect((await choose(again.id, ana.token, soon)).status).toBe(503);
+  });
+
+  it("sends a ready-made thank-you once each to the business and the giver, without a name", async () => {
+    await saveSettings({ ownStockEnabled: true });
+    const { wallId, owner, addItem, stock } = await managedWall();
+    const soup = await addItem({ name: "Soup", priceCents: 500 });
+    await stock(soup, 2);
+    const giver = await person("giver@example.org");
+    const ana = await person("ana@example.org");
+    const thank = (id: string, token: string | undefined, body: object) =>
+      call(`/tickets/${id}/thanks`, { token, body });
+    const mine = async (token = ana.token) =>
+      (
+        await json<{ pickedUp: PickedUp[] }>(
+          call("/tickets/picked-up", { token }),
+        )
+      ).pickedUp;
+
+    const ticket = await claimOne(soup, ana.token);
+    // One of the two was covered by a giver.
+    const [gift] = await db
+      .insert(schema.gifts)
+      .values({
+        requestId: crypto.randomUUID(),
+        userId: giver.id,
+        giftCents: 500,
+        tipCents: 0,
+        itemId: soup,
+        itemName: "Soup",
+        status: "paid",
+      })
+      .returning({ id: schema.gifts.id });
+    await db
+      .update(schema.wallUnits)
+      .set({ giftId: gift?.id })
+      .where(eq(schema.wallUnits.id, ticket.id));
+
+    // Not before it is handed over.
+    const words = { to: "business", message: "thank_you" };
+    expect((await thank(ticket.id, ana.token, words)).status).toBe(404);
+    expect(await mine()).toEqual([]);
+    await call(`/business/walls/${wallId}/redeem`, {
+      token: owner.token,
+      body: { code: ticket.code },
+    });
+    expect(await mine()).toEqual([
+      expect.objectContaining({
+        id: ticket.id,
+        hasGiver: true,
+        thanked: { business: null, giver: null },
+      }),
+    ]);
+
+    // Only whoever picked it up, and only the ready-made words.
+    expect((await thank(ticket.id, undefined, words)).status).toBe(401);
+    expect((await thank(ticket.id, giver.token, words)).status).toBe(404);
+    expect(
+      (
+        await thank(ticket.id, ana.token, {
+          to: "business",
+          message: "Call me on 555 0100",
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await thank(ticket.id, ana.token, { to: "admin", message: "thank_you" }))
+        .status,
+    ).toBe(400);
+
+    expect((await thank(ticket.id, ana.token, words)).status).toBe(204);
+    const twice = await thank(ticket.id, ana.token, words);
+    expect(twice.status).toBe(409);
+    expect(await twice.json()).toEqual({ error: "already_thanked" });
+    expect(
+      (
+        await thank(ticket.id, ana.token, {
+          to: "giver",
+          message: "made_my_day",
+        })
+      ).status,
+    ).toBe(204);
+    expect((await mine())[0]?.thanked).toEqual({
+      business: "thank_you",
+      giver: "made_my_day",
+    });
+
+    // The business sees the words beside the hand-over.
+    const seen = await json<{
+      walls: { id: string; handedOver: { id: string; thanks: string }[] }[];
+    }>(call("/business", { token: owner.token }));
+    expect(
+      seen.walls.find((wall) => wall.id === wallId)?.handedOver[0],
+    ).toMatchObject({ id: ticket.id, thanks: "Thank you." });
+    // The giver sees them on the gift, and nothing about who sent them.
+    const given = await call("/gifts", { token: giver.token });
+    const text = await given.text();
+    expect(JSON.parse(text).gifts[0].thanks).toEqual(["This made my day."]);
+    expect(text).not.toContain("ana@example.org");
+
+    // One the business put up itself has no giver to thank.
+    const own = await claimOne(soup, ana.token);
+    await call(`/business/walls/${wallId}/redeem`, {
+      token: owner.token,
+      body: { code: own.code },
+    });
+    expect((await mine()).find((one) => one.id === own.id)?.hasGiver).toBe(
+      false,
+    );
+    const none = await thank(own.id, ana.token, {
+      to: "giver",
+      message: "thank_you",
+    });
+    expect(none.status).toBe(409);
+    expect(await none.json()).toEqual({ error: "no_giver" });
+
+    // The admin's switch.
+    await saveSettings({ ownStockEnabled: true, thanksEnabled: false });
+    expect((await thank(own.id, ana.token, words)).status).toBe(503);
+  });
+});
+
 describe("claiming without an account", () => {
   const guest = (n: number, ip = "9.9.9.9") => ({
     "x-coverdit-guest": `guest-${n}-${"x".repeat(32)}`,

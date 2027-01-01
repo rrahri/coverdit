@@ -363,6 +363,8 @@ export const wallUnits = pgTable(
     // hashing: it is useless once redeemed or expired.
     code: text("code"),
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    // When the person said they will collect it, so the business can plan.
+    pickupAt: timestamp("pickup_at", { withTimezone: true }),
     redeemedAt: timestamp("redeemed_at", { withTimezone: true }),
     // Set once the business has been paid for handing this one over: Stripe's
     // name for the transfer, and how much it was.
@@ -378,6 +380,25 @@ export const wallUnits = pgTable(
     index("wall_units_held_by_idx").on(t.heldBy),
     index("wall_units_held_by_guest_idx").on(t.heldByGuest),
   ],
+);
+
+// A thank-you from whoever picked an item up, to the business or to the giver
+// who covered it: one of a short list of ready-made messages, never typed
+// words, and never a name. One to each for each item.
+export const thanks = pgTable(
+  "thanks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    unitId: uuid("unit_id")
+      .notNull()
+      .references(() => wallUnits.id, { onDelete: "cascade" }),
+    recipient: text("recipient").notNull(), // "business" | "giver"
+    message: text("message").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex("thanks_unit_recipient_idx").on(t.unitId, t.recipient)],
 );
 
 // Someone invited to manage a business's wall who had no app account yet. They
