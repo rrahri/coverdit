@@ -140,6 +140,35 @@
     const box = byId("feed-show-me");
     box.checked = Boolean(me.showInFeed);
     byId("feed-choice").hidden = false;
+    // Their public name. No two people share one.
+    const handle = byId("feed-handle");
+    const handleNote = byId("feed-handle-note");
+    handle.value = me.handle ?? "";
+    byId("feed-handle-part").hidden = false;
+    byId("feed-handle-part").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const typed = handle.value.trim();
+      if (typed && !/^[A-Za-z][A-Za-z0-9_]{2,19}$/.test(typed)) {
+        handleNote.textContent =
+          "Use 3 to 20 letters, numbers or underscores, starting with a letter.";
+        return;
+      }
+      const response = await fetch("/auth/me", {
+        method: "PUT",
+        headers: { ...headers(), "content-type": "application/json" },
+        body: JSON.stringify({ handle: typed || null }),
+      }).catch(() => null);
+      handleNote.textContent = response?.ok
+        ? typed
+          ? "Your public name is saved."
+          : "Your public name is removed."
+        : response?.status === 409
+          ? "Someone already has that name. Try another."
+          : response?.status === 403
+            ? "Public names are switched off for now."
+            : "That did not save. Try again.";
+      if (response?.ok) load();
+    });
     // Their picture: a photo, or a short video that loops silently.
     const file = byId("feed-picture");
     const note = byId("feed-picture-note");

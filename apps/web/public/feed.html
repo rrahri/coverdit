@@ -61,6 +61,12 @@
           <input type="checkbox" id="feed-show-me" />
           <span>Show my first name and last initial on my gifts here. Off, only a business I cover something at is told.</span>
         </label>
+        <form id="feed-handle-part" class="feed-picture" hidden>
+          <label for="feed-handle">My public name, shown on my gifts in place of my first name and last initial</label>
+          <input id="feed-handle" type="text" maxlength="20" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Like RosaGives" />
+          <button type="submit" class="btn btn-outline">Save my public name</button>
+          <p id="feed-handle-note" class="note" role="status">3 to 20 letters, numbers or underscores, starting with a letter. Nobody else can have the same one.</p>
+        </form>
         <div id="feed-picture-part" class="feed-picture" hidden>
           <label for="feed-picture">My picture: a photo, or a short video that plays silently in a loop</label>
           <input id="feed-picture" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" />

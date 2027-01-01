@@ -1,5 +1,6 @@
 import {
   type Account,
+  type AccountChoices,
   type AppConfig,
   DEFAULT_APP_SETTINGS,
   type Gift,
@@ -169,6 +170,7 @@ const account: Account = {
   name: "Ava",
   persona: "neighbor",
   showInFeed: true,
+  handle: null,
   avatar: null,
   businessRole: null,
 };
@@ -361,7 +363,7 @@ export const demoApi = {
   me: async () => account,
   setAvatar: async () => account,
   removeAvatar: async () => account,
-  setChoices: async (body: { showInFeed: boolean }) => ({
+  setChoices: async (body: AccountChoices) => ({
     ...account,
     ...body,
   }),
@@ -474,6 +476,7 @@ export const demoApi = {
         at: soon(-90),
         giver: {
           name: "Rosa D.",
+          handle: null,
           avatar: null,
           since: soon(-60 * 24 * 200),
           gifts: 12,

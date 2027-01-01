@@ -1558,6 +1558,7 @@ function personRow(person) {
       person.name ? el("span", {}, person.email) : "",
       el("span", {}, `Joined ${dateText(person.createdAt)}`),
       tags,
+      person.handle ? handleControls(person) : null,
       person.avatar ? avatarControls(person) : null,
     ),
     deleteButton(
@@ -1585,6 +1586,34 @@ function personRow(person) {
       ],
     ),
   );
+}
+
+// A person's public name, and the way to take it away.
+function handleControls(person) {
+  const remove = el(
+    "button",
+    { type: "button", className: "link-button" },
+    "Remove public name",
+  );
+  remove.addEventListener("click", async () => {
+    const sure = await ask(
+      "Remove this public name?",
+      `${person.email} goes back to first name and last initial. They can choose another.`,
+      "Remove it",
+    );
+    if (!sure) return;
+    const result = await api(`/users/${person.id}/handle`, {
+      method: "DELETE",
+    });
+    notify(
+      result.ok
+        ? "The public name is removed."
+        : "That did not work. Try again.",
+      !result.ok,
+    );
+    loadPeople();
+  });
+  return el("span", {}, `Public name: ${person.handle} · `, remove);
 }
 
 // A person's picture, to look at, and the way to take it down.
@@ -1931,6 +1960,7 @@ async function loadApp() {
   $("app-own-stock").checked = wall.ownStockEnabled;
   $("app-feed-on").checked = wall.feedEnabled;
   $("app-avatars-on").checked = wall.avatarsEnabled;
+  $("app-handles-on").checked = wall.handlesEnabled;
   $("app-avatar-mb").value = wall.avatarMaxVideoMb;
   $("app-avatar-seconds").value = wall.avatarMaxVideoSeconds;
   $("app-feed-audience").value = wall.feedAudience;
@@ -2004,6 +2034,7 @@ $("app-form").addEventListener("submit", async (event) => {
       ownStockEnabled: $("app-own-stock").checked,
       feedEnabled: $("app-feed-on").checked,
       avatarsEnabled: $("app-avatars-on").checked,
+      handlesEnabled: $("app-handles-on").checked,
       avatarMaxVideoMb: number($("app-avatar-mb").value),
       avatarMaxVideoSeconds: number($("app-avatar-seconds").value),
       feedAudience: $("app-feed-audience").value,
@@ -2109,6 +2140,7 @@ const ACTIONS = {
   signup_deleted: ["Deleted the sign-up from", "remove"],
   user_deleted: ["Deleted the app account of", "remove"],
   user_avatar_removed: ["Removed the picture of", "remove"],
+  user_handle_removed: ["Removed the public name of", "remove"],
   signup_hidden: ["Hid the sign-up from", "remove"],
   signup_shown: ["Brought back the sign-up from", "add"],
   user_hidden: ["Hid the app account of", "remove"],

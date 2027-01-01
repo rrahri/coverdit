@@ -28,6 +28,10 @@ export const users = pgTable("users", {
   // upload gets a new key.
   avatarKey: text("avatar_key"),
   avatarType: text("avatar_type"),
+  // The name the person chose to be shown by in public, as they typed it, and
+  // the same in lower case, which is what has to be theirs alone.
+  handle: text("handle"),
+  handleKey: text("handle_key").unique(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

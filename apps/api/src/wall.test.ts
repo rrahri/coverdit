@@ -2566,6 +2566,40 @@ describe("a person's picture", () => {
       name: "Rosa D.",
       avatar: { kind: "photo" },
     });
+    // A public name of their own takes the place of the short name. It has
+    // to fit the rule and be theirs alone, whatever the capitals.
+    const ana = await person("ana@example.org");
+    const name = (token: string | undefined, handle: string | null) =>
+      call("/auth/me", { method: "PUT", token, body: { handle } });
+    expect((await name(undefined, "RosaGives")).status).toBe(401);
+    for (const bad of [
+      "ro",
+      "1rosa",
+      "rosa gives",
+      "x".repeat(21),
+      "Coverdit",
+    ]) {
+      expect((await name(rosa.token, bad)).status).not.toBe(200);
+    }
+    const named = await name(rosa.token, "RosaGives");
+    expect(named.status).toBe(200);
+    expect(await named.json()).toMatchObject({
+      handle: "RosaGives",
+      showInFeed: true,
+    });
+    expect((await name(ana.token, "rosagives")).status).toBe(409);
+    expect((await name(rosa.token, "rosaGIVES")).status).toBe(200);
+    expect((await feed()).entries[0]).toMatchObject({ name: "rosaGIVES" });
+    // An admin can switch public names off, and the short name is back.
+    await saveSettings({ handlesEnabled: false });
+    expect((await feed()).entries[0]).toMatchObject({ name: "Rosa D." });
+    expect((await name(ana.token, "AnaGives")).status).toBe(403);
+    await saveSettings({ handlesEnabled: true });
+    // Giving it up frees it for someone else.
+    expect((await name(rosa.token, null)).status).toBe(200);
+    expect((await name(ana.token, "RosaGives")).status).toBe(200);
+    expect((await feed()).entries[0]).toMatchObject({ name: "Rosa D." });
+
     // Deleting the account takes the file with it.
     await call("/auth/me", { method: "DELETE", token: rosa.token });
     expect(files.size).toBe(0);
