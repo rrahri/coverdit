@@ -556,10 +556,25 @@ export type TrustSignal = z.infer<typeof TrustSignalSchema>;
 
 // Someone shown on the Team page.
 export const TEAM_MAX = 12;
+// Their picture: a photo, or a short video that loops silently. The website
+// shows it from `/team/media/<key>`.
+export const TeamMediaSchema = z.object({
+  key: z.string().uuid(),
+  type: z.enum([
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "video/mp4",
+    "video/quicktime",
+  ]),
+});
+export type TeamMedia = z.infer<typeof TeamMediaSchema>;
 export const TeamMemberSchema = z.object({
   name: z.string().trim().min(1).max(80),
   role: z.string().trim().max(80),
   bio: z.string().trim().max(400),
+  // Null shows their initials. It defaults so a page saved earlier still loads.
+  media: TeamMediaSchema.nullable().default(null),
 });
 export type TeamMember = z.infer<typeof TeamMemberSchema>;
 
