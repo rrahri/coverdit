@@ -18,7 +18,7 @@ import { useConfig } from "../lib/config";
 import { shared } from "../lib/styles";
 import { HoldActions } from "./Approval";
 import { Avatar } from "./Avatar";
-import { problemText } from "./BusinessParts";
+import { pickLogo, problemText } from "./BusinessParts";
 import { ItemMedia } from "./ItemMedia";
 import { Txt } from "./Txt";
 
@@ -93,7 +93,26 @@ const initialsOf = (name: string | null, email: string | null) =>
 
 // The slim top of the Today screen: the logo, small, beside the name. For
 // someone who may change the logo it opens the You tab, where that is done.
-export function TodayHeader({ wall }: { wall: ManagedWall }) {
+export function TodayHeader({
+  wall,
+  reload,
+}: { wall: ManagedWall; reload: () => Promise<void> }) {
+  const { logoUploadEnabled } = useConfig().config.settings.business;
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  // With no logo yet, the empty spot adds one here; changing one is on You.
+  const adds = !wall.logoUrl && logoUploadEnabled;
+  const add = async () => {
+    setProblem(null);
+    setBusy(true);
+    try {
+      if (await pickLogo(wall.id)) await reload();
+    } catch (err) {
+      setProblem(problemText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
   const logo = wall.logoUrl ? (
     <Image
       source={privateImage(wall.logoUrl)}
@@ -102,9 +121,9 @@ export function TodayHeader({ wall }: { wall: ManagedWall }) {
       style={styles.logo}
     />
   ) : (
-    <View style={[styles.logo, styles.noLogo]}>
+    <View style={[styles.logo, styles.noLogo, busy && shared.off]}>
       <Txt kind="strong" style={shared.white}>
-        {wall.name.slice(0, 1).toUpperCase()}
+        {wall.can.logo && adds ? "+" : wall.name.slice(0, 1).toUpperCase()}
       </Txt>
     </View>
   );
@@ -117,8 +136,13 @@ export function TodayHeader({ wall }: { wall: ManagedWall }) {
         {wall.can.logo ? (
           <PressScale
             accessibilityRole="button"
-            accessibilityLabel="Change your logo, on the You tab"
-            onPress={() => router.push("/(business)/profile")}
+            accessibilityLabel={
+              adds ? "Add your logo" : "Change your logo, on the You tab"
+            }
+            disabled={busy}
+            onPress={() =>
+              adds ? void add() : router.push("/(business)/profile")
+            }
           >
             {logo}
           </PressScale>
@@ -130,8 +154,14 @@ export function TodayHeader({ wall }: { wall: ManagedWall }) {
             {wall.name}
           </Txt>
           {wall.storeNumber ? <Txt kind="soft">{wall.storeNumber}</Txt> : null}
+          {wall.can.logo && adds ? (
+            <Txt kind="soft">
+              {busy ? "Sending…" : "Tap + to add your logo"}
+            </Txt>
+          ) : null}
         </View>
       </View>
+      {problem ? <Txt style={shared.error}>{problem}</Txt> : null}
       {left > 0 ? (
         <PressScale
           accessibilityRole="link"

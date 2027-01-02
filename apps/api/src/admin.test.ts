@@ -319,6 +319,60 @@ describe("sign-ups, logos and approval", () => {
     expect(logo.headers.get("content-type")).toBe("image/png");
   });
 
+  it("lets an admin add or replace a business's logo", async () => {
+    const files = new Map<string, Uint8Array>();
+    const MEDIA = {
+      put: async (key: string, bytes: Uint8Array) => {
+        files.set(key, bytes);
+      },
+      delete: async (key: string) => {
+        files.delete(key);
+      },
+      get: async (key: string) => {
+        const bytes = files.get(key);
+        return bytes ? { arrayBuffer: async () => bytes.buffer } : null;
+      },
+    };
+    const jpeg = new Uint8Array(32);
+    jpeg.set([0xff, 0xd8, 0xff, 0xe0]);
+    const upload = (bytes: Uint8Array, who = cookie, to = id) =>
+      app.request(
+        `/admin/api/signups/${to}/logo`,
+        {
+          method: "PUT",
+          // What the browser says the file is counts for nothing.
+          headers: { "content-type": "image/png", cookie: who },
+          body: bytes as unknown as BodyInit,
+        },
+        { ...env, MEDIA },
+      );
+    // Only an admin, only a real picture, only a business that exists.
+    expect((await upload(jpeg, "")).status).toBe(401);
+    expect((await upload(new Uint8Array(32))).status).toBe(415);
+    expect(
+      (await upload(jpeg, cookie, "00000000-0000-4000-8000-000000000000"))
+        .status,
+    ).toBe(404);
+    expect(files.size).toBe(0);
+
+    expect((await upload(jpeg)).status).toBe(200);
+    expect(files.size).toBe(1);
+    const shown = await call(`/partners/${id}/logo`, {}, { MEDIA });
+    expect(shown.status).toBe(200);
+    expect(shown.headers.get("content-type")).toBe("image/jpeg");
+
+    // A second one replaces the first and throws its file away.
+    expect((await upload(jpeg)).status).toBe(200);
+    expect(files.size).toBe(1);
+
+    const audit = (await (
+      await call("/admin/api/audit", { cookie })
+    ).json()) as { entries: { action: string; target: string | null }[] };
+    expect(
+      audit.entries.filter((one) => one.action === "signup_logo_replaced"),
+    ).toHaveLength(2);
+  });
+
   it("only approves organizations", async () => {
     await call("/signups", {
       body: { kind: "donor", email: "giver@example.org" },

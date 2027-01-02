@@ -91,6 +91,22 @@ export function Checklist({ wall }: { wall: ManagedWall }) {
 
 // The business's logo, with buttons to add, change or remove it. Works while the
 // business waits for approval too, so the logo is ready when it goes public.
+// Opens the phone's pictures and sends the one chosen as the business's logo.
+// Answers false when nothing was chosen.
+export async function pickLogo(id: string): Promise<boolean> {
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ["images"],
+    // A square crop, and a smaller file: a logo is shown small.
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.6,
+  }).catch(() => null);
+  const file = result?.assets?.[0];
+  if (!file) return false;
+  await api.uploadLogo(id, file.uri, file.mimeType ?? "image/jpeg");
+  return true;
+}
+
 export function Logo({
   id,
   name,
@@ -122,20 +138,7 @@ export function Logo({
       setBusy(false);
     }
   };
-  const choose = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      // A square crop, and a smaller file: a logo is shown small.
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.6,
-    }).catch(() => null);
-    const file = result?.assets?.[0];
-    if (!file) return;
-    await run(() =>
-      api.uploadLogo(id, file.uri, file.mimeType ?? "image/jpeg"),
-    );
-  };
+  const choose = () => run(() => pickLogo(id));
 
   return (
     <View style={shared.row}>

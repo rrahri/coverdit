@@ -11,6 +11,7 @@ import {
   ApplyGiftRequestSchema,
   type AuditEntry,
   type GiftPurpose,
+  LogoTypeSchema,
   OnboardingEmailInputSchema,
   SignupEmailInputSchema,
   SiteSettingsSchema,
@@ -72,7 +73,7 @@ import { roleFrom } from "../lib/persona";
 import { giftsAdmin, takeBackBatch } from "./adminGifts";
 import { APP_SETTINGS_KEY, readAppSettings } from "./appConfig";
 import { brandAdmin } from "./brand";
-import { forgetFile } from "./business";
+import { forgetFile, looksLike } from "./business";
 import { outreachAdmin } from "./outreach";
 import { SITE_SETTINGS_KEY, readSiteSettings } from "./siteSettings";
 import { forgetTeamMedia, teamAdmin } from "./teamMedia";
@@ -814,6 +815,56 @@ admin.get("/signups/:id/logo", requireAdmin, async (c) => {
   const logo = await logoBytes(c.env, row);
   if (!logo) return c.json({ error: "not_found" }, 404);
   return c.body(logo.bytes, 200, logoHeaders(logo.type, "no-store"));
+});
+
+// Adds or replaces a business's logo for it, for one that sent none. The
+// picture is the request body; what the browser says it is counts for nothing.
+// It is kept as the business's own upload would be, so the business can change
+// or remove it, and it is public as soon as the business is.
+admin.put("/signups/:id/logo", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  if (!UUID.test(id)) return c.json({ error: "not_found" }, 404);
+  const bucket = c.env.MEDIA;
+  if (!bucket) return c.json({ error: "media_off" }, 503);
+  const { business } = await readAppSettings(c.env.DATABASE_URL);
+  const maxBytes = business.maxLogoMb * 1024 * 1024;
+  const tooBig = () => c.json({ error: "media_too_big", maxBytes }, 413);
+  if (Number(c.req.header("content-length") ?? 0) > maxBytes) return tooBig();
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  if (bytes.byteLength > maxBytes) return tooBig();
+  const type = LogoTypeSchema.options.find(
+    (one) => bytes.byteLength >= 16 && looksLike(one, bytes),
+  );
+  if (!type) return c.json({ error: "media_type_not_allowed" }, 415);
+  const db = getDb(c.env.DATABASE_URL);
+  const [before] = await db
+    .select({
+      key: signups.logoKey,
+      type: signups.logoType,
+      name: signups.organizationName,
+      kind: signups.kind,
+    })
+    .from(signups)
+    .where(eq(signups.id, id))
+    .limit(1);
+  if (!before || before.kind !== "organization") {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const key = crypto.randomUUID();
+  await bucket.put(key, bytes, { httpMetadata: { contentType: type } });
+  await db
+    .update(signups)
+    .set({ logoKey: key, logoType: type, logoData: null })
+    .where(eq(signups.id, id));
+  await forgetFile(bucket, before.key);
+  await recordAudit(
+    c,
+    c.var.admin.email,
+    before.type ? "signup_logo_replaced" : "signup_logo_added",
+    id,
+    before.name ?? "",
+  );
+  return c.json({ ok: true });
 });
 
 // Takes a logo down, for one that should not be public. The business can send

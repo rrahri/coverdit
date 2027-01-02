@@ -55,7 +55,7 @@ export default function Today() {
           );
           return (
             <RiseIn style={{ gap: 14 }}>
-              <TodayHeader wall={shown} />
+              <TodayHeader wall={shown} reload={reload} />
               {shown.live ? null : (
                 <View style={shared.notice}>
                   <Txt style={shared.grow}>
