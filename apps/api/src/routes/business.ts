@@ -311,6 +311,7 @@ businessRoutes.get("/", async (c) => {
       name: wallItems.name,
       description: wallItems.description,
       priceCents: wallItems.priceCents,
+      pricePending: wallItems.pricePending,
       active: wallItems.active,
       mediaKey: wallItems.mediaKey,
       mediaType: wallItems.mediaType,
@@ -790,6 +791,8 @@ businessRoutes.put("/items/:itemId", requireItem, allow("items"), async (c) => {
       description: parsed.data.description || null,
       priceCents: parsed.data.priceCents,
       active: parsed.data.active,
+      // Saved by the business, so the price, even none, is now its own.
+      pricePending: false,
       // Left out means leave it as it is.
       ...(parsed.data.coverLimitPerDay === undefined
         ? {}

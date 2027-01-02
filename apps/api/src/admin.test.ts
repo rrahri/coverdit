@@ -373,6 +373,134 @@ describe("sign-ups, logos and approval", () => {
     ).toHaveLength(2);
   });
 
+  it("lets an admin set up a business's items, which wait for its price", async () => {
+    const files = new Map<string, Uint8Array>();
+    const MEDIA = {
+      put: async (key: string, bytes: Uint8Array) => {
+        files.set(key, bytes);
+      },
+      delete: async (key: string) => {
+        files.delete(key);
+      },
+      get: async (key: string) => {
+        const bytes = files.get(key);
+        return bytes
+          ? { body: bytes, size: bytes.byteLength, range: undefined }
+          : null;
+      },
+    };
+    const world = { MEDIA };
+    type Listed = {
+      items: {
+        id: string;
+        name: string;
+        priceCents: number;
+        pricePending: boolean;
+        media: { kind: string; url: string } | null;
+      }[];
+    };
+    const list = async () =>
+      (await (
+        await call(`/admin/api/signups/${id}/items`, { cookie })
+      ).json()) as Listed;
+    const add = (body: unknown, who = cookie, to = id) =>
+      call(`/admin/api/signups/${to}/items`, { body, cookie: who });
+
+    // Only an admin, only a business that exists, and it needs a name.
+    expect((await add({ name: "Soup" }, "")).status).toBe(401);
+    expect(
+      (
+        await add(
+          { name: "Soup" },
+          cookie,
+          "00000000-0000-4000-8000-000000000000",
+        )
+      ).status,
+    ).toBe(404);
+    expect((await add({ name: " " })).status).toBe(400);
+
+    const made = await add({ name: "Soup", description: "A bowl." });
+    expect(made.status).toBe(201);
+    const { id: itemId } = (await made.json()) as { id: string };
+    expect((await list()).items).toEqual([
+      expect.objectContaining({
+        id: itemId,
+        name: "Soup",
+        priceCents: 0,
+        pricePending: true,
+        media: null,
+      }),
+    ]);
+
+    // A picture: only what really is one.
+    const png = new Uint8Array(32);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const send = (bytes: Uint8Array, who = cookie) =>
+      app.request(
+        `/admin/api/items/${itemId}/media`,
+        {
+          method: "PUT",
+          headers: { "content-type": "image/png", cookie: who },
+          body: bytes as unknown as BodyInit,
+        },
+        { ...env, ...world },
+      );
+    expect((await send(png, "")).status).toBe(401);
+    expect((await send(new Uint8Array(32))).status).toBe(415);
+    expect((await send(png)).status).toBe(200);
+    expect((await send(png)).status).toBe(200);
+    expect(files.size).toBe(1);
+    const [listed] = (await list()).items;
+    expect(listed?.media?.kind).toBe("photo");
+    // The admin can look at it; nobody else can.
+    const address = (listed?.media?.url ?? "").split("?")[0] ?? "";
+    expect((await call(address, { cookie }, world)).status).toBe(200);
+    expect((await call(address, {}, world)).status).toBe(401);
+
+    // The business is approved, yet the item is not on its public wall and
+    // cannot be covered: it has no price.
+    const wall = (await (await call(`/merchants/${id}/wall`)).json()) as {
+      items: unknown[];
+    };
+    expect(wall.items).toEqual([]);
+
+    expect(
+      (
+        await call(`/admin/api/items/${itemId}`, {
+          method: "PUT",
+          cookie,
+          body: { name: "Tomato soup" },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await list()).items[0]?.name).toBe("Tomato soup");
+
+    // Removing it throws its picture away.
+    expect(
+      (
+        await call(
+          `/admin/api/items/${itemId}`,
+          { method: "DELETE", cookie },
+          world,
+        )
+      ).status,
+    ).toBe(200);
+    expect(files.size).toBe(0);
+    expect((await list()).items).toEqual([]);
+
+    const audit = (await (
+      await call("/admin/api/audit", { cookie })
+    ).json()) as { entries: { action: string }[] };
+    for (const action of [
+      "business_item_added",
+      "business_item_media",
+      "business_item_changed",
+      "business_item_removed",
+    ]) {
+      expect(audit.entries.some((one) => one.action === action)).toBe(true);
+    }
+  });
+
   it("only approves organizations", async () => {
     await call("/signups", {
       body: { kind: "donor", email: "giver@example.org" },

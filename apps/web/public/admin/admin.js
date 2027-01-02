@@ -1005,6 +1005,13 @@ function signupRow(signup) {
     row.append(button);
     if (signup.address) row.append(...mapControls(signup));
     row.append(managerControls(signup));
+    const menu = el(
+      "button",
+      { type: "button", className: "btn btn-outline" },
+      "Menu",
+    );
+    menu.addEventListener("click", () => showMenu(signup));
+    row.append(menu);
     const money = el(
       "button",
       { type: "button", className: "btn btn-outline" },
@@ -1200,6 +1207,209 @@ function unitLine(unit, giftStatus) {
 }
 
 $("money-close").addEventListener("click", () => $("money-box").close());
+
+// ---- A business's menu, set up for it by an admin ----
+let menuFor = null;
+$("menu-close").addEventListener("click", () => $("menu-box").close());
+
+const menuSay = (text, isError = false) => {
+  $("menu-note").textContent = text;
+  $("menu-note").classList.toggle("form-error", isError);
+};
+const menuProblem = (status, data) =>
+  status === 413
+    ? `That ${data.kind === "video" ? "video" : "photo"} is too big. The most is ${Math.round(data.maxBytes / 1024 / 1024)} MB.`
+    : status === 415
+      ? "It must be a JPEG, PNG or WebP photo, or an MP4 or MOV video."
+      : status === 503
+        ? "Photos and videos cannot be stored just now."
+        : status === 409
+          ? "The business has saved this item, so it is theirs to change now."
+          : status === 422
+            ? `This business already has the most items a wall can hold${data.max ? ` (${data.max})` : ""}.`
+            : "That did not save. Try again.";
+
+// Sends an item's photo or video. Answers true when it is kept.
+async function sendItemMedia(itemId, file) {
+  const response = await fetch(`/admin/api/items/${itemId}/media`, {
+    method: "PUT",
+    headers: { "content-type": file.type || "application/octet-stream" },
+    body: file,
+    credentials: "same-origin",
+  }).catch(() => null);
+  if (response?.status === 401) {
+    showGate();
+    return false;
+  }
+  if (response?.ok) return true;
+  const data = (await response?.json().catch(() => ({}))) ?? {};
+  menuSay(menuProblem(response?.status, data), true);
+  return false;
+}
+
+function menuPicture(item) {
+  if (!item.media) {
+    return el("div", { className: "row-logo is-empty" }, "No picture");
+  }
+  if (item.media.kind === "video") {
+    const video = el("video", {
+      className: "row-logo",
+      src: item.media.url,
+      muted: true,
+      loop: true,
+      playsInline: true,
+      preload: "metadata",
+    });
+    video.setAttribute("aria-label", `Video of ${item.name}`);
+    video.addEventListener("mouseenter", () => video.play().catch(() => {}));
+    video.addEventListener("mouseleave", () => video.pause());
+    return video;
+  }
+  return el("img", {
+    className: "row-logo",
+    src: item.media.url,
+    alt: `Photo of ${item.name}`,
+    loading: "lazy",
+  });
+}
+
+function menuRow(item) {
+  const main = el("div", { className: "row-main" });
+  const row = el("li", { className: "row" }, menuPicture(item), main);
+  if (!item.pricePending) {
+    main.append(
+      el("strong", {}, item.name),
+      el(
+        "p",
+        { className: "note" },
+        `${item.priceCents ? giftDollars(item.priceCents) : "Free"}. The business's own item${item.active ? "" : ", paused"}.`,
+      ),
+    );
+    return row;
+  }
+  const name = el("input", { type: "text", maxLength: 60, value: item.name });
+  name.setAttribute("aria-label", "What it is");
+  const words = el("input", {
+    type: "text",
+    maxLength: 140,
+    value: item.description ?? "",
+    placeholder: "A few words about it",
+  });
+  words.setAttribute("aria-label", `A few words about ${item.name}`);
+  const button = (label) =>
+    el("button", { type: "button", className: "btn btn-outline" }, label);
+  const save = button("Save");
+  save.addEventListener("click", async () => {
+    if (!name.value.trim()) return menuSay("Give the item a name.", true);
+    save.disabled = true;
+    const result = await api(`/items/${item.id}`, {
+      method: "PUT",
+      body: {
+        name: name.value.trim(),
+        description: words.value.trim() || undefined,
+      },
+    });
+    save.disabled = false;
+    if (!result.ok)
+      return menuSay(menuProblem(result.status, result.data), true);
+    menuSay("Saved.");
+    await loadMenu();
+  });
+  const file = el("input", {
+    type: "file",
+    accept: "image/jpeg,image/png,image/webp,video/mp4,video/quicktime",
+    hidden: true,
+  });
+  const pick = button(
+    item.media ? "Change the photo or video" : "Add a photo or video",
+  );
+  pick.addEventListener("click", () => file.click());
+  file.addEventListener("change", async () => {
+    const chosen = file.files[0];
+    file.value = "";
+    if (!chosen) return;
+    pick.disabled = true;
+    menuSay("Sending…");
+    const kept = await sendItemMedia(item.id, chosen);
+    pick.disabled = false;
+    if (kept) {
+      menuSay("Saved.");
+      await loadMenu();
+    }
+  });
+  const remove = button("Remove");
+  remove.addEventListener("click", async () => {
+    if (!confirm(`Remove ${item.name}? Its picture goes too.`)) return;
+    remove.disabled = true;
+    const result = await api(`/items/${item.id}`, { method: "DELETE" });
+    remove.disabled = false;
+    if (!result.ok)
+      return menuSay(menuProblem(result.status, result.data), true);
+    menuSay("Removed.");
+    await loadMenu();
+  });
+  main.append(
+    el("span", { className: "tag" }, "Waiting for the business to set a price"),
+    el("div", { className: "field" }, name),
+    el("div", { className: "field" }, words),
+    el("div", { className: "row-actions" }, save, pick, file, remove),
+  );
+  return row;
+}
+
+async function loadMenu() {
+  if (!menuFor) return;
+  const result = await api(`/signups/${menuFor.id}/items`);
+  if (!result.ok) {
+    return menuSay("That did not load. Close this and try again.", true);
+  }
+  const { items } = result.data;
+  $("menu-items").replaceChildren(
+    ...(items.length
+      ? items.map(menuRow)
+      : [el("li", { className: "note" }, "Nothing on this menu yet.")]),
+  );
+}
+
+async function showMenu(signup) {
+  menuFor = signup;
+  $("menu-title").textContent =
+    `Menu: ${signup.organizationName ?? "this business"}`;
+  $("menu-items").replaceChildren();
+  $("menu-add").reset();
+  menuSay("");
+  $("menu-box").showModal();
+  await loadMenu();
+}
+
+$("menu-add").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!menuFor) return;
+  const name = $("menu-name").value.trim();
+  if (!name) return menuSay("Give the item a name.", true);
+  const file = $("menu-file").files[0];
+  const go = $("menu-add-go");
+  go.disabled = true;
+  menuSay(file ? "Adding and sending the picture…" : "Adding…");
+  const result = await api(`/signups/${menuFor.id}/items`, {
+    body: { name, description: $("menu-words").value.trim() || undefined },
+  });
+  if (!result.ok) {
+    go.disabled = false;
+    return menuSay(menuProblem(result.status, result.data), true);
+  }
+  // The item is kept even when its picture is refused, so say which happened.
+  const kept = file ? await sendItemMedia(result.data.id, file) : true;
+  go.disabled = false;
+  $("menu-add").reset();
+  if (kept) menuSay(`Added ${name}.`);
+  else {
+    $("menu-note").textContent =
+      `Added ${name}, without its picture. ${$("menu-note").textContent}`;
+  }
+  await loadMenu();
+  $("menu-name").focus();
+});
 
 // A business's gifts, balance, history and its city's gifts, in a pop-up.
 async function showMoney(signup) {

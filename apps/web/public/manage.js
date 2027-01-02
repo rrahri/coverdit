@@ -937,8 +937,21 @@
           "div",
           { className: "manage-row" },
           el("strong", {}, item.name),
-          el("span", { className: "manage-price" }, dollars(item.priceCents)),
+          el(
+            "span",
+            { className: "manage-price" },
+            item.pricePending ? "No price yet" : dollars(item.priceCents),
+          ),
         ),
+        item.pricePending
+          ? el(
+              "p",
+              { className: "manage-waiting" },
+              can(wall).items
+                ? "Coverdit added this for you. Press Change to set its price: neighbors can cover it once it has one."
+                : "Coverdit added this. An admin of the business sets its price before neighbors can cover it.",
+            )
+          : null,
         item.description ? el("p", {}, item.description) : null,
         el("p", { className: "note" }, counts),
         item.active

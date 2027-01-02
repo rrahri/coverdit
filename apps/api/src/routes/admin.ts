@@ -71,6 +71,7 @@ import { logoBytes, logoHeaders } from "../lib/logo";
 import { hashPassword, sameText, verifyPassword } from "../lib/passwords";
 import { roleFrom } from "../lib/persona";
 import { giftsAdmin, takeBackBatch } from "./adminGifts";
+import { itemsAdmin } from "./adminItems";
 import { APP_SETTINGS_KEY, readAppSettings } from "./appConfig";
 import { brandAdmin } from "./brand";
 import { forgetFile, looksLike } from "./business";
@@ -436,6 +437,7 @@ admin.delete("/gifts/:id/apply/:applicationId", requireAdmin, async (c) => {
 });
 
 admin.route("/", giftsAdmin);
+admin.route("/", itemsAdmin);
 admin.route("/", outreachAdmin);
 admin.route("/", brandAdmin);
 admin.route("/", teamAdmin);

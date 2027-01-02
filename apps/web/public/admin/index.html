@@ -821,6 +821,36 @@
         <button class="btn btn-outline" type="button" id="money-close">Close</button>
       </div>
     </dialog>
+    <dialog id="menu-box" class="brand-box is-wide" aria-labelledby="menu-title">
+      <img class="brand-box-logo" src="/wordmark.png" alt="Coverdit" />
+      <h2 id="menu-title"></h2>
+      <p class="note">
+        Set up what this business could offer: a name and a photo or short video. You do not set a price. The business
+        sees each item marked "No price yet", and neighbors cannot cover it until it does. Once the business has saved an
+        item it is theirs to change.
+      </p>
+      <form id="menu-add" class="menu-add" novalidate>
+        <h3>Add an item</h3>
+        <div class="field">
+          <label for="menu-name">What is it?</label>
+          <input id="menu-name" type="text" maxlength="60" placeholder="Such as: Breakfast plate" />
+        </div>
+        <div class="field">
+          <label for="menu-words">A few words about it <span class="note">Optional</span></label>
+          <input id="menu-words" type="text" maxlength="140" />
+        </div>
+        <div class="field">
+          <label for="menu-file">A photo or short video <span class="note">Optional</span></label>
+          <input id="menu-file" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" />
+        </div>
+        <button class="btn btn-navy" type="submit" id="menu-add-go">Add item</button>
+      </form>
+      <p id="menu-note" class="note" role="status"></p>
+      <ul id="menu-items" class="rows"></ul>
+      <div class="row-actions">
+        <button class="btn btn-outline" type="button" id="menu-close">Close</button>
+      </div>
+    </dialog>
     <dialog id="ask-box" class="brand-box" aria-labelledby="ask-title">
       <img class="brand-box-logo" src="/wordmark.png" alt="Coverdit" />
       <h2 id="ask-title"></h2>

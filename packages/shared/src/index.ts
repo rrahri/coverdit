@@ -1750,7 +1750,34 @@ export const RedeemTicketInputSchema = z.object({
 export const RedeemTicketResponseSchema = z.object({ itemName: z.string() });
 
 // An item as the business that owns it sees it.
+// An item an admin sets up for a business: a name and a few words. The business
+// gives it a price.
+export const AdminItemInputSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(140).optional(),
+});
+export type AdminItemInput = z.infer<typeof AdminItemInputSchema>;
+// A business's items as an admin sees them. `pricePending` is one the admin set
+// up that the business has not priced yet; only those can the admin change.
+export const AdminItemSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  description: z.string().nullable(),
+  priceCents: cents,
+  pricePending: z.boolean(),
+  active: z.boolean(),
+  // A path under /admin/api that needs the admin's sign-in.
+  media: WallItemMediaSchema.nullable(),
+});
+export const AdminItemsResponseSchema = z.object({
+  items: z.array(AdminItemSchema),
+  maxItems: z.number().int(),
+});
+export type AdminItemsResponse = z.infer<typeof AdminItemsResponseSchema>;
+
 export const ManagedItemSchema = WallItemSchema.extend({
+  // Coverdit set this item up and the business has not given it a price yet.
+  pricePending: z.boolean().default(false),
   // Of those waiting, how many the business put up itself.
   ownStock: z.number().int().min(0),
   held: z.number().int().min(0),

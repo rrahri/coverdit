@@ -676,6 +676,27 @@ button.row-logo.is-add:disabled {
   overflow-y: auto;
 }
 
+.menu-add {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 14px;
+  border-radius: var(--radius);
+  background: var(--mist);
+}
+
+.menu-add h3 {
+  margin: 0;
+}
+
+.menu-add .btn {
+  justify-self: start;
+}
+
+video.row-logo {
+  object-fit: cover;
+}
+
 .brand-box summary {
   min-height: 44px;
   display: flex;

@@ -366,6 +366,9 @@ export const wallItems = pgTable(
     coverLimitPerDay: integer("cover_limit_per_day"),
     // False while the business has paused it: givers cannot cover more.
     active: boolean("active").notNull().default(true),
+    // True for an item an admin set up for the business, until the business
+    // saves it with its own price. It has no price yet, which is not "free".
+    pricePending: boolean("price_pending").notNull().default(false),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

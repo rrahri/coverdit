@@ -1991,6 +1991,7 @@ describe("a business getting started", () => {
       kind: string;
       live: boolean;
       checklist: { id: string; done: boolean }[];
+      items?: { id: string; priceCents: number; pricePending: boolean }[];
     }[];
     pending: { id: string; name: string }[];
   };
@@ -2156,6 +2157,61 @@ describe("a business getting started", () => {
     expect(redeemed.status).toBe(200);
     expect(await show(id)).toMatchObject({ code: null, hasManager: true });
     expect(sent).toHaveLength(0);
+  });
+
+  it("hands an item an admin set up over to the business once it sets a price", async () => {
+    const cookie = await adminCookie();
+    const owner = await person("priced@example.org");
+    expect((await signUp(owner.token)).status).toBe(200);
+    const id = (await mine(owner.token)).walls[0]?.id as string;
+    await call(`/admin/api/signups/${id}/approve`, { method: "POST", cookie });
+
+    const made = await call(`/admin/api/signups/${id}/items`, {
+      cookie,
+      body: { name: "Soup" },
+    });
+    expect(made.status).toBe(201);
+    const { id: itemId } = await json<{ id: string }>(Promise.resolve(made));
+
+    // The business is told it has no price; the public sees nothing, and
+    // nobody can pay for it.
+    const before = (await mine(owner.token)).walls[0]?.items ?? [];
+    expect(before).toMatchObject([
+      { id: itemId, priceCents: 0, pricePending: true },
+    ]);
+    const shown = () =>
+      json<{ items: { id: string }[] }>(call(`/merchants/${id}/wall`));
+    expect((await shown()).items).toEqual([]);
+
+    // The business saves it with a price: now it is on the wall and its own.
+    expect(
+      (
+        await call(`/business/items/${itemId}`, {
+          method: "PUT",
+          token: owner.token,
+          body: { name: "Soup", priceCents: 600 },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await mine(owner.token)).walls[0]?.items).toMatchObject([
+      { id: itemId, priceCents: 600, pricePending: false },
+    ]);
+    expect((await shown()).items).toMatchObject([{ id: itemId }]);
+
+    // From here an admin no longer changes or removes it.
+    expect(
+      (
+        await call(`/admin/api/items/${itemId}`, {
+          method: "PUT",
+          cookie,
+          body: { name: "Changed" },
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await call(`/admin/api/items/${itemId}`, { method: "DELETE", cookie }))
+        .status,
+    ).toBe(409);
   });
 
   it("links a sign-up to the account that sent it, and approval makes it the manager", async () => {
