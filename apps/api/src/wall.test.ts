@@ -193,6 +193,7 @@ type Managed = {
     can: { stock: boolean };
     holds: {
       itemName: string;
+      itemId: string | null;
       claimedAt: string | null;
       claimer: { name: string | null; email: string | null } | null;
     }[];
@@ -573,6 +574,10 @@ describe("claiming", () => {
       },
     ]);
     expect(managed.walls[0]?.holds[0]?.claimedAt).toBeTruthy();
+    // And which of its items it is, so the counter can show its picture.
+    expect(managed.walls[0]?.holds[0]?.itemId).toBe(
+      managed.walls[0]?.items.find((item) => item.name === "Soup")?.id,
+    );
     expect(JSON.stringify(managed)).not.toContain(ticket.code);
     expect(managed.walls[0]?.handedOver).toEqual([]);
     expect(managed.walls[0]?.items[0]).toMatchObject({ held: 1, available: 1 });
@@ -4163,9 +4168,11 @@ describe("a business that confirms each pickup itself", () => {
           walls: {
             approval: string;
             approvalAllowed: boolean;
+            items: { id: string; name: string }[];
             holds: {
               id: string;
               itemName: string;
+              itemId: string | null;
               approval: string;
               offer: object | null;
               insteadOf: string | null;
@@ -4346,6 +4353,11 @@ describe("a business that confirms each pickup itself", () => {
       itemName: "Tea",
       insteadOf: "Coffee",
     });
+    // The picture is of what they will be handed.
+    const swapped = await walls();
+    expect(swapped?.holds[0]?.itemId).toBe(
+      swapped?.items.find((item) => item.name === "Tea")?.id,
+    );
     // The counter is told what to hand over.
     const handed = await call(`/business/walls/${wallId}/redeem`, {
       token: owner.token,

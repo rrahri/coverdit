@@ -905,6 +905,9 @@ export const BusinessSettingsSchema = z.object({
   suggestionsEnabled: z.boolean().default(true),
   // How many one person may send in a day.
   suggestionsPerDay: z.number().int().min(1).max(50).default(5),
+  // On the counter's Today screen, how many minutes before a hold runs out
+  // its countdown turns amber. It turns red at half of that.
+  claimWarnMinutes: z.number().int().min(1).max(60).default(10),
   // The line at the top of the card a person shows a business's staff, and of
   // the email the business is sent.
   inviteHeadline: z
@@ -1827,6 +1830,8 @@ export const ManagedWallSchema = z.object({
     z.object({
       id: z.string().uuid(),
       itemName: z.string(),
+      // The item they are collecting, for its photo. Null from an older API.
+      itemId: z.string().uuid().nullable().default(null),
       expiresAt: z.string(),
       claimedAt: z.string().nullable().default(null),
       // When the person said they will collect it, when they said.

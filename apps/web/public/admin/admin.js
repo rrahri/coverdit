@@ -2373,6 +2373,7 @@ async function loadApp() {
   $("app-coming-soon").checked = business.comingSoonOnGive;
   $("app-suggestions-on").checked = business.suggestionsEnabled;
   $("app-suggestions-per-day").value = business.suggestionsPerDay;
+  $("app-claim-warn").value = business.claimWarnMinutes;
   $("app-invite-headline").value = business.inviteHeadline;
   $("app-invite-email-on").checked = business.inviteEmailEnabled;
   $("app-invite-emails-per-day").value = business.inviteEmailsPerDay;
@@ -2528,6 +2529,7 @@ $("app-form").addEventListener("submit", async (event) => {
       payoutDisconnectEnabled: $("app-payouts-disconnect").checked,
       comingSoonOnGive: $("app-coming-soon").checked,
       suggestionsEnabled: $("app-suggestions-on").checked,
+      claimWarnMinutes: Number($("app-claim-warn").value),
       suggestionsPerDay: Number(
         $("app-suggestions-per-day").value.trim() || Number.NaN,
       ),

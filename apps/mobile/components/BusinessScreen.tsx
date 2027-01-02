@@ -14,11 +14,15 @@ import { Txt } from "./Txt";
 export function BusinessScreen({
   title,
   form = false,
+  bare = false,
   empty,
   children,
 }: {
   title: string;
   form?: boolean;
+  // Leaves out the title and the business's name, for a tab that shows its
+  // own slim header and wants the room.
+  bare?: boolean;
   // Shown instead of the tab's content when there is no wall to work on yet.
   empty?: ReactNode;
   children: (wall: ManagedWall, reload: () => Promise<void>) => ReactNode;
@@ -31,7 +35,7 @@ export function BusinessScreen({
   );
   return (
     <Screen form={form}>
-      <Txt kind="h1">{title}</Txt>
+      {bare ? null : <Txt kind="h1">{title}</Txt>}
       {failed && !walls ? (
         <Txt>We couldn't load your business. Check your connection.</Txt>
       ) : (
@@ -62,7 +66,7 @@ export function BusinessScreen({
                 );
               })}
             </View>
-          ) : wall ? (
+          ) : wall && !bare ? (
             <Txt kind="h2">{wall.name}</Txt>
           ) : null}
           {wall
