@@ -301,6 +301,7 @@ const managed = (): ManagedWall[] => {
         {
           id: id(850),
           itemName: "Breakfast plate",
+          itemId: menus[cafe.id]?.[0]?.id ?? null,
           expiresAt: soon(38),
           claimedAt: soon(-22),
           pickupAt: soon(30),

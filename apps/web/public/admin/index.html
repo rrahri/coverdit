@@ -644,6 +644,10 @@
               <label class="switch"><input type="checkbox" id="app-coming-soon" /> Show a business on the app's Give tab as “coming soon”, greyed out, from the moment it signs up. Its name, town and logo are then public before you have approved it; hide a sign-up to keep it off</label>
               <label class="switch"><input type="checkbox" id="app-suggestions-on" /> Let a signed-in person suggest a business in the app. It comes to the Prospects tab with their name on it</label>
               <div class="field">
+                <label for="app-claim-warn">On a business's Today screen, minutes before a hold runs out that its countdown turns amber; it turns red at half of that (1 to 60)</label>
+                <input id="app-claim-warn" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
+              </div>
+              <div class="field">
                 <label for="app-suggestions-per-day">How many businesses one person may suggest in a day (1 to 50)</label>
                 <input id="app-suggestions-per-day" type="text" inputmode="numeric" maxlength="2" autocomplete="off" />
               </div>

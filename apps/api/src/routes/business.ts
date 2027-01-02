@@ -332,6 +332,8 @@ businessRoutes.get("/", async (c) => {
       id: wallUnits.id,
       signupId: wallItems.signupId,
       itemName: wallItems.name,
+      // What they will be handed: the other item once they accepted one.
+      itemId: sql<string>`coalesce(${wallUnits.substituteItemId}, ${wallItems.id})`,
       heldUntil: wallUnits.heldUntil,
       claimedAt: wallUnits.claimedAt,
       pickupAt: wallUnits.pickupAt,
@@ -482,6 +484,7 @@ businessRoutes.get("/", async (c) => {
           .filter((hold) => hold.signupId === place.id)
           .map((hold) => ({
             id: hold.id,
+            itemId: hold.itemId,
             ...approvalOf(hold, wallSettings.approvalMinutes, now),
             expiresAt: (hold.heldUntil ?? new Date()).toISOString(),
             claimedAt: hold.claimedAt?.toISOString() ?? null,

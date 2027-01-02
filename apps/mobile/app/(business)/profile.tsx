@@ -2,6 +2,7 @@ import { HoldToConfirm, PressScale, colors } from "@coverdit/ui";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { View } from "react-native";
+import { Checklist, Logo, StoreNumber } from "../../components/BusinessParts";
 import { NotificationsCard } from "../../components/NotificationsCard";
 import { Screen } from "../../components/Screen";
 import { TeamCard } from "../../components/TeamCard";
@@ -16,8 +17,9 @@ const ROLE = {
   employee: "Employee: you hand over tickets and see the pickup times.",
 } as const;
 
-// The signed-in person on the business side: who they are here, their team if
-// they run the business, notifications, and signing out.
+// The signed-in person on the business side: who they are here, what sets the
+// business up (its logo, first steps and store number), their team if they run
+// it, notifications, and signing out.
 export default function Profile() {
   const { account, signOut, deleteAccount, refresh } = useSession();
   const { wall, walls, reload } = useBusiness();
@@ -46,6 +48,21 @@ export default function Profile() {
             </Txt>
           ) : null}
         </View>
+      ) : null}
+
+      {wall ? (
+        <Logo
+          id={wall.id}
+          name={wall.name}
+          logoUrl={wall.logoUrl}
+          reload={reload}
+          canChange={wall.can.logo}
+        />
+      ) : null}
+      {wall?.can.items ? <Checklist wall={wall} /> : null}
+      {wall?.can.logo &&
+      (wall.kind === "many_locations" || wall.storeNumber) ? (
+        <StoreNumber key={wall.id} wall={wall} reload={reload} />
       ) : null}
 
       {wall?.can.team ? <TeamCard key={wall.id} wallId={wall.id} /> : null}
