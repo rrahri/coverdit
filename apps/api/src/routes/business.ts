@@ -312,6 +312,7 @@ businessRoutes.get("/", async (c) => {
       description: wallItems.description,
       priceCents: wallItems.priceCents,
       pricePending: wallItems.pricePending,
+      interested: sql<number>`(select count(*)::int from item_interest where item_interest.item_id = ${wallItems.id})`,
       active: wallItems.active,
       mediaKey: wallItems.mediaKey,
       mediaType: wallItems.mediaType,

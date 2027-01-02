@@ -330,6 +330,13 @@
       "when": 1798862881115,
       "tag": "0046_chunky_iron_patriot",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798863686767,
+      "tag": "0047_absent_energizer",
+      "breakpoints": true
     }
   ]
 }

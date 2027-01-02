@@ -1349,7 +1349,11 @@ function menuRow(item) {
     await loadMenu();
   });
   main.append(
-    el("span", { className: "tag" }, "Waiting for the business to set a price"),
+    el(
+      "span",
+      { className: "tag" },
+      `Waiting for the business to set a price. ${item.interested === 1 ? "1 neighbor has" : `${item.interested} neighbors have`} asked to cover it`,
+    ),
     el("div", { className: "field" }, name),
     el("div", { className: "field" }, words),
     el("div", { className: "row-actions" }, save, pick, file, remove),
@@ -2684,6 +2688,7 @@ async function loadApp() {
   $("app-avatars-on").checked = wall.avatarsEnabled;
   $("app-handles-on").checked = wall.handlesEnabled;
   $("app-givers-cover-only").checked = wall.giversCoverOnly;
+  $("app-item-interest").checked = wall.itemInterestEnabled;
   $("app-intent-on").checked = wall.intentEnabled;
   $("app-avatar-mb").value = wall.avatarMaxVideoMb;
   $("app-avatar-seconds").value = wall.avatarMaxVideoSeconds;
@@ -2780,6 +2785,7 @@ $("app-form").addEventListener("submit", async (event) => {
       avatarsEnabled: $("app-avatars-on").checked,
       handlesEnabled: $("app-handles-on").checked,
       giversCoverOnly: $("app-givers-cover-only").checked,
+      itemInterestEnabled: $("app-item-interest").checked,
       intentEnabled: $("app-intent-on").checked,
       avatarMaxVideoMb: number($("app-avatar-mb").value),
       avatarMaxVideoSeconds: number($("app-avatar-seconds").value),

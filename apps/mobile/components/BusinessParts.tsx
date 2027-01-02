@@ -7,6 +7,7 @@ import {
   type PendingBusiness,
   STORE_NUMBER_MAX,
   type WallPermissions,
+  interestText,
   pickupLines,
   ticketCodeFrom,
 } from "@coverdit/shared";
@@ -559,7 +560,7 @@ export function ItemCard({
         <View style={shared.notice}>
           <Txt style={shared.grow}>
             {can.items
-              ? "Coverdit added this for you. Change it to set its price: neighbors can cover it once it has one."
+              ? `${item.interested > 0 ? `${interestText(item.interested)}. ` : "Coverdit added this for you. "}Change it to set its price: neighbors can cover it once it has one.`
               : "Coverdit added this. An admin of the business sets its price before neighbors can cover it."}
           </Txt>
         </View>

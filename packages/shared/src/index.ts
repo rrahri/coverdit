@@ -788,6 +788,9 @@ export const WallSettingsSchema = z.object({
   // Someone who has given sees only "Cover" on a wall, and "Claim" once they
   // say "I need something" on their You page. Off, everyone sees both.
   giversCoverOnly: z.boolean().default(true),
+  // Show a wall's items that have no price yet, each with "I'd cover this"
+  // for a signed-in neighbor. Off, such an item is seen only by the business.
+  itemInterestEnabled: z.boolean().default(true),
   // Ask a signed-in neighbor once whether they need something or want to
   // give, remember it on their account, and show them only that side of the
   // app: no giving, prices or business links for someone who needs something.
@@ -1584,9 +1587,34 @@ export const WallPickupSchema = z.object({
   claimableNow: z.boolean().default(true),
 });
 
+// An item on a wall that the business has not priced yet. Nobody can cover or
+// claim it; a signed-in neighbor can say they would cover it. `interested` is
+// how many have, and `mine` whether whoever is asking is one of them.
+export const HopedItemSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  description: z.string().nullable(),
+  media: WallItemMediaSchema.nullable().default(null),
+  interested: z.number().int().min(0),
+  mine: z.boolean(),
+});
+export type HopedItem = z.infer<typeof HopedItemSchema>;
+export const ItemInterestResponseSchema = z.object({
+  interested: z.number().int().min(0),
+  mine: z.boolean(),
+});
+export type ItemInterestResponse = z.infer<typeof ItemInterestResponseSchema>;
+// "3 neighbors want to cover this", in the words every screen uses.
+export const interestText = (count: number) =>
+  count === 1
+    ? "1 neighbor wants to cover this"
+    : `${count} neighbors want to cover this`;
+
 export const WallResponseSchema = z.object({
   merchant: MerchantSchema,
   items: z.array(WallItemSchema),
+  // Kept apart from `items`, so an app from before them shows nothing odd.
+  hoped: z.array(HopedItemSchema).default([]),
   pickup: WallPickupSchema.default({ lines: [] }),
 });
 export type WallResponse = z.infer<typeof WallResponseSchema>;
@@ -1765,6 +1793,8 @@ export const AdminItemSchema = z.object({
   description: z.string().nullable(),
   priceCents: cents,
   pricePending: z.boolean(),
+  // How many neighbors said they would cover it.
+  interested: z.number().int().min(0).default(0),
   active: z.boolean(),
   // A path under /admin/api that needs the admin's sign-in.
   media: WallItemMediaSchema.nullable(),
@@ -1778,6 +1808,8 @@ export type AdminItemsResponse = z.infer<typeof AdminItemsResponseSchema>;
 export const ManagedItemSchema = WallItemSchema.extend({
   // Coverdit set this item up and the business has not given it a price yet.
   pricePending: z.boolean().default(false),
+  // How many neighbors said they would cover it while it had no price.
+  interested: z.number().int().min(0).default(0),
   // Of those waiting, how many the business put up itself.
   ownStock: z.number().int().min(0),
   held: z.number().int().min(0),

@@ -20,6 +20,7 @@ import {
 import { ScrollView, StyleSheet, View } from "react-native";
 import { Art } from "../../components/Art";
 import { BackLink } from "../../components/BackLink";
+import { Hoped } from "../../components/Hoped";
 import { ItemMedia } from "../../components/ItemMedia";
 import { LoadFailed } from "../../components/LoadFailed";
 import { PlaceLogo } from "../../components/PlaceLogo";
@@ -336,6 +337,10 @@ export default function Wall() {
         </RiseIn>
       ) : null}
 
+      {/* Asking a business to price something is the giving side's. */}
+      {wall && side !== "need" ? (
+        <Hoped items={wall.hoped} signedIn={account !== null} />
+      ) : null}
       {side === "need" ? null : pickupTimes}
       {place ? (
         <View style={{ gap: 8 }}>

@@ -1,6 +1,7 @@
 import {
   type ApprovalState,
   GUEST_HEADER,
+  type ItemInterestResponse,
   type PickedUpResponse,
   type Pickup,
   type PickupOffer,
@@ -33,7 +34,14 @@ import {
 } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { getDb } from "../db/client";
-import { gifts, signups, thanks, wallItems, wallUnits } from "../db/schema";
+import {
+  gifts,
+  itemInterest,
+  signups,
+  thanks,
+  wallItems,
+  wallUnits,
+} from "../db/schema";
 import type { Env } from "../env";
 import { emailBusiness } from "../lib/businessMail";
 import { coverLeft, coveredToday } from "../lib/coverLimit";
@@ -169,7 +177,41 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
       };
     });
 
+  // Items with no price yet, and how many neighbors would cover each.
+  const viewer = rules.itemInterestEnabled ? await currentUser(c) : null;
+  const hopedRows = rules.itemInterestEnabled
+    ? await db
+        .select({
+          id: wallItems.id,
+          name: wallItems.name,
+          description: wallItems.description,
+          mediaKey: wallItems.mediaKey,
+          mediaType: wallItems.mediaType,
+          interested: sql<number>`count(${itemInterest.userId})::int`,
+          mine: viewer
+            ? sql<boolean>`coalesce(bool_or(${itemInterest.userId} = ${viewer.id}), false)`
+            : sql<boolean>`false`,
+        })
+        .from(wallItems)
+        .leftJoin(itemInterest, eq(itemInterest.itemId, wallItems.id))
+        .where(
+          and(
+            eq(wallItems.signupId, id),
+            isNull(wallItems.archivedAt),
+            eq(wallItems.pricePending, true),
+            eq(wallItems.active, true),
+          ),
+        )
+        .groupBy(wallItems.id)
+        .orderBy(asc(wallItems.createdAt))
+    : [];
+  const hoped = hopedRows.map(({ mediaKey, mediaType, ...item }) => ({
+    ...item,
+    media: itemMedia(mediaKey, mediaType),
+  }));
+
   const body: WallResponse = {
+    hoped,
     merchant: {
       id: place.id,
       name: nameOf(place.organizationName, place.isTest),
@@ -201,7 +243,8 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
         closes.at.getTime() - now.getTime() >= rules.lastClaimMinutes * 60_000,
     },
   };
-  await listCache(c, tester);
+  // What someone signed in is sent says which they asked for, so it is theirs.
+  await listCache(c, tester || (viewer !== null && hoped.length > 0));
   return c.json(body);
 }
 
@@ -481,6 +524,57 @@ async function claimEmail(
 }
 
 export const wallRoutes = new Hono<ClaimEnv>();
+
+// Saying "I'd cover this" about an item with no price yet, and taking it back.
+// Only for someone signed in, so the number a business is told is real people,
+// and only for an item on a wall they can see.
+const interestIn = async (c: Context<ClaimEnv>, wanted: boolean) => {
+  const itemId = c.req.param("id") ?? "";
+  if (!UUID.test(itemId)) return c.json({ error: "not_found" }, 404);
+  const user = await currentUser(c);
+  if (!user) return c.json({ error: "unauthorized" }, 401);
+  const { wall } = await readAppSettings(c.env.DATABASE_URL);
+  if (!wall.itemInterestEnabled) return c.json({ error: "not_found" }, 404);
+  const db = getDb(c.env.DATABASE_URL);
+  const [item] = await db
+    .select({ id: wallItems.id })
+    .from(wallItems)
+    .innerJoin(signups, eq(signups.id, wallItems.signupId))
+    .where(
+      and(
+        eq(wallItems.id, itemId),
+        isNull(wallItems.archivedAt),
+        eq(wallItems.pricePending, true),
+        eq(wallItems.active, true),
+        businessFor(await seesTests(c)),
+      ),
+    )
+    .limit(1);
+  if (!item) return c.json({ error: "not_found" }, 404);
+  if (wanted) {
+    await db
+      .insert(itemInterest)
+      .values({ itemId, userId: user.id })
+      .onConflictDoNothing();
+  } else {
+    await db
+      .delete(itemInterest)
+      .where(
+        and(eq(itemInterest.itemId, itemId), eq(itemInterest.userId, user.id)),
+      );
+  }
+  const [count] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(itemInterest)
+    .where(eq(itemInterest.itemId, itemId));
+  const body: ItemInterestResponse = {
+    interested: count?.n ?? 0,
+    mine: wanted,
+  };
+  return c.json(body);
+};
+wallRoutes.post("/items/:id/interest", (c) => interestIn(c, true));
+wallRoutes.delete("/items/:id/interest", (c) => interestIn(c, false));
 
 // Claims one waiting item and holds it for a while. Nobody is asked why they need
 // it; the limits only stop one person emptying a wall. Someone without an account
