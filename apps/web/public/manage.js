@@ -948,7 +948,7 @@
               "p",
               { className: "manage-waiting" },
               can(wall).items
-                ? `${item.interested > 0 ? `${item.interested === 1 ? "1 neighbor wants" : `${item.interested} neighbors want`} to cover this. ` : "Coverdit added this for you. "}Press Change to set its price: neighbors can cover it once it has one.`
+                ? `${item.interested > 0 ? `${item.interested === 1 ? "1 person wants" : `${item.interested} people want`} to cover this. ` : "Coverdit added this for you. "}Press Change to set its price: neighbors can cover it once it has one.`
                 : "Coverdit added this. An admin of the business sets its price before neighbors can cover it.",
             )
           : null,

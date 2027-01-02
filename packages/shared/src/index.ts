@@ -680,6 +680,8 @@ export const GivePlaceSchema = z.object({
   state: z.string(),
   logoUrl: z.string().nullable(),
   ready: z.boolean(),
+  // How many items it shows that have no price yet, which people can ask for.
+  hoped: z.number().int().min(0).default(0),
   test: z.boolean().default(false),
 });
 export type GivePlace = z.infer<typeof GivePlaceSchema>;
@@ -791,6 +793,8 @@ export const WallSettingsSchema = z.object({
   // Show a wall's items that have no price yet, each with "I'd cover this"
   // for a signed-in neighbor. Off, such an item is seen only by the business.
   itemInterestEnabled: z.boolean().default(true),
+  // Someone with no account may ask too, once for each phone or browser.
+  itemInterestGuests: z.boolean().default(true),
   // An item a giver paid for cannot be claimed until the business has a
   // payout account that is ready, since that is how the business is paid for
   // it. It waits on the wall as "available soon". What a business puts up
@@ -1612,11 +1616,12 @@ export const ItemInterestResponseSchema = z.object({
   mine: z.boolean(),
 });
 export type ItemInterestResponse = z.infer<typeof ItemInterestResponseSchema>;
-// "3 neighbors want to cover this", in the words every screen uses.
+// "3 people want to cover this", in the words every screen uses. People, since
+// someone with no account may ask too.
 export const interestText = (count: number) =>
   count === 1
-    ? "1 neighbor wants to cover this"
-    : `${count} neighbors want to cover this`;
+    ? "1 person wants to cover this"
+    : `${count} people want to cover this`;
 
 export const WallResponseSchema = z.object({
   merchant: MerchantSchema,

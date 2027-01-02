@@ -78,6 +78,7 @@
   let settings = {
     claimsEnabled: true,
     guestClaimsEnabled: true,
+    itemInterestGuests: true,
     guestHoldMinutes: 30,
   };
   let wall = null;
@@ -251,9 +252,16 @@
       $("wall-logo").src = m.logoUrl;
       $("wall-logo").hidden = false;
     }
-    $("wall-empty").hidden = wall.items.some(
-      (item) => item.available > 0 || (item.heldForPayout ?? 0) > 0,
-    );
+    // With only unpriced items, the page is about asking: no heading about
+    // things already paid for, with nothing under it.
+    const onlyHoped = wall.items.length === 0 && (wall.hoped ?? []).length > 0;
+    $("wall-title").hidden = onlyHoped;
+    $("wall-lede").hidden = onlyHoped;
+    $("wall-empty").hidden =
+      (wall.hoped ?? []).length > 0 ||
+      wall.items.some(
+        (item) => item.available > 0 || (item.heldForPayout ?? 0) > 0,
+      );
     // Giving on the website: offered when it is on and something here has a price.
     $("wall-give-link").href = `/give?place=${encodeURIComponent(m.id)}`;
     $("wall-give").hidden = !(
@@ -332,12 +340,12 @@
     if (!settings.claimsEnabled) say(PROBLEMS.claims_off);
   }
 
-  // Items the business has not priced yet: a neighbor can say they would cover
-  // one, which moves no money.
+  // Items the business has not priced yet, in a row that is swiped sideways:
+  // anyone can ask for the price, signed in or not, which moves no money.
   const interestText = (count) =>
     count === 1
-      ? "1 neighbor wants to cover this"
-      : `${count} neighbors want to cover this`;
+      ? "1 person wants to cover this"
+      : `${count} people want to cover this`;
   function renderHoped() {
     const hoped = wall.hoped ?? [];
     $("wall-hoped").hidden = hoped.length === 0;
@@ -360,26 +368,29 @@
           });
         }
         const signedIn = Boolean(store.get(TOKEN));
+        const canAsk = signedIn || settings.itemInterestGuests !== false;
         const button = el(
           "button",
           {
             type: "button",
             className: item.mine ? "btn btn-outline" : "btn btn-navy",
           },
-          !signedIn
-            ? "Sign in to say you'd cover this"
+          !canAsk
+            ? "Sign in to ask for the price"
             : item.mine
               ? "You asked. Take it back"
-              : "I'd cover this",
+              : "Ask for the price",
         );
         button.setAttribute("aria-pressed", String(item.mine));
         button.addEventListener("click", async () => {
           // Signing in is in the menu, which starts the page again after.
-          if (!signedIn) return document.querySelector(".menu-btn")?.click();
+          if (!canAsk) return document.querySelector(".menu-btn")?.click();
           button.disabled = true;
+          // With no account, this browser counts once, by the value it keeps.
+          if (!signedIn) guestValue();
           const response = await fetch(`/wall/items/${item.id}/interest`, {
             method: item.mine ? "DELETE" : "POST",
-            headers: { authorization: `Bearer ${store.get(TOKEN)}` },
+            headers: headers() ?? {},
           }).catch(() => null);
           if (response?.status === 401) {
             store.set(TOKEN, null);
@@ -419,11 +430,10 @@
   async function load() {
     const fresh = `?t=${Date.now()}`;
     const [wallResponse, ticketResponse] = await Promise.all([
-      // Sent with the sign-in, so a tester can open a test business's wall.
+      // Sent with the sign-in, so a tester can open a test business's wall, or
+      // with this browser's guest value, so it is told what it already asked for.
       fetch(`/merchants/${wallId}/wall${fresh}`, {
-        headers: store.get(TOKEN)
-          ? { authorization: `Bearer ${store.get(TOKEN)}` }
-          : {},
+        headers: headers() ?? {},
       }).catch(() => null),
       headers()
         ? fetch("/tickets", { headers: headers() }).catch(() => null)

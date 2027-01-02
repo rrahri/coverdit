@@ -4,14 +4,14 @@ import {
   WALL_MEDIA_TYPES,
   type WallMediaType,
 } from "@coverdit/shared";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { getDb } from "../db/client";
-import { itemInterest, signups, wallItems, wallUnits } from "../db/schema";
+import { signups, wallItems, wallUnits } from "../db/schema";
 import { type AdminEnv, recordAudit, requireAdmin } from "../lib/adminAuth";
 import { readAppSettings } from "./appConfig";
 import { forgetFile, looksLike } from "./business";
-import { serveMedia, unitIsWaiting } from "./wall";
+import { interestCount, serveMedia, unitIsWaiting } from "./wall";
 
 // An admin setting up a business's items for it: a name, a few words and a
 // photo or video, never a price. The business gives each its price, and from
@@ -95,21 +95,10 @@ itemsAdmin.get("/signups/:id/items", requireAdmin, async (c) => {
     .from(wallItems)
     .where(and(eq(wallItems.signupId, id), isNull(wallItems.archivedAt)))
     .orderBy(asc(wallItems.createdAt));
-  const asked = rows.length
-    ? await getDb(c.env.DATABASE_URL)
-        .select({
-          id: itemInterest.itemId,
-          n: sql<number>`count(*)::int`,
-        })
-        .from(itemInterest)
-        .where(
-          inArray(
-            itemInterest.itemId,
-            rows.map((item) => item.id),
-          ),
-        )
-        .groupBy(itemInterest.itemId)
-    : [];
+  const asked = await getDb(c.env.DATABASE_URL)
+    .select({ id: wallItems.id, n: interestCount })
+    .from(wallItems)
+    .where(and(eq(wallItems.signupId, id), isNull(wallItems.archivedAt)));
   const interest = new Map(asked.map((row) => [row.id, row.n]));
   const body: AdminItemsResponse = {
     items: rows.map((item) => ({

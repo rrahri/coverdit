@@ -192,6 +192,7 @@
           .includes(wantedText),
     );
     const ready = shown.filter((option) => option.ready);
+    // Not ready to give at, but showing items people can ask the price of.
     const soon = shown.filter((option) => !option.ready);
     show("place-search-field", places.length > 5);
     $("places").replaceChildren(
@@ -228,24 +229,43 @@
       : "Or give any amount, not tied to one place";
     show("places-soon-part", soon.length > 0);
     $("places-soon").replaceChildren(
-      ...soon.map((option) =>
-        el(
-          "li",
-          {},
+      // The ones with something to ask about first.
+      ...[...soon]
+        .sort((a, b) => Number(b.hoped > 0) - Number(a.hoped > 0))
+        .map((option) =>
           el(
-            "div",
-            { className: "give-place is-soon" },
-            logoOf(option),
-            el(
-              "span",
-              { className: "give-place-text" },
-              el("strong", {}, option.name),
-              el("span", { className: "note" }, townOf(option)),
-            ),
-            el("span", { className: "note" }, "Coming soon"),
+            "li",
+            {},
+            option.hoped > 0
+              ? el(
+                  "a",
+                  {
+                    className: "give-place",
+                    href: `/wall/${encodeURIComponent(option.id)}`,
+                  },
+                  logoOf(option),
+                  el(
+                    "span",
+                    { className: "give-place-text" },
+                    el("strong", {}, option.name),
+                    el("span", { className: "note" }, townOf(option)),
+                  ),
+                  el("span", { className: "note" }, "Ask for prices ›"),
+                )
+              : el(
+                  "div",
+                  { className: "give-place is-soon" },
+                  logoOf(option),
+                  el(
+                    "span",
+                    { className: "give-place-text" },
+                    el("strong", {}, option.name),
+                    el("span", { className: "note" }, townOf(option)),
+                  ),
+                  el("span", { className: "note" }, "Coming soon"),
+                ),
           ),
         ),
-      ),
     );
   }
 

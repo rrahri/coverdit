@@ -37,6 +37,7 @@ import { getDb } from "../db/client";
 import {
   gifts,
   itemInterest,
+  itemInterestGuests,
   signups,
   thanks,
   wallItems,
@@ -96,6 +97,17 @@ export function itemMedia(
   const kind = WALL_MEDIA_TYPES[type as WallMediaType];
   return key && kind ? { kind, url: `/wall/media/${key}` } : null;
 }
+
+// How many people asked for an item while it had no price: accounts, and
+// phones or browsers with none. For a query on `wall_items`.
+export const interestCount = sql<number>`((select count(*) from item_interest x where x.item_id = wall_items.id) + (select count(*) from item_interest_guests g where g.item_id = wall_items.id))::int`;
+// The guest a request says it is, as the hash that is kept, or null.
+const guestOf = async (c: {
+  req: { header: (name: string) => string | undefined };
+}) => {
+  const guest = c.req.header(GUEST_HEADER) ?? "";
+  return /^[\w-]{32,100}$/.test(guest) ? sha256Hex(`guest:${guest}`) : null;
+};
 
 // A unit somebody paid for: a giver, or an admin from gifts of money. The
 // business is owed for it at hand-over, unlike one it put up itself.
@@ -211,6 +223,10 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
 
   // Items with no price yet, and how many neighbors would cover each.
   const viewer = rules.itemInterestEnabled ? await currentUser(c) : null;
+  const guest =
+    rules.itemInterestEnabled && rules.itemInterestGuests && !viewer
+      ? await guestOf(c)
+      : null;
   const hopedRows = rules.itemInterestEnabled
     ? await db
         .select({
@@ -219,13 +235,14 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
           description: wallItems.description,
           mediaKey: wallItems.mediaKey,
           mediaType: wallItems.mediaType,
-          interested: sql<number>`count(${itemInterest.userId})::int`,
+          interested: interestCount,
           mine: viewer
-            ? sql<boolean>`coalesce(bool_or(${itemInterest.userId} = ${viewer.id}), false)`
-            : sql<boolean>`false`,
+            ? sql<boolean>`exists (select 1 from item_interest x where x.item_id = wall_items.id and x.user_id = ${viewer.id})`
+            : guest
+              ? sql<boolean>`exists (select 1 from item_interest_guests g where g.item_id = wall_items.id and g.guest = ${guest})`
+              : sql<boolean>`false`,
         })
         .from(wallItems)
-        .leftJoin(itemInterest, eq(itemInterest.itemId, wallItems.id))
         .where(
           and(
             eq(wallItems.signupId, id),
@@ -234,7 +251,6 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
             eq(wallItems.active, true),
           ),
         )
-        .groupBy(wallItems.id)
         .orderBy(asc(wallItems.createdAt))
     : [];
   const hoped = hopedRows.map(({ mediaKey, mediaType, ...item }) => ({
@@ -276,7 +292,10 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
     },
   };
   // What someone signed in is sent says which they asked for, so it is theirs.
-  await listCache(c, tester || (viewer !== null && hoped.length > 0));
+  await listCache(
+    c,
+    tester || ((viewer !== null || guest !== null) && hoped.length > 0),
+  );
   return c.json(body);
 }
 
@@ -558,15 +577,16 @@ async function claimEmail(
 export const wallRoutes = new Hono<ClaimEnv>();
 
 // Saying "I'd cover this" about an item with no price yet, and taking it back.
-// Only for someone signed in, so the number a business is told is real people,
-// and only for an item on a wall they can see.
+// Each account counts once, and so does each phone or browser with none while
+// an admin allows that. Only for an item on a wall they can see.
 const interestIn = async (c: Context<ClaimEnv>, wanted: boolean) => {
   const itemId = c.req.param("id") ?? "";
   if (!UUID.test(itemId)) return c.json({ error: "not_found" }, 404);
-  const user = await currentUser(c);
-  if (!user) return c.json({ error: "unauthorized" }, 401);
   const { wall } = await readAppSettings(c.env.DATABASE_URL);
   if (!wall.itemInterestEnabled) return c.json({ error: "not_found" }, 404);
+  const user = await currentUser(c);
+  const guest = user || !wall.itemInterestGuests ? null : await guestOf(c);
+  if (!user && !guest) return c.json({ error: "unauthorized" }, 401);
   const db = getDb(c.env.DATABASE_URL);
   const [item] = await db
     .select({ id: wallItems.id })
@@ -583,22 +603,36 @@ const interestIn = async (c: Context<ClaimEnv>, wanted: boolean) => {
     )
     .limit(1);
   if (!item) return c.json({ error: "not_found" }, 404);
-  if (wanted) {
+  if (user && wanted) {
     await db
       .insert(itemInterest)
       .values({ itemId, userId: user.id })
       .onConflictDoNothing();
-  } else {
+  } else if (user) {
     await db
       .delete(itemInterest)
       .where(
         and(eq(itemInterest.itemId, itemId), eq(itemInterest.userId, user.id)),
       );
+  } else if (guest && wanted) {
+    await db
+      .insert(itemInterestGuests)
+      .values({ itemId, guest })
+      .onConflictDoNothing();
+  } else if (guest) {
+    await db
+      .delete(itemInterestGuests)
+      .where(
+        and(
+          eq(itemInterestGuests.itemId, itemId),
+          eq(itemInterestGuests.guest, guest),
+        ),
+      );
   }
   const [count] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(itemInterest)
-    .where(eq(itemInterest.itemId, itemId));
+    .select({ n: interestCount })
+    .from(wallItems)
+    .where(eq(wallItems.id, itemId));
   const body: ItemInterestResponse = {
     interested: count?.n ?? 0,
     mine: wanted,
