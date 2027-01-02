@@ -1,4 +1,10 @@
-import type { Merchant, WallItem, WallResponse } from "@coverdit/shared";
+import {
+  type HopedItem,
+  type Merchant,
+  type WallItem,
+  type WallResponse,
+  interestText,
+} from "@coverdit/shared";
 import {
   GrowIn,
   PressScale,
@@ -20,7 +26,6 @@ import {
 import { ScrollView, StyleSheet, View } from "react-native";
 import { Art } from "../../components/Art";
 import { BackLink } from "../../components/BackLink";
-import { Hoped } from "../../components/Hoped";
 import { ItemMedia } from "../../components/ItemMedia";
 import { LoadFailed } from "../../components/LoadFailed";
 import { PlaceLogo } from "../../components/PlaceLogo";
@@ -171,10 +176,43 @@ export default function Wall() {
     side === "give" ||
     (side === null && rules.giversCoverOnly && hasGiven && !needMode);
 
-  // The item the buttons act on: the one showing in the carousel.
+  // The item the buttons act on: the one showing in the carousel. Items with
+  // no price yet come after the rest, and are asked about, not claimed.
   const [at, setAt] = useState(0);
   const items = wall?.items ?? [];
-  const item = items[Math.min(at, items.length - 1)] ?? null;
+  const hoped = wall?.hoped ?? [];
+  const pages = [...items, ...hoped];
+  const index = Math.min(at, pages.length - 1);
+  const item = items[index] ?? null;
+  const hope = item ? null : (hoped[index - items.length] ?? null);
+
+  // "Ask for the price": signed in, or as this phone with no account.
+  const ask = async (one: HopedItem) => {
+    setProblem(null);
+    setBusy(one.id);
+    try {
+      if (!account) {
+        if (!rules.itemInterestGuests) return router.push("/welcome");
+        await beGuest();
+      }
+      const now = await (one.mine
+        ? api.unwantItem(one.id)
+        : api.wantItem(one.id));
+      setWall(
+        (was) =>
+          was && {
+            ...was,
+            hoped: was.hoped.map((each) =>
+              each.id === one.id ? { ...each, ...now } : each,
+            ),
+          },
+      );
+    } catch {
+      setProblem("That did not save. Please try again.");
+    } finally {
+      setBusy(null);
+    }
+  };
   const canClaim = rules.claimsEnabled && !coverOnly;
   const canCover =
     item !== null &&
@@ -231,74 +269,128 @@ export default function Wall() {
       {side === "need" ? pickupTimes : null}
       {failed && !wall ? null : (
         <SkeletonHandoff loading={wall === null} rows={1} rowHeight={320}>
-          {item ? (
+          {item || hope ? (
             <View style={{ gap: 12 }}>
-              <Carousel items={items} at={at} onChange={setAt} />
-              <View style={shared.row}>
-                <View style={shared.grow}>
-                  <Txt kind="h2">{item.name}</Txt>
-                  {item.description ? (
-                    <Txt kind="soft">{item.description}</Txt>
+              <Carousel items={pages} at={index} onChange={setAt} />
+              {hope ? (
+                <>
+                  <View>
+                    <Txt kind="h2">{hope.name}</Txt>
+                    {hope.description ? (
+                      <Txt kind="soft">{hope.description}</Txt>
+                    ) : null}
+                    <Txt kind="soft">
+                      {hope.interested > 0
+                        ? interestText(hope.interested)
+                        : "No price yet"}
+                    </Txt>
+                  </View>
+                  {problem ? (
+                    <Txt
+                      style={shared.error}
+                      accessibilityLiveRegion="assertive"
+                    >
+                      {problem}
+                    </Txt>
                   ) : null}
-                  <Txt kind="soft">
-                    {item.available === 0 && item.heldForPayout > 0
-                      ? `${item.heldForPayout} covered. Available soon, once this place has set up how it is paid.`
-                      : waiting(item.available)}
-                  </Txt>
-                </View>
-                {side === "need" ? null : (
-                  <Txt kind="h2">
-                    {item.priceCents ? usdShort(item.priceCents) : "Free"}
-                  </Txt>
-                )}
-              </View>
-              {problem ? (
-                <Txt style={shared.error} accessibilityLiveRegion="assertive">
-                  {problem}
-                </Txt>
-              ) : null}
-              <View style={shared.row}>
-                {canClaim ? (
                   <PressScale
-                    accessibilityLabel={`Claim ${item.name}`}
-                    disabled={item.available === 0 || busy !== null}
-                    onPress={() => void claim(item)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: hope.mine }}
+                    disabled={busy !== null}
+                    onPress={() => void ask(hope)}
                     style={[
-                      shared.solid,
-                      shared.grow,
-                      item.available === 0 && shared.off,
+                      hope.mine ? shared.outline : shared.solid,
+                      busy === hope.id && shared.off,
                     ]}
                   >
-                    <Txt kind="strong" style={shared.white}>
-                      {busy === item.id
-                        ? "Holding it…"
-                        : item.available === 0 && item.heldForPayout > 0
-                          ? "Available soon"
-                          : "Claim one"}
+                    <Txt
+                      kind="strong"
+                      style={hope.mine ? undefined : shared.white}
+                    >
+                      {hope.mine
+                        ? "You asked. Take it back"
+                        : "Ask for the price"}
                     </Txt>
                   </PressScale>
-                ) : null}
-                {canCover ? (
-                  <PressScale
-                    accessibilityLabel={`Cover ${item.name} for someone`}
-                    onPress={() =>
-                      router.navigate({
-                        pathname: "/give",
-                        params: { item: item.id, place: id },
-                      })
-                    }
-                    style={[shared.gold, shared.grow]}
-                  >
-                    <Txt kind="strong">Cover one</Txt>
-                  </PressScale>
-                ) : null}
-              </View>
-              {canClaim ? (
-                <Txt kind="soft">
-                  Claiming holds one for you for {holdText(rules.holdMinutes)}.
-                  Show the code on your ticket at the counter. Nobody asks why
-                  you need it.
-                </Txt>
+                  <Txt kind="soft">
+                    This place has not set a price for this yet. Ask, and we let
+                    the business know people want to cover it. No money is
+                    taken.
+                  </Txt>
+                </>
+              ) : null}
+              {item ? (
+                <>
+                  <View style={shared.row}>
+                    <View style={shared.grow}>
+                      <Txt kind="h2">{item.name}</Txt>
+                      {item.description ? (
+                        <Txt kind="soft">{item.description}</Txt>
+                      ) : null}
+                      <Txt kind="soft">
+                        {item.available === 0 && item.heldForPayout > 0
+                          ? `${item.heldForPayout} covered. Available soon, once this place has set up how it is paid.`
+                          : waiting(item.available)}
+                      </Txt>
+                    </View>
+                    {side === "need" ? null : (
+                      <Txt kind="h2">
+                        {item.priceCents ? usdShort(item.priceCents) : "Free"}
+                      </Txt>
+                    )}
+                  </View>
+                  {problem ? (
+                    <Txt
+                      style={shared.error}
+                      accessibilityLiveRegion="assertive"
+                    >
+                      {problem}
+                    </Txt>
+                  ) : null}
+                  <View style={shared.row}>
+                    {canClaim ? (
+                      <PressScale
+                        accessibilityLabel={`Claim ${item.name}`}
+                        disabled={item.available === 0 || busy !== null}
+                        onPress={() => void claim(item)}
+                        style={[
+                          shared.solid,
+                          shared.grow,
+                          item.available === 0 && shared.off,
+                        ]}
+                      >
+                        <Txt kind="strong" style={shared.white}>
+                          {busy === item.id
+                            ? "Holding it…"
+                            : item.available === 0 && item.heldForPayout > 0
+                              ? "Available soon"
+                              : "Claim one"}
+                        </Txt>
+                      </PressScale>
+                    ) : null}
+                    {canCover ? (
+                      <PressScale
+                        accessibilityLabel={`Cover ${item.name} for someone`}
+                        onPress={() =>
+                          router.navigate({
+                            pathname: "/give",
+                            params: { item: item.id, place: id },
+                          })
+                        }
+                        style={[shared.gold, shared.grow]}
+                      >
+                        <Txt kind="strong">Cover one</Txt>
+                      </PressScale>
+                    ) : null}
+                  </View>
+                  {canClaim ? (
+                    <Txt kind="soft">
+                      Claiming holds one for you for{" "}
+                      {holdText(rules.holdMinutes)}. Show the code on your
+                      ticket at the counter. Nobody asks why you need it.
+                    </Txt>
+                  ) : null}
+                </>
               ) : null}
             </View>
           ) : (
@@ -347,10 +439,6 @@ export default function Wall() {
         </RiseIn>
       ) : null}
 
-      {/* Asking a business to price something is the giving side's. */}
-      {wall && side !== "need" ? (
-        <Hoped items={wall.hoped} signedIn={account !== null} />
-      ) : null}
       {side === "need" ? null : pickupTimes}
       {place ? (
         <View style={{ gap: 8 }}>
@@ -377,6 +465,7 @@ const milesText = (miles: number) =>
     ? "Less than 0.1 miles"
     : `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} ${miles < 1.05 && miles >= 0.95 ? "mile" : "miles"}`;
 
+type Page = Pick<WallItem, "id" | "name" | "media">;
 // The items, one at a time, swiped sideways. It goes round: after the last
 // comes the first again, and before the first the last. One item does not move.
 function Carousel({
@@ -384,7 +473,8 @@ function Carousel({
   at,
   onChange,
 }: {
-  items: WallItem[];
+  // Only what the picture needs, so an item with no price fits too.
+  items: Pick<WallItem, "id" | "name" | "media">[];
   at: number;
   onChange: (index: number) => void;
 }) {
@@ -394,7 +484,7 @@ function Carousel({
   // A copy of the last item goes before the first, and of the first after
   // the last, so a swipe past either end lands somewhere real.
   const pages = many
-    ? [items[items.length - 1] as WallItem, ...items, items[0] as WallItem]
+    ? [items[items.length - 1] as Page, ...items, items[0] as Page]
     : items;
   // Start on the first real page once the width is known.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when the size or the list changes

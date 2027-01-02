@@ -388,6 +388,7 @@ export const demoApi = {
         state: m.state,
         logoUrl: m.logoUrl,
         ready: true,
+        hoped: 0,
         test: false,
       })),
       {
@@ -397,6 +398,7 @@ export const demoApi = {
         state: "TX",
         logoUrl: null,
         ready: false,
+        hoped: 0,
         test: false,
       },
     ],

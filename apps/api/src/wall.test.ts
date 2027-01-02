@@ -2188,12 +2188,12 @@ describe("a business getting started", () => {
       items: { id: string }[];
       hoped: { id: string; interested: number; mine: boolean }[];
     };
-    const shown = (token?: string) =>
-      json<Shown>(call(`/merchants/${id}/wall`, { token }));
+    const shown = (token?: string, headers?: Record<string, string>) =>
+      json<Shown>(call(`/merchants/${id}/wall`, { token, headers }));
     expect((await shown()).items).toEqual([]);
 
-    // It is shown apart, as something a neighbor can ask for. Asking needs an
-    // account, counts each person once, and can be taken back.
+    // It is shown apart, as something anyone can ask for. Each account counts
+    // once, and so does each phone or browser with none; it can be taken back.
     expect((await shown()).hoped).toMatchObject([
       { id: itemId, interested: 0, mine: false },
     ]);
@@ -2201,6 +2201,30 @@ describe("a business getting started", () => {
     const ask = (method: string, token?: string) =>
       call(`/wall/items/${itemId}/interest`, { method, token });
     expect((await ask("POST")).status).toBe(401);
+    const guest = { "x-coverdit-guest": "h".repeat(40) };
+    const guestAsk = (method: string) =>
+      call(`/wall/items/${itemId}/interest`, { method, headers: guest });
+    expect(await json(guestAsk("POST"))).toEqual({ interested: 1, mine: true });
+    expect(await json(guestAsk("POST"))).toEqual({ interested: 1, mine: true });
+    expect((await shown(undefined, guest)).hoped).toMatchObject([
+      { interested: 1, mine: true },
+    ]);
+    // The Give list says the place has something to ask about.
+    const listed = await json<{ places: { id: string; hoped: number }[] }>(
+      call("/give/places"),
+    );
+    expect(listed.places.find((place) => place.id === id)).toMatchObject({
+      ready: false,
+      hoped: 1,
+    });
+    expect(await json(guestAsk("DELETE"))).toEqual({
+      interested: 0,
+      mine: false,
+    });
+    // An admin can keep asking to people with an account.
+    await saveSettings({ itemInterestGuests: false });
+    expect((await guestAsk("POST")).status).toBe(401);
+    await saveSettings({ itemInterestGuests: true });
     expect(await json(ask("POST", giver.token))).toEqual({
       interested: 1,
       mine: true,

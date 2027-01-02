@@ -597,7 +597,9 @@ function ItemPicker({
         .includes(wantedText),
   );
   const ready = shown.filter((option) => option.ready);
-  const soon = shown.filter((option) => !option.ready);
+  // Not ready to give at, but showing items people can ask the price of.
+  const asking = shown.filter((option) => !option.ready && option.hoped > 0);
+  const soon = shown.filter((option) => !option.ready && option.hoped === 0);
   if (!placeId) {
     return (
       <>
@@ -642,6 +644,40 @@ function ItemPicker({
                   ? "No place you can give at matches that."
                   : "No place is ready to give at yet. You can still give any amount."}
               </Txt>
+            ) : null}
+            {asking.length ? (
+              <>
+                <Txt kind="h2">Ask for a price</Txt>
+                <Txt kind="soft">
+                  These places show what they could offer but have not set
+                  prices yet. Open one and ask, and we let the business know.
+                </Txt>
+                {asking.map((option) => (
+                  <PressScale
+                    key={option.id}
+                    accessibilityLabel={`See what ${option.name} could offer`}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/wall/[id]",
+                        params: { id: option.id },
+                      })
+                    }
+                    style={[shared.card, shared.row]}
+                  >
+                    <PlaceLogo place={option} />
+                    <View style={shared.grow}>
+                      <Txt kind="strong">{option.name}</Txt>
+                      <Txt kind="soft">
+                        {townOf(option)} ·{" "}
+                        {option.hoped === 1
+                          ? "1 item"
+                          : `${option.hoped} items`}
+                      </Txt>
+                    </View>
+                    <Txt kind="h2">›</Txt>
+                  </PressScale>
+                ))}
+              </>
             ) : null}
             {soon.length ? (
               <>

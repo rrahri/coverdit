@@ -2202,6 +2202,30 @@ button.team-face:focus-visible {
   gap: 14px;
 }
 
+/* Items with no price yet: one beside the next, swiped sideways. */
+.wall-row {
+  flex-direction: row;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 8px;
+}
+
+.wall-row .wall-item {
+  flex: 0 0 min(84%, 340px);
+  scroll-snap-align: start;
+}
+
+.wall-row .wall-item .btn {
+  margin: 8px 18px 18px;
+}
+
+.wall-row .wall-item .no-picture {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: var(--mist);
+}
+
 .wall-item {
   background: var(--white);
   border-radius: 16px;
@@ -2639,6 +2663,12 @@ button.give-place {
   cursor: pointer;
 }
 
+a.give-place {
+  text-decoration: none;
+}
+
+a.give-place:hover,
+a.give-place:focus-visible,
 button.give-place:hover,
 button.give-place:focus-visible {
   outline: 2px solid var(--navy);

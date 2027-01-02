@@ -106,6 +106,15 @@ export async function listGivePlaces(c: Context<{ Bindings: Env }>) {
       and i.archived_at is null
       and i.price_cents > 0
   )`;
+  // Items with no price yet, which people can ask the business to price.
+  const hoped = sql<number>`(
+    select count(*)::int from wall_items i
+    where i.signup_id = signups.id
+      and i.active
+      and i.archived_at is null
+      and i.price_pending
+  )`;
+  const { wall: wallRules } = await readAppSettings(c.env.DATABASE_URL);
   const rows = await getDb(c.env.DATABASE_URL)
     .select({
       id: signups.id,
@@ -117,6 +126,7 @@ export async function listGivePlaces(c: Context<{ Bindings: Env }>) {
       logoType: signups.logoType,
       isTest: signups.isTest,
       coverable,
+      hoped,
     })
     .from(signups)
     .where(
@@ -142,6 +152,11 @@ export async function listGivePlaces(c: Context<{ Bindings: Env }>) {
             ? `/partners/${row.id}/logo`
             : `/give/places/${row.id}/logo`,
         ready,
+        // Only a wall the public can open has anything to ask for.
+        hoped:
+          row.approvedAt !== null && wallRules.itemInterestEnabled
+            ? row.hoped
+            : 0,
         test: row.isTest,
         free: row.organizationType === "gives_for_free",
       };
@@ -149,7 +164,9 @@ export async function listGivePlaces(c: Context<{ Bindings: Env }>) {
     .filter(
       (place) =>
         place.name &&
-        (place.ready || (business.comingSoonOnGive && !place.free)),
+        (place.ready ||
+          place.hoped > 0 ||
+          (business.comingSoonOnGive && !place.free)),
     )
     .map(({ free: _free, ...place }) => place)
     .sort((a, b) => Number(b.ready) - Number(a.ready));

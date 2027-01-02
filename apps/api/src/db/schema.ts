@@ -606,6 +606,22 @@ export const itemInterest = pgTable(
   (table) => [primaryKey({ columns: [table.itemId, table.userId] })],
 );
 
+// The same from a phone or browser with no account: one row for each guest
+// and item. Only a hash of the value the guest sends is kept.
+export const itemInterestGuests = pgTable(
+  "item_interest_guests",
+  {
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => wallItems.id, { onDelete: "cascade" }),
+    guest: text("guest").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.itemId, table.guest] })],
+);
+
 export const prospectInterest = pgTable(
   "prospect_interest",
   {
