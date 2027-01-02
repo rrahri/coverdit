@@ -2259,6 +2259,67 @@ describe("a business getting started", () => {
     ).toBe(409);
   });
 
+  it("holds what givers paid for until the business has a payout account, when an admin says so", async () => {
+    const id = await business("Held Cafe");
+    const [item] = await db
+      .insert(schema.wallItems)
+      .values({ signupId: id, name: "Soup", priceCents: 600 })
+      .returning({ id: schema.wallItems.id });
+    const itemId = item?.id as string;
+    // One the business put up itself, and two an admin's gift paid for.
+    await db.insert(schema.wallUnits).values([
+      { itemId, status: "available" },
+      { itemId, status: "available", payCents: 600 },
+      { itemId, status: "available", payCents: 600 },
+    ]);
+    type Shown = { items: { available: number; heldForPayout: number }[] };
+    const shown = () => json<Shown>(call(`/merchants/${id}/wall`));
+    const onMap = async () =>
+      (
+        await json<{ merchants: { id: string; available: number }[] }>(
+          call("/merchants"),
+        )
+      ).merchants.find((one) => one.id === id)?.available;
+    const first = await person("held-first@example.org");
+    const second = await person("held-second@example.org");
+    const claim = (who: { token: string }) =>
+      call(`/wall/items/${itemId}/claim`, { method: "POST", token: who.token });
+
+    // Off, as it starts: everything can be claimed.
+    expect((await shown()).items).toMatchObject([
+      { available: 3, heldForPayout: 0 },
+    ]);
+    expect(await onMap()).toBe(3);
+
+    await saveSettings({
+      ownStockEnabled: true,
+      claimNeedsPayoutAccount: true,
+    });
+    expect((await shown()).items).toMatchObject([
+      { available: 1, heldForPayout: 2 },
+    ]);
+    expect(await onMap()).toBe(1);
+    // The one the business put up is claimed; the paid ones wait.
+    expect((await claim(first)).status).toBe(201);
+    const refused = await claim(second);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: "payout_pending" });
+    expect((await shown()).items).toMatchObject([
+      { available: 0, heldForPayout: 2 },
+    ]);
+
+    // With its payout account ready, they can be claimed.
+    await db
+      .update(schema.signups)
+      .set({ stripePayoutsReady: true })
+      .where(eq(schema.signups.id, id));
+    expect((await shown()).items).toMatchObject([
+      { available: 2, heldForPayout: 0 },
+    ]);
+    expect((await claim(second)).status).toBe(201);
+    await saveSettings({ ownStockEnabled: true });
+  });
+
   it("links a sign-up to the account that sent it, and approval makes it the manager", async () => {
     const cookie = await adminCookie();
     const owner = await person("owner@example.org");

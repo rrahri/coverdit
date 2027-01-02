@@ -1194,6 +1194,17 @@
       "section",
       { className: "manage-card today" },
       el("h3", {}, "Today at the counter"),
+      (wall.heldForPayout ?? 0) > 0
+        ? el(
+            "p",
+            { className: "manage-waiting" },
+            `${wall.heldForPayout === 1 ? "1 covered item" : `${wall.heldForPayout} covered items`} cannot be claimed yet. ${
+              can(wall).payments
+                ? "Add your payout account under Money, below, so neighbors can claim them and you are paid."
+                : "An admin of the business adds its payout account."
+            }`,
+          )
+        : null,
       form,
       el(
         "p",

@@ -26,6 +26,8 @@
   };
   const PROBLEMS = {
     none_left: "Someone just claimed the last one. Look again later.",
+    payout_pending:
+      "This is covered, but not ready to claim yet. This place is still setting up how it is paid. Look again soon.",
     holding_too_many:
       "You are already holding an item. Pick it up or put it back first.",
     daily_limit: "That is as many as can be claimed today. Come back tomorrow.",
@@ -249,7 +251,9 @@
       $("wall-logo").src = m.logoUrl;
       $("wall-logo").hidden = false;
     }
-    $("wall-empty").hidden = wall.items.some((item) => item.available > 0);
+    $("wall-empty").hidden = wall.items.some(
+      (item) => item.available > 0 || (item.heldForPayout ?? 0) > 0,
+    );
     // Giving on the website: offered when it is on and something here has a price.
     $("wall-give-link").href = `/give?place=${encodeURIComponent(m.id)}`;
     $("wall-give").hidden = !(
@@ -274,6 +278,8 @@
           });
         }
         const some = item.available > 0;
+        // Paid for, and waiting for the place to set up how it is paid.
+        const soon = !some && (item.heldForPayout ?? 0) > 0;
         const button = el(
           "button",
           {
@@ -281,7 +287,7 @@
             className: "btn btn-gold",
             disabled: !some || !settings.claimsEnabled,
           },
-          some ? "Claim one" : "None right now",
+          some ? "Claim one" : soon ? "Available soon" : "None right now",
         );
         button.addEventListener("click", () => want(item));
         return el(
@@ -297,7 +303,11 @@
             el(
               "span",
               { className: "waiting" },
-              some ? `${item.available} waiting` : "None waiting",
+              some
+                ? `${item.available} waiting`
+                : soon
+                  ? `${item.heldForPayout} covered. Available soon, once this place has set up how it is paid.`
+                  : "None waiting",
             ),
           ),
           button,

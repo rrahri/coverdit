@@ -46,6 +46,8 @@ const waiting = (count: number) =>
 
 function claimProblem(err: unknown): string {
   switch (err instanceof ApiError ? err.code : "") {
+    case "payout_pending":
+      return "This is covered, but not ready to claim yet. This place is still setting up how it is paid. Look again soon.";
     case "none_left":
       return "Someone just took the last one.";
     case "holding_too_many":
@@ -238,7 +240,11 @@ export default function Wall() {
                   {item.description ? (
                     <Txt kind="soft">{item.description}</Txt>
                   ) : null}
-                  <Txt kind="soft">{waiting(item.available)}</Txt>
+                  <Txt kind="soft">
+                    {item.available === 0 && item.heldForPayout > 0
+                      ? `${item.heldForPayout} covered. Available soon, once this place has set up how it is paid.`
+                      : waiting(item.available)}
+                  </Txt>
                 </View>
                 {side === "need" ? null : (
                   <Txt kind="h2">
@@ -264,7 +270,11 @@ export default function Wall() {
                     ]}
                   >
                     <Txt kind="strong" style={shared.white}>
-                      {busy === item.id ? "Holding it…" : "Claim one"}
+                      {busy === item.id
+                        ? "Holding it…"
+                        : item.available === 0 && item.heldForPayout > 0
+                          ? "Available soon"
+                          : "Claim one"}
                     </Txt>
                   </PressScale>
                 ) : null}

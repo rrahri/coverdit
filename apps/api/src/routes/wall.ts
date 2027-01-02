@@ -47,6 +47,7 @@ import { emailBusiness } from "../lib/businessMail";
 import { coverLeft, coveredToday } from "../lib/coverLimit";
 import { businessClaimed } from "../lib/emails/businessNotice";
 import { sha256Hex } from "../lib/passwords";
+import { stripeReady } from "../lib/payouts";
 import { afterResponse, pushToManagers, pushToUsers } from "../lib/push";
 import { currentUser, seesTests } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
@@ -96,8 +97,25 @@ export function itemMedia(
   return key && kind ? { kind, url: `/wall/media/${key}` } : null;
 }
 
-// How many items are waiting on each wall, by business id.
-export async function waitingByBusiness(databaseUrl: string) {
+// A unit somebody paid for: a giver, or an admin from gifts of money. The
+// business is owed for it at hand-over, unlike one it put up itself.
+export const unitIsPaid = sql`(${wallUnits.giftId} is not null or ${wallUnits.payCents} is not null)`;
+// Whether paid items wait for the business's payout account: the admin's
+// switch, and only while payouts exist at all.
+export async function claimsNeedAccount(env: Env): Promise<boolean> {
+  const { wall, business } = await readAppSettings(env.DATABASE_URL);
+  return (
+    wall.claimNeedsPayoutAccount && business.payoutsEnabled && stripeReady(env)
+  );
+}
+
+// How many items can be claimed on each wall, by business id. With
+// `needAccount`, what givers paid for at a business with no payout account
+// yet is left out.
+export async function waitingByBusiness(
+  databaseUrl: string,
+  needAccount = false,
+) {
   const rows = await getDb(databaseUrl)
     .select({
       signupId: wallItems.signupId,
@@ -105,7 +123,16 @@ export async function waitingByBusiness(databaseUrl: string) {
     })
     .from(wallUnits)
     .innerJoin(wallItems, eq(wallItems.id, wallUnits.itemId))
-    .where(and(isNull(wallItems.archivedAt), unitIsWaiting))
+    .innerJoin(signups, eq(signups.id, wallItems.signupId))
+    .where(
+      and(
+        isNull(wallItems.archivedAt),
+        unitIsWaiting,
+        needAccount
+          ? sql`(not ${unitIsPaid} or ${signups.stripePayoutsReady})`
+          : undefined,
+      ),
+    )
     .groupBy(wallItems.signupId);
   return new Map(rows.map((row) => [row.signupId, row.count]));
 }
@@ -143,6 +170,7 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
       mediaType: wallItems.mediaType,
       limit: wallItems.coverLimitPerDay,
       available: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsWaiting}))::int`,
+      paid: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsWaiting} and ${unitIsPaid}))::int`,
     })
     .from(wallItems)
     .leftJoin(wallUnits, eq(wallUnits.itemId, wallItems.id))
@@ -165,12 +193,16 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
     pickup?.timeZone ?? "",
     rules.coverHoldMinutes,
   );
+  // What givers paid for waits for the business's payout account.
+  const holding = !place.stripePayoutsReady && (await claimsNeedAccount(c.env));
   const items = rows
     .filter((item) => item.active || item.available > 0)
-    .map(({ mediaKey, mediaType, limit, ...item }) => {
+    .map(({ mediaKey, mediaType, limit, paid, ...item }) => {
       const coverLimitPerDay = rules.coverLimitsEnabled ? limit : null;
       return {
         ...item,
+        available: holding ? item.available - paid : item.available,
+        heldForPayout: holding ? paid : 0,
         coverLimitPerDay,
         coverLeftToday: coverLeft(coverLimitPerDay, covered.get(item.id) ?? 0),
         media: itemMedia(mediaKey, mediaType),
@@ -606,6 +638,7 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
       signupId: wallItems.signupId,
       pickup: signups.pickup,
       pickupApproval: signups.pickupApproval,
+      payoutsReady: signups.stripePayoutsReady,
     })
     .from(wallItems)
     .innerJoin(signups, eq(signups.id, wallItems.signupId))
@@ -618,6 +651,8 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
     )
     .limit(1);
   if (!item) return c.json({ error: "not_found" }, 404);
+  // What a giver paid for waits until the business can be paid for it.
+  const ownOnly = !item.payoutsReady && (await claimsNeedAccount(c.env));
   // Holding an item when nobody can hand it over only keeps it from someone else.
   const pickup = storedPickup(item.pickup);
   const now = new Date();
@@ -696,13 +731,24 @@ wallRoutes.post("/items/:id/claim", requireClaimer, async (c) => {
         select u.id from wall_units u
         where u.item_id = ${itemId}
           and (u.status = 'available' or (u.status = 'held' and u.held_until < now()))
+          ${ownOnly ? sql`and u.gift_id is null and u.pay_cents is null` : sql``}
         order by u.created_at
         limit 1
         for update skip locked
       )`,
     )
     .returning({ id: wallUnits.id });
-  if (!held) return c.json({ error: "none_left" }, 409);
+  if (!held) {
+    if (ownOnly) {
+      const [waitingPaid] = await db
+        .select({ id: wallUnits.id })
+        .from(wallUnits)
+        .where(and(eq(wallUnits.itemId, itemId), unitIsWaiting, unitIsPaid))
+        .limit(1);
+      if (waitingPaid) return c.json({ error: "payout_pending" }, 409);
+    }
+    return c.json({ error: "none_left" }, 409);
+  }
 
   const [ticket] = await ticketsOf(c.env.DATABASE_URL, claimer, held.id);
   // Tell the business someone is on their way. It never says who.

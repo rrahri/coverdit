@@ -791,6 +791,11 @@ export const WallSettingsSchema = z.object({
   // Show a wall's items that have no price yet, each with "I'd cover this"
   // for a signed-in neighbor. Off, such an item is seen only by the business.
   itemInterestEnabled: z.boolean().default(true),
+  // An item a giver paid for cannot be claimed until the business has a
+  // payout account that is ready, since that is how the business is paid for
+  // it. It waits on the wall as "available soon". What a business puts up
+  // itself is never held back. Only while payouts are switched on.
+  claimNeedsPayoutAccount: z.boolean().default(false),
   // Ask a signed-in neighbor once whether they need something or want to
   // give, remember it on their account, and show them only that side of the
   // app: no giving, prices or business links for someone who needs something.
@@ -1373,6 +1378,9 @@ export const WallItemSchema = z.object({
   // waiting, but givers cannot cover more.
   active: z.boolean(),
   available: z.number().int().min(0),
+  // Paid for by givers and waiting, but not claimable until the business has
+  // its payout account. Not counted in `available`.
+  heldForPayout: z.number().int().min(0).default(0),
   // The most of this that givers may cover in one day, on the business's clock,
   // and how many of those are left today. Null when the business set no limit.
   coverLimitPerDay: z.number().int().min(1).nullable().default(null),
@@ -1875,6 +1883,8 @@ export const ManagedWallSchema = z.object({
   kind: OrganizationTypeSchema.default("one_location"),
   // Empty when an admin has switched the list off.
   checklist: z.array(ChecklistStepSchema).default([]),
+  // Covered items nobody can claim until this business has a payout account.
+  heldForPayout: z.number().int().min(0).default(0),
   logoUrl: z.string().nullable().default(null),
   storeNumber: z.string().nullable().default(null),
   // On the map and open to the public. False while waiting for approval or hidden.
