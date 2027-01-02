@@ -1002,6 +1002,141 @@
     );
   }
 
+  // ---- Today: what was claimed, and handing it over ----
+  // How many minutes before a hold runs out its countdown turns amber; red at
+  // half of that. The admin's, with the app's default until it loads.
+  let warnMinutes = 10;
+  fetch("/app-config")
+    .then((response) => (response.ok ? response.json() : null))
+    .then((data) => {
+      const set = data?.settings?.business?.claimWarnMinutes;
+      if (set) warnMinutes = set;
+      tick();
+    })
+    .catch(() => {});
+
+  // Each countdown on the page redraws itself a few times a minute.
+  let clocks = [];
+  const tick = () => {
+    for (const draw of clocks) draw();
+  };
+  setInterval(tick, 15000);
+
+  const timeText = (iso) =>
+    new Date(iso).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  const minutesText = (n) =>
+    n >= 60
+      ? `${Math.floor(n / 60)} hr${n % 60 ? ` ${n % 60} min` : ""}`
+      : `${n} min`;
+  // The same words and colours as the app's Today screen.
+  const countdown = (hold, now) => {
+    const left = Math.max(
+      0,
+      Math.ceil((new Date(hold.expiresAt).getTime() - now) / 60000),
+    );
+    const due = hold.pickupAt
+      ? Math.ceil((new Date(hold.pickupAt).getTime() - now) / 60000)
+      : null;
+    const tone =
+      left <= Math.ceil(warnMinutes / 2)
+        ? "late"
+        : left <= warnMinutes || (due !== null && due <= 0)
+          ? "soon"
+          : "calm";
+    const headline =
+      due === null
+        ? `Held for ${minutesText(left)} more`
+        : due > 0
+          ? `Coming in ${minutesText(due)}`
+          : "Due now";
+    const detail =
+      due === null
+        ? `Until ${timeText(hold.expiresAt)}`
+        : `Said ${timeText(hold.pickupAt)}. Held ${minutesText(left)} more, until ${timeText(hold.expiresAt)}`;
+    return { headline, detail, tone };
+  };
+  const initialsOf = (claimer) =>
+    (claimer?.name ?? claimer?.email ?? "")
+      .split(/[\s@.]+/)
+      .filter(Boolean)
+      .map((word) => word[0])
+      .slice(0, 2)
+      .join("")
+      .toUpperCase();
+
+  // One claimed item: its picture, when they are coming, who it is for, and
+  // the way to hand it over.
+  function holdCard(wall, hold, code) {
+    const item = wall.items.find((one) => one.id === hold.itemId);
+    const headline = el("strong", {});
+    const detail = el("span", {});
+    const clock = el("div", { className: "today-clock" }, headline, detail);
+    clock.setAttribute("role", "status");
+    const draw = () => {
+      const now = countdown(hold, Date.now());
+      headline.textContent = now.headline;
+      detail.textContent = now.detail;
+      clock.dataset.tone = now.tone;
+    };
+    draw();
+    clocks.push(draw);
+    const who = hold.claimer
+      ? [hold.claimer.name, hold.claimer.email].filter(Boolean).join(", ")
+      : "A guest";
+    const face = el(
+      "span",
+      { className: "today-face" },
+      initialsOf(hold.claimer) || "♥",
+    );
+    face.setAttribute("aria-hidden", "true");
+    const give = el(
+      "button",
+      { type: "button", className: "btn btn-navy btn-wide" },
+      "Hand over",
+    );
+    give.setAttribute("aria-label", `Hand over ${hold.itemName}`);
+    // The code on their ticket is what hands it over.
+    give.addEventListener("click", () => {
+      code.scrollIntoView({ block: "center" });
+      code.focus();
+    });
+    return el(
+      "li",
+      { className: "today-hold" },
+      item?.media?.kind === "photo"
+        ? Object.assign(thumb(item), { className: "today-photo" })
+        : null,
+      el(
+        "div",
+        { className: "today-body" },
+        el("h4", {}, hold.itemName),
+        clock,
+        el(
+          "div",
+          { className: "today-who" },
+          face,
+          el(
+            "span",
+            {},
+            el("strong", {}, who),
+            hold.claimedAt
+              ? el(
+                  "span",
+                  { className: "note" },
+                  `Claimed ${timeText(hold.claimedAt)}`,
+                )
+              : null,
+          ),
+        ),
+        give,
+        ...holdActions(wall, hold),
+      ),
+    );
+  }
+
   function handOverCard(wall) {
     const code = el("input", {
       type: "text",
@@ -1014,7 +1149,7 @@
     const result = el("p", { role: "status" });
     const form = el(
       "form",
-      { className: "manage-row", noValidate: true },
+      { className: "manage-row today-code", noValidate: true },
       code,
       el("button", { type: "submit", className: "btn btn-navy" }, "Hand over"),
     );
@@ -1027,7 +1162,7 @@
         });
         await load();
         note(null);
-        alert(`Hand over: ${itemName}. Marked as given.`);
+        alert(`Handed over: ${itemName}. Marked as given.`);
       } catch (err) {
         if (err.message !== "signed_out") {
           result.textContent =
@@ -1035,50 +1170,59 @@
         }
       }
     });
+    // Whoever is due first is on top.
+    const holds = [...wall.holds].sort(
+      (a, b) =>
+        new Date(a.pickupAt ?? a.expiresAt) -
+        new Date(b.pickupAt ?? b.expiresAt),
+    );
+    const waiting = wall.items.filter((item) => item.available > 0);
     return el(
       "section",
-      { className: "manage-card" },
-      el("h3", {}, "Someone is at the counter"),
+      { className: "manage-card today" },
+      el("h3", {}, "Today at the counter"),
+      form,
       el(
         "p",
         { className: "note" },
-        "Type the code on their ticket. The Coverdit app can also scan it with the camera.",
+        "Type the code on their ticket to hand an item over. The Coverdit app can scan it with the camera.",
       ),
-      form,
       result,
-      el("h3", {}, "Claimed, waiting to be picked up"),
-      wall.holds.length
+      holds.length
         ? el(
             "ul",
-            { className: "manage-claims" },
-            ...wall.holds.map((hold) =>
-              el(
-                "li",
-                {},
-                el("strong", {}, hold.itemName),
-                el(
-                  "span",
-                  {},
-                  `${hold.claimedAt ? `Claimed ${whenText(hold.claimedAt)}. ` : ""}Pick up by ${whenText(hold.expiresAt)}.`,
-                ),
-                ...(hold.pickupAt
-                  ? [
-                      el(
-                        "strong",
-                        {},
-                        `They plan to come around ${whenText(hold.pickupAt)}.`,
-                      ),
-                    ]
-                  : []),
-                el("span", {}, claimerLine(hold.claimer)),
-                ...holdActions(wall, hold),
-              ),
-            ),
+            { className: "today-holds" },
+            ...holds.map((hold) => holdCard(wall, hold, code)),
           )
-        : el("p", { className: "note" }, "Nothing is being held right now."),
+        : el(
+            "div",
+            { className: "today-none" },
+            el("strong", {}, "Nobody is on their way"),
+            el(
+              "p",
+              { className: "note" },
+              waiting.length
+                ? "A claimed item shows here with its pickup time. Covered and waiting on your wall:"
+                : "A claimed item shows here with its pickup time. Nothing is covered on your wall right now.",
+            ),
+            waiting.length
+              ? el(
+                  "ul",
+                  { className: "today-waiting" },
+                  ...waiting.map((item) =>
+                    el(
+                      "li",
+                      {},
+                      el("span", {}, item.name),
+                      el("strong", {}, String(item.available)),
+                    ),
+                  ),
+                )
+              : null,
+          ),
       ...((wall.handedOver ?? []).length
         ? [
-            el("h3", {}, "Handed over lately"),
+            el("h4", {}, "Handed over lately"),
             el(
               "ul",
               { className: "manage-claims" },
@@ -1086,12 +1230,15 @@
                 el(
                   "li",
                   {},
-                  el("strong", {}, one.itemName),
-                  el("span", {}, `Handed over ${whenText(one.handedAt)}.`),
+                  el(
+                    "span",
+                    { className: "today-handed" },
+                    el("strong", {}, one.itemName),
+                    el("span", {}, timeText(one.handedAt)),
+                  ),
                   ...(one.thanks
-                    ? [el("strong", {}, `They said: "${one.thanks}"`)]
+                    ? [el("span", {}, `They said: "${one.thanks}"`)]
                     : []),
-                  el("span", {}, claimerLine(one.claimer)),
                 ),
               ),
             ),
@@ -1114,19 +1261,6 @@
       : "";
     return `On Coverdit since ${since}. ${gifts}${where}.`;
   };
-
-  // A day and time a counter can read at a glance.
-  const whenText = (iso) =>
-    new Date(iso).toLocaleString(undefined, {
-      weekday: "short",
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  // Who claimed, when the business is shown that. They still need the code.
-  const claimerLine = (claimer) =>
-    claimer
-      ? `For ${[claimer.name, claimer.email].filter(Boolean).join(", ")}.`
-      : "For a guest, or someone whose details are not shown.";
 
   // ---- Money, for the business's admins ----
   const PAYOUT = {
@@ -1529,11 +1663,11 @@
               ? "Your wall is not public yet. Get it ready now: add what you offer and when people can pick up. People will see it once Coverdit has approved your business, and we will email you when that happens."
               : "This wall is not public yet. People will see it once Coverdit has approved the business.",
           ),
+      // The counter comes first: it is what the page is open for all day.
+      wall.live ? handOverCard(wall) : null,
       can(wall).logo && (wall.kind === "many_locations" || wall.storeNumber)
         ? storeNumberCard(wall)
         : null,
-      // The counter comes first for the person who works it.
-      wall.live && !can(wall).items ? handOverCard(wall) : null,
       el(
         "section",
         { className: "manage-card" },
@@ -1555,7 +1689,6 @@
         can(wall).items ? adding : null,
       ),
       pickupCard(wall),
-      wall.live && can(wall).items ? handOverCard(wall) : null,
       can(wall).payments ? moneyCard(wall) : null,
       can(wall).team ? teamCard(wall) : null,
     );
@@ -1575,6 +1708,7 @@
     $("manage-signin").hidden = true;
     $("manage-main").hidden = false;
     $("manage-empty").hidden = walls.length > 0;
+    clocks = [];
     $("manage-walls").replaceChildren(...walls.map(wallSection));
   }
 
