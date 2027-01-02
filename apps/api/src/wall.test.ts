@@ -1991,7 +1991,12 @@ describe("a business getting started", () => {
       kind: string;
       live: boolean;
       checklist: { id: string; done: boolean }[];
-      items?: { id: string; priceCents: number; pricePending: boolean }[];
+      items?: {
+        id: string;
+        priceCents: number;
+        pricePending: boolean;
+        interested: number;
+      }[];
     }[];
     pending: { id: string; name: string }[];
   };
@@ -2179,9 +2184,46 @@ describe("a business getting started", () => {
     expect(before).toMatchObject([
       { id: itemId, priceCents: 0, pricePending: true },
     ]);
-    const shown = () =>
-      json<{ items: { id: string }[] }>(call(`/merchants/${id}/wall`));
+    type Shown = {
+      items: { id: string }[];
+      hoped: { id: string; interested: number; mine: boolean }[];
+    };
+    const shown = (token?: string) =>
+      json<Shown>(call(`/merchants/${id}/wall`, { token }));
     expect((await shown()).items).toEqual([]);
+
+    // It is shown apart, as something a neighbor can ask for. Asking needs an
+    // account, counts each person once, and can be taken back.
+    expect((await shown()).hoped).toMatchObject([
+      { id: itemId, interested: 0, mine: false },
+    ]);
+    const giver = await person("would-cover@example.org");
+    const ask = (method: string, token?: string) =>
+      call(`/wall/items/${itemId}/interest`, { method, token });
+    expect((await ask("POST")).status).toBe(401);
+    expect(await json(ask("POST", giver.token))).toEqual({
+      interested: 1,
+      mine: true,
+    });
+    expect(await json(ask("POST", giver.token))).toEqual({
+      interested: 1,
+      mine: true,
+    });
+    expect((await shown(giver.token)).hoped).toMatchObject([
+      { interested: 1, mine: true },
+    ]);
+    expect((await shown()).hoped).toMatchObject([
+      { interested: 1, mine: false },
+    ]);
+    // The business is told how many, never who.
+    const told = (await mine(owner.token)).walls[0]?.items ?? [];
+    expect(told).toMatchObject([{ interested: 1 }]);
+    expect(JSON.stringify(told)).not.toContain("would-cover");
+    expect(await json(ask("DELETE", giver.token))).toEqual({
+      interested: 0,
+      mine: false,
+    });
+    await ask("POST", giver.token);
 
     // The business saves it with a price: now it is on the wall and its own.
     expect(
@@ -2197,6 +2239,9 @@ describe("a business getting started", () => {
       { id: itemId, priceCents: 600, pricePending: false },
     ]);
     expect((await shown()).items).toMatchObject([{ id: itemId }]);
+    // With a price it is an ordinary item: nothing left to ask for.
+    expect((await shown()).hoped).toEqual([]);
+    expect((await ask("POST", giver.token)).status).toBe(404);
 
     // From here an admin no longer changes or removes it.
     expect(

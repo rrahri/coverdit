@@ -13,6 +13,7 @@ import {
   GiftsResponseSchema,
   GivePlacesResponseSchema,
   type HoldResponse,
+  ItemInterestResponseSchema,
   ManagedWallsResponseSchema,
   MerchantsResponseSchema,
   PayoutLinkResponseSchema,
@@ -218,6 +219,15 @@ const live = {
   giveCities: () => request(GiftCitiesResponseSchema, "/give/cities"),
   // Walls: what a place has waiting, claiming one, and the tickets a person holds.
   wall: (id: string) => request(WallResponseSchema, `/merchants/${id}/wall`),
+  // "I'd cover this" about an item with no price yet, and taking it back.
+  wantItem: (itemId: string) =>
+    request(ItemInterestResponseSchema, `/wall/items/${itemId}/interest`, {
+      method: "POST",
+    }),
+  unwantItem: (itemId: string) =>
+    request(ItemInterestResponseSchema, `/wall/items/${itemId}/interest`, {
+      method: "DELETE",
+    }),
   claim: (itemId: string) =>
     request(TicketSchema, `/wall/items/${itemId}/claim`, { method: "POST" }),
   tickets: () => request(TicketsResponseSchema, "/tickets"),

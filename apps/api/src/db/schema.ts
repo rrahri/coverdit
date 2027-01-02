@@ -587,6 +587,25 @@ export const outreachOptOuts = pgTable("outreach_opt_outs", {
 // A neighbor saying, in the app, that they would cover something at a business
 // that is not on Coverdit yet. One for each person and prospect; it goes when
 // either does. The invitation's count of givers is a count of these.
+// A signed-in neighbor saying they would cover an item that has no price yet,
+// one row for each person and item. It moves no money; it is what the business
+// is told when it is asked to set the price.
+export const itemInterest = pgTable(
+  "item_interest",
+  {
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => wallItems.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.itemId, table.userId] })],
+);
+
 export const prospectInterest = pgTable(
   "prospect_interest",
   {

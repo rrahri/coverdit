@@ -304,6 +304,7 @@
         );
       }),
     );
+    renderHoped();
     const email = store.get(TOKEN) ? store.get(EMAIL) : null;
     const out = el(
       "button",
@@ -319,6 +320,90 @@
       ...(email ? [`Signed in as ${email}. `, out] : []),
     );
     if (!settings.claimsEnabled) say(PROBLEMS.claims_off);
+  }
+
+  // Items the business has not priced yet: a neighbor can say they would cover
+  // one, which moves no money.
+  const interestText = (count) =>
+    count === 1
+      ? "1 neighbor wants to cover this"
+      : `${count} neighbors want to cover this`;
+  function renderHoped() {
+    const hoped = wall.hoped ?? [];
+    $("wall-hoped").hidden = hoped.length === 0;
+    $("wall-hoped-items").replaceChildren(
+      ...hoped.map((item) => {
+        let picture = null;
+        if (item.media?.kind === "photo") {
+          picture = el("img", {
+            src: item.media.url,
+            alt: "",
+            loading: "lazy",
+          });
+        } else if (item.media?.kind === "video") {
+          picture = el("video", {
+            src: item.media.url,
+            controls: true,
+            muted: true,
+            playsInline: true,
+            preload: "metadata",
+          });
+        }
+        const signedIn = Boolean(store.get(TOKEN));
+        const button = el(
+          "button",
+          {
+            type: "button",
+            className: item.mine ? "btn btn-outline" : "btn btn-navy",
+          },
+          !signedIn
+            ? "Sign in to say you'd cover this"
+            : item.mine
+              ? "You asked. Take it back"
+              : "I'd cover this",
+        );
+        button.setAttribute("aria-pressed", String(item.mine));
+        button.addEventListener("click", async () => {
+          // Signing in is in the menu, which starts the page again after.
+          if (!signedIn) return document.querySelector(".menu-btn")?.click();
+          button.disabled = true;
+          const response = await fetch(`/wall/items/${item.id}/interest`, {
+            method: item.mine ? "DELETE" : "POST",
+            headers: { authorization: `Bearer ${store.get(TOKEN)}` },
+          }).catch(() => null);
+          if (response?.status === 401) {
+            store.set(TOKEN, null);
+            return load();
+          }
+          if (!response?.ok) {
+            button.disabled = false;
+            return say("That did not save. Please try again.");
+          }
+          Object.assign(item, await response.json());
+          renderHoped();
+        });
+        return el(
+          "li",
+          { className: "wall-item" },
+          picture ??
+            el("span", { className: "no-picture", ariaHidden: "true" }),
+          el(
+            "div",
+            { className: "wall-item-text" },
+            el("strong", {}, item.name),
+            item.description ? el("span", {}, item.description) : null,
+            el(
+              "span",
+              { className: "waiting" },
+              item.interested > 0
+                ? interestText(item.interested)
+                : "No price yet",
+            ),
+          ),
+          button,
+        );
+      }),
+    );
   }
 
   async function load() {

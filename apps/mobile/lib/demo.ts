@@ -294,6 +294,7 @@ const managed = (): ManagedWall[] => {
       items: (menus[cafe.id] ?? []).map((i, n) => ({
         ...i,
         pricePending: false,
+        interested: 0,
         ownStock: n === 1 ? 2 : 0,
         held: n === 0 ? 1 : 0,
         redeemed: 14 - n * 4,
@@ -365,6 +366,8 @@ export const demoApi = {
       },
     ],
   }),
+  wantItem: async () => ({ interested: 1, mine: true }),
+  unwantItem: async () => ({ interested: 0, mine: false }),
   want: async () => undefined,
   unwant: async () => undefined,
   suggestBusiness: async () => ({
@@ -463,6 +466,7 @@ export const demoApi = {
     merchant:
       merchants.find((m) => m.id === wallId) ?? (merchants[0] as Merchant),
     items: menus[wallId] ?? [],
+    hoped: [],
     pickup: {
       lines: ["Weekdays, after 2:00 PM", "Sat, 9:00 AM to 12:00 PM"],
       note: "Ask at the counter",
