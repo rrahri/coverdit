@@ -168,6 +168,27 @@
   background: var(--mist);
 }
 
+button.row-logo.is-add {
+  padding: 4px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--navy);
+  border-style: dashed;
+  cursor: pointer;
+}
+
+button.row-logo.is-add:hover,
+button.row-logo.is-add:focus-visible {
+  background: var(--white);
+  border-color: var(--navy);
+}
+
+button.row-logo.is-add:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
 .row-main {
   flex: 1 1 240px;
   min-width: 0;

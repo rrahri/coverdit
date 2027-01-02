@@ -804,6 +804,68 @@ async function loadSignups() {
   renderSignups();
 }
 
+// Sends a picture as a business's logo, for one that sent none or a poor one.
+async function sendLogo(signup, file, button) {
+  if (!file) return;
+  button.disabled = true;
+  const response = await fetch(`/admin/api/signups/${signup.id}/logo`, {
+    method: "PUT",
+    headers: { "content-type": file.type || "application/octet-stream" },
+    body: file,
+    credentials: "same-origin",
+  }).catch(() => null);
+  button.disabled = false;
+  if (response?.status === 401) return showGate();
+  if (!response?.ok) {
+    const data = (await response?.json().catch(() => ({}))) ?? {};
+    return notify(
+      response?.status === 413
+        ? `That picture is too big. The most is ${Math.round(data.maxBytes / 1024 / 1024)} MB.`
+        : response?.status === 415
+          ? "It must be a PNG, JPEG or WebP picture."
+          : response?.status === 503
+            ? "Pictures cannot be stored just now."
+            : "The logo was not saved. Try again.",
+      true,
+    );
+  }
+  notify(
+    `Logo saved for ${signup.organizationName ?? "the business"}. It shows wherever the business does.`,
+  );
+  await loadSignups();
+}
+
+// A button that opens the file chooser and sends what is picked.
+function logoChooser(signup, button) {
+  const input = el("input", {
+    type: "file",
+    accept: "image/png,image/jpeg,image/webp",
+    hidden: true,
+  });
+  input.addEventListener("change", () => {
+    const file = input.files[0];
+    input.value = "";
+    void sendLogo(signup, file, button);
+  });
+  button.addEventListener("click", () => input.click());
+  button.append(input);
+  return button;
+}
+
+// The empty logo spot: pressing it adds one for the business.
+function logoAdder(signup) {
+  const button = el(
+    "button",
+    { type: "button", className: "row-logo is-empty is-add" },
+    "Add a logo",
+  );
+  button.setAttribute(
+    "aria-label",
+    `Add a logo for ${signup.organizationName ?? "this business"}`,
+  );
+  return logoChooser(signup, button);
+}
+
 function signupRow(signup) {
   const isOrg = signup.kind === "organization";
   const logo = signup.hasLogo
@@ -814,7 +876,7 @@ function signupRow(signup) {
         loading: "lazy",
       })
     : isOrg
-      ? el("div", { className: "row-logo is-empty" }, "No logo")
+      ? logoAdder(signup)
       : "";
 
   const tags = el("div", { className: "tags" });
@@ -951,6 +1013,16 @@ function signupRow(signup) {
     money.addEventListener("click", () => showMoney(signup));
     row.append(money);
     if (signup.hasLogo) {
+      row.append(
+        logoChooser(
+          signup,
+          el(
+            "button",
+            { type: "button", className: "btn btn-outline" },
+            "Replace logo",
+          ),
+        ),
+      );
       const remove = el(
         "button",
         { type: "button", className: "btn btn-outline" },
