@@ -1,0 +1,1 @@
+ALTER TABLE "wall_items" ADD COLUMN "price_pending" boolean DEFAULT false NOT NULL;

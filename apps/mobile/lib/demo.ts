@@ -293,6 +293,7 @@ const managed = (): ManagedWall[] => {
       live: true,
       items: (menus[cafe.id] ?? []).map((i, n) => ({
         ...i,
+        pricePending: false,
         ownStock: n === 1 ? 2 : 0,
         held: n === 0 ? 1 : 0,
         redeemed: 14 - n * 4,

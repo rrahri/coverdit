@@ -138,7 +138,14 @@ export async function getWall(c: Context<{ Bindings: Env }>) {
     })
     .from(wallItems)
     .leftJoin(wallUnits, eq(wallUnits.itemId, wallItems.id))
-    .where(and(eq(wallItems.signupId, id), isNull(wallItems.archivedAt)))
+    .where(
+      and(
+        eq(wallItems.signupId, id),
+        isNull(wallItems.archivedAt),
+        // One an admin set up shows once the business has given it a price.
+        eq(wallItems.pricePending, false),
+      ),
+    )
     .groupBy(wallItems.id)
     .orderBy(asc(wallItems.createdAt));
   // A paused item stays up only while some are still waiting to be claimed.

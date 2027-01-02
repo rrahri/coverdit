@@ -548,9 +548,22 @@ export function ItemCard({
           )}
         </View>
         <Txt kind="h2">
-          {item.priceCents ? usdShort(item.priceCents) : "Free"}
+          {item.pricePending
+            ? "No price yet"
+            : item.priceCents
+              ? usdShort(item.priceCents)
+              : "Free"}
         </Txt>
       </View>
+      {item.pricePending ? (
+        <View style={shared.notice}>
+          <Txt style={shared.grow}>
+            {can.items
+              ? "Coverdit added this for you. Change it to set its price: neighbors can cover it once it has one."
+              : "Coverdit added this. An admin of the business sets its price before neighbors can cover it."}
+          </Txt>
+        </View>
+      ) : null}
 
       {can.stock ? (
         <Txt kind="soft">Put up by you, free to the person:</Txt>
