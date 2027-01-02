@@ -13,7 +13,13 @@ import { logoBytes, logoHeaders } from "../lib/logo";
 import { seesTests } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import { listCacheControl } from "./siteSettings";
-import { listCache, nameOf, storedPickup, waitingByBusiness } from "./wall";
+import {
+  claimsNeedAccount,
+  listCache,
+  nameOf,
+  storedPickup,
+  waitingByBusiness,
+} from "./wall";
 
 // Approved partners that have a pin and have not been hidden, for the public map.
 // A pin says the business is a Coverdit partner. It says nothing about what is on
@@ -54,7 +60,10 @@ export async function listMerchants(c: Context<{ Bindings: Env }>) {
     .orderBy(asc(signups.organizationName))
     .limit(2000);
 
-  const waiting = await waitingByBusiness(c.env.DATABASE_URL);
+  const waiting = await waitingByBusiness(
+    c.env.DATABASE_URL,
+    await claimsNeedAccount(c.env),
+  );
   const now = new Date();
   const body: MerchantsResponse = {
     merchants: rows.map((row) => ({

@@ -138,6 +138,7 @@ const item = (
   priceCents,
   active: true,
   available,
+  heldForPayout: 0,
   coverLimitPerDay: null,
   coverLeftToday: null,
   // Photos for the screenshots go here once there are some to use.
@@ -271,6 +272,7 @@ const managed = (): ManagedWall[] => {
     {
       id: cafe.id,
       name: cafe.name,
+      heldForPayout: 0,
       kind: "one_location",
       storeNumber: null,
       role: "admin",

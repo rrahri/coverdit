@@ -67,11 +67,13 @@ import { type UserEnv, requireUser } from "../lib/userAuth";
 import { readAppSettings } from "./appConfig";
 import {
   approvalOf,
+  claimsNeedAccount,
   clockIn,
   itemMedia,
   serveMedia,
   storedPickup,
   unitIsHeld,
+  unitIsPaid,
   unitIsWaiting,
 } from "./wall";
 
@@ -264,6 +266,7 @@ businessRoutes.get("/", async (c) => {
       approvedAt: signups.approvedAt,
       hiddenAt: signups.hiddenAt,
       pickup: signups.pickup,
+      payoutsReady: signups.stripePayoutsReady,
       role: wallManagers.role,
     })
     .from(wallManagers)
@@ -303,6 +306,7 @@ businessRoutes.get("/", async (c) => {
     c.env.DATABASE_URL,
   );
   const now = new Date();
+  const needAccount = await claimsNeedAccount(c.env);
 
   const items = await db
     .select({
@@ -319,6 +323,7 @@ businessRoutes.get("/", async (c) => {
       coverLimitPerDay: wallItems.coverLimitPerDay,
       available: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsWaiting}))::int`,
       ownStock: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsWaiting} and ${wallUnits.giftId} is null))::int`,
+      paidWaiting: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsWaiting} and ${unitIsPaid}))::int`,
       held: sql<number>`(count(${wallUnits.id}) filter (where ${unitIsHeld}))::int`,
       redeemed: sql<number>`(count(${wallUnits.id}) filter (where ${wallUnits.status} = 'redeemed'))::int`,
       // Every one the business has ever put up itself, whatever became of it.
@@ -465,13 +470,27 @@ businessRoutes.get("/", async (c) => {
         checklist: business.checklistEnabled
           ? steps.filter((step) => step !== false)
           : [],
+        // What givers paid for that nobody can claim until payouts are set up.
+        heldForPayout:
+          needAccount && !place.payoutsReady
+            ? own.reduce((sum, item) => sum + item.paidWaiting, 0)
+            : 0,
         live,
         pickup: storedPickup(place.pickup),
         items: own.map(
-          ({ signupId: _, mediaKey, mediaType, ownEver: __, ...item }) => {
+          ({
+            signupId: _,
+            mediaKey,
+            mediaType,
+            ownEver: __,
+            paidWaiting,
+            ...item
+          }) => {
             const media = itemMedia(mediaKey, mediaType);
             return {
               ...item,
+              heldForPayout:
+                needAccount && !place.payoutsReady ? paidWaiting : 0,
               coverLeftToday: left.get(item.id) ?? null,
               // The business's own address for it, which needs its session and
               // works before approval. The end changes with the file.

@@ -2669,6 +2669,7 @@ async function loadApp() {
   // Kept whole, so wall settings this form does not show are saved back unchanged.
   savedWall = wall;
   $("app-claims-on").checked = wall.claimsEnabled;
+  $("app-claim-needs-payout").checked = wall.claimNeedsPayoutAccount;
   $("app-media-on").checked = wall.mediaEnabled;
   $("app-autoplay-on").checked = wall.videoAutoplay;
   $("app-hold").value = wall.holdMinutes;
@@ -2764,6 +2765,7 @@ $("app-form").addEventListener("submit", async (event) => {
     wall: {
       ...savedWall,
       claimsEnabled: $("app-claims-on").checked,
+      claimNeedsPayoutAccount: $("app-claim-needs-payout").checked,
       mediaEnabled: $("app-media-on").checked,
       videoAutoplay: $("app-autoplay-on").checked,
       holdMinutes: number($("app-hold").value),

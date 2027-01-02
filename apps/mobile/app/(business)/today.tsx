@@ -20,6 +20,11 @@ import { shared } from "../../lib/styles";
 // its picture, when they are coming and who it is for; one button scans a
 // ticket to hand it over. For a business still waiting for approval, where it
 // stands. The logo, first steps and store number are on the You tab.
+const heldText = (count: number) =>
+  count === 1
+    ? "1 covered item cannot be claimed yet."
+    : `${count} covered items cannot be claimed yet.`;
+
 export default function Today() {
   const { pending, wall, reload } = useBusiness();
   const now = useNow();
@@ -65,6 +70,16 @@ export default function Today() {
                   </Txt>
                 </View>
               )}
+              {shown.heldForPayout > 0 ? (
+                <View style={shared.notice}>
+                  <Txt style={shared.grow}>
+                    {heldText(shown.heldForPayout)}{" "}
+                    {shown.can.payments
+                      ? "Add your payout account on the Money tab so neighbors can claim them and you are paid."
+                      : "An admin of the business adds its payout account on the Money tab."}
+                  </Txt>
+                </View>
+              ) : null}
               <Note note={note} />
               {holds.length ? (
                 holds.map((hold) => (
