@@ -2803,6 +2803,134 @@ button.give-place:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* Today at the counter: each claimed item is a card with its picture, a
+   countdown, who it is for and the way to hand it over. */
+.today-code input {
+  flex: 1 1 160px;
+  min-height: 52px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.today-holds {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 16px;
+}
+
+.today-hold {
+  display: flex;
+  flex-direction: column;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--white);
+  overflow: hidden;
+}
+
+.today-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--mist);
+}
+
+.today-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+
+.today-body h4 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.today-clock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--mist);
+  color: var(--navy);
+  transition: background-color calc(0.3s * var(--speed)) ease-out;
+}
+
+.today-clock strong {
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.today-clock[data-tone="soon"] {
+  background: #f1e3c3;
+}
+
+.today-clock[data-tone="late"] {
+  background: #a3341f;
+  color: var(--white);
+}
+
+.today-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.today-who > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.today-face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--navy);
+  color: var(--white);
+  font-weight: 800;
+}
+
+.today-none {
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--mist);
+}
+
+.today-waiting {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.today-waiting li,
+.today-handed {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.today-waiting li {
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.today h4 {
+  margin: 20px 0 8px;
+}
+
 /* The feed: who covered what, and where. */
 .feed-areas {
   display: flex;
